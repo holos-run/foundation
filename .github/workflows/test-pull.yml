@@ -1,0 +1,37 @@
+name: Test the environment release
+"on":
+  push:
+    tags: ["test-pull/v*"]
+permissions:
+  contents: read
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment: release
+    env:
+      CUE_REGISTRY: packages.holos.run=quay.io/holos-run
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: |
+          mkdir "$RUNNER_TEMP/bin"; cd "$RUNNER_TEMP"
+          curl -fsSL -o bin/cosign https://github.com/sigstore/cosign/releases/download/v3.1.6/cosign-linux-amd64
+          curl -fsSL -o cue.tgz https://github.com/cue-lang/cue/releases/download/v0.17.1/cue_v0.17.1_linux_amd64.tar.gz
+          sha256sum --check --strict <<S
+          318a99ade4156a0c4113aa983b46c0a0830fa7896a096c63121ee47b610a94c6  bin/cosign
+          a39b0c97695069d95d276d99be0f5dbabb081d801bfdc9ba49b76efaf94e2369  cue.tgz
+          S
+          tar -xzf cue.tgz -C bin cue; chmod 755 bin/cosign; echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: The key in the environment is the published one
+        env:
+          COSIGN_KEY: ${{ secrets.FOUNDATION_COSIGN_KEY }}
+          COSIGN_PASSWORD: ${{ secrets.FOUNDATION_COSIGN_PASSWORD }}
+        run: cosign public-key --key env://COSIGN_KEY | cmp - signing-keys/holos-foundation.pub && echo "the key is the published one"
+      - name: Publish the test module
+        env:
+          QUAY_USERNAME: ${{ secrets.QUAY_USERNAME }}
+          QUAY_TOKEN: ${{ secrets.QUAY_TOKEN }}
+        run: |
+          docker login quay.io --username "$QUAY_USERNAME" --password-stdin <<<"$QUAY_TOKEN"
+          cd test-pull && cue vet ./... && cue mod publish "${GITHUB_REF_NAME#test-pull/}"
