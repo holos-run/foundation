@@ -51,7 +51,17 @@ secrets, since a workflow on any branch could read those.
 GitHub never shows a secret again, so the maintainer keeps a backup in Apple
 Passwords: the entry `Holos Foundation cosign.key` of the group `holos.run`. It
 is the base64 text of an archive with the private key, its password and the
-public key, encrypted to the maintainer's GPG key.
+public key, encrypted to the maintainer's GPG key, whose own entry there is
+`claude.lan GPG KEY A51E85C2B50A1AA2`. The backup cannot be opened without that
+key and its passphrase.
+
+Restore on a Linux machine with GnuPG, cosign 3 and `gh`, from the root of this
+repository. This prints the GPG key when the machine has it. When it does not,
+import it from its entry with `gpg --import` first:
+
+```shell
+gpg --list-secret-keys A51E85C2B50A1AA2
+```
 
 After `cat`, paste the text of the entry, then press Enter and Ctrl-D:
 
@@ -60,8 +70,7 @@ D=$(mktemp -d /dev/shm/restore.XXXXXX)
 cat > "$D/entry"
 ```
 
-Unpack the archive, and compare the key with the public half, with
-[cosign](https://github.com/sigstore/cosign) 3:
+Unpack the archive, and compare the key with the public half:
 
 ```shell
 base64 --decode "$D/entry" | gpg --decrypt | tar -C "$D" -x
