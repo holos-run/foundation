@@ -1,0 +1,32 @@
+# Agents and contributors
+
+`CLAUDE.md` is a symlink to this file.
+
+## What this is
+
+The converter that makes a signed CUE module package from an upstream Helm chart
+or manifest, and the packages of the Holos foundation. `README.md` says what a
+package is and how a release is signed.
+
+- `signing-keys/`: the public key that releases are checked with. A change here
+  goes together with the copy on holos.run.
+- `.github/workflows/dco.yml`: the shared DCO check, which `main` requires.
+
+## Rules
+
+- **This repository is public.** Write no private host, address, customer or
+  commercial package into it, commit messages and pull requests included.
+- **No secrets** in a file, a workflow log or a repository secret. The signing
+  key and the registry's login are secrets of the environment `release` alone.
+- **Pin each action by its full commit SHA**, with the version in a comment. Each
+  workflow asks only for the permissions that it needs.
+- **Jobs run on GitHub's runners**, never on a runner of our own, since anybody
+  can open a pull request here.
+- **A release tag is `<package>/vX.Y.Z`**, on a commit of `main`. It is permanent.
+
+## Commits and pull requests
+
+`main` takes changes by pull request only, and each must pass `dco / dco`. Sign
+every commit with GPG and give it a DCO sign-off: `git commit -s -S`. Write the
+subject in the imperative, and say why in a wrapped body above the
+`Signed-off-by` trailer. Merge with a merge commit or a squash, which GitHub signs.
