@@ -644,7 +644,7 @@ func TestRequired(t *testing.T) {
 	if _, err := Check(context.Background(), dir); err != nil {
 		t.Errorf("check: %v", err)
 	}
-	if err := Render(dir); err != nil {
+	if err := Render(dir, nil); err != nil {
 		t.Errorf("render: %v", err)
 	}
 	_, err := renderPackage(t, dir, `{}`)
@@ -684,7 +684,7 @@ func TestSeparateCRDs(t *testing.T) {
 	if _, err := Check(context.Background(), dir); err != nil {
 		t.Errorf("check: %v", err)
 	}
-	if err := Render(dir); err != nil {
+	if err := Render(dir, nil); err != nil {
 		t.Errorf("render: %v", err)
 	}
 	for _, test := range []struct{ dir, fields, name, objects string }{

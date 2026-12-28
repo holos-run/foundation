@@ -110,7 +110,7 @@ func runCheck(ctx context.Context, args []string) error {
 	var errs []error
 	for _, d := range dirs {
 		if !convert.IsConverted(d) {
-			if err := convert.Render(d); err != nil {
+			if err := render(d); err != nil {
 				errs = append(errs, fmt.Errorf("%s: %w", d, err))
 				continue
 			}
@@ -128,6 +128,16 @@ func runCheck(ctx context.Context, args []string) error {
 		fmt.Println(r)
 	}
 	return errors.Join(errs...)
+}
+
+// render renders a package that a person wrote. Its dependencies can be packages of
+// this repository that are not released yet.
+func render(dir string) error {
+	registry, err := publish.LocalRegistry(dir, os.Getenv("CUE_REGISTRY"))
+	if err != nil {
+		return err
+	}
+	return convert.Render(dir, registry)
 }
 
 // runPublish prints only the digest to standard output, for the job that signs

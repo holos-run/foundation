@@ -2,6 +2,8 @@ package publish
 
 import (
 	"context"
+	"fmt"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -15,6 +17,8 @@ import (
 	"cuelang.org/go/mod/modconfig"
 	"cuelang.org/go/mod/modregistry"
 	"cuelang.org/go/mod/module"
+
+	"github.com/holos-run/foundation/convert"
 )
 
 const component = `package demo
@@ -159,6 +163,76 @@ func TestRunRefusesLinks(t *testing.T) {
 	}
 	_, err := Run(t.Context(), Options{Dir: dir, Version: "v0.1.0", Registry: registry(t, 0)})
 	wantError(t, err, "the module would lack some files")
+}
+
+const metaPackage = `package meta
+
+import "packages.holos.run/demo"
+
+#Config: components: "demo": demo.#Component & {config: name: =~"^a"}
+
+#MetaPackage: {
+	config: #Config
+	taskSets: {for Name, C in config.components {(Name): C.taskSet}}
+}
+
+#Example: #Config & {components: demo: config: name: "a"}
+`
+
+// TestMetaPackage checks a meta-package before and after the release of the package
+// that it pulls in.
+func TestMetaPackage(t *testing.T) {
+	demoDir, reg := demo(t), registry(t, 0)
+	cache := t.TempDir()
+	t.Setenv("CUE_CACHE_DIR", cache)
+	t.Cleanup(func() { // CUE makes its cache read-only.
+		filepath.WalkDir(cache, func(name string, _ fs.DirEntry, _ error) error { return os.Chmod(name, 0o700) })
+	})
+	demoVersion := module.MustNewVersion("packages.holos.run/demo@v0", "v0.1.0")
+	img, err := build(t.Context(), demoDir, demoVersion)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(filepath.Dir(demoDir), "meta")
+	write(t, dir, "meta.cue", metaPackage)
+	write(t, dir, "LICENSE", "The license.\n")
+	write(t, dir, "cue.mod/module.cue", fmt.Sprintf(`module: "packages.holos.run/meta@v0"
+language: version: "v0.17.1"
+source: kind: "self"
+deps: "packages.holos.run/demo@v0": v: "v0.1.0"
+custom: "holos.run/meta-package@v0": components: "packages.holos.run/demo@v0": tested: {version: "v0.1.0", digest: %q}
+`, img.manifest.Digest))
+	checkLocal := func() error {
+		t.Helper()
+		local, err := LocalRegistry(dir, reg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return convert.Render(dir, local)
+	}
+
+	if err := checkLocal(); err != nil {
+		t.Errorf("a dependency with the tested digest beside it: %v", err)
+	}
+	meta := Options{Dir: dir, Version: "v0.1.0", Registry: reg}
+	_, err = Run(t.Context(), meta)
+	wantError(t, err, "module packages.holos.run/demo@v0.1.0 not found")
+
+	released := Options{Dir: demoDir, Version: "v0.1.0", Registry: reg}
+	write(t, demoDir, "LICENSE", "Another license.\n")
+	wantError(t, checkLocal(), "module packages.holos.run/demo@v0.1.0 not found")
+	if _, err := Run(t.Context(), released); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkLocal(); err != nil {
+		t.Errorf("a released dependency: %v", err)
+	}
+	if _, err := Run(t.Context(), meta); err != nil {
+		t.Errorf("publish after the dependency: %v", err)
+	}
+
+	write(t, dir, "meta.cue", strings.Replace(metaPackage, `name: "a"`, "{}", 1))
+	wantError(t, checkLocal(), "incomplete value")
 }
 
 // TestRunChecks makes sure that a package of holospkg is checked first.
