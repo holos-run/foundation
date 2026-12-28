@@ -1,0 +1,5 @@
+The Holos foundation
+Copyright 2026 Holos Distributes, Inc.
+
+Holos made this package from https://helm.cilium.io/cilium-1.18.18.tgz
+and changed it. The license of that file is in upstream/LICENSE.
