@@ -4,3 +4,6 @@ upstream:
   url: https://github.com/kubernetes-sigs/gateway-api/releases/download/v{version}/standard-install.yaml
   version: 1.5.1
   sha256: 751002b3b91a87f7ae3bd2517c79a47a8d7ed6702901808a1cf9bd97d284f9b8
+  license:
+    url: https://raw.githubusercontent.com/kubernetes-sigs/gateway-api/v{version}/LICENSE
+    sha256: 20b6dde626f521dbb384f75e6d96c3d16789df3bf878b58bc2810614fb4db07c

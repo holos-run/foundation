@@ -1,0 +1,101 @@
+# A tag such as coredns/v0.1.0 publishes the package and signs it. README.md says
+# how to release, and what to do when a job fails.
+name: release
+"on":
+  push:
+    tags: ["*/v[0-9]+.[0-9]+.[0-9]+"]
+permissions:
+  contents: read
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: release
+    outputs:
+      digest: ${{ steps.publish.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: The tag is on main
+        run: |
+          git merge-base --is-ancestor HEAD origin/main || {
+            echo "::error::$GITHUB_REF_NAME is on a commit that is not on main"
+            exit 1
+          }
+      # No cache, since another workflow can write what is in it.
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - run: docker login quay.io --username "$QUAY_USERNAME" --password-stdin <<<"$QUAY_TOKEN"
+        env:
+          QUAY_USERNAME: ${{ secrets.QUAY_USERNAME }}
+          QUAY_TOKEN: ${{ secrets.QUAY_TOKEN }}
+      # In a copy, since the package in the registry has no holos.keys.
+      - name: A meta-package pulls in what it tested
+        run: |
+          package=packages/${GITHUB_REF_NAME%/*}
+          grep -q holos.run/meta-package@v0 "$package/cue.mod/module.cue" || exit 0
+          go install github.com/holos-run/holos/cmd/holos@v0.109.0
+          cp -r "$package" "$RUNNER_TEMP/check"
+          key=$(sed '/^-----/d' signing-keys/holos-foundation.pub | tr -d '\n')
+          echo "packages.holos.run/... $key" > "$RUNNER_TEMP/check/cue.mod/holos.keys"
+          cd "$RUNNER_TEMP/check"
+          "$(go env GOPATH)/bin/holos" module check
+        env:
+          CUE_REGISTRY: packages.holos.run=quay.io/holos-run
+      - id: publish
+        run: |
+          digest=$(go run ./cmd/holospkg publish -package "packages/${GITHUB_REF_NAME%/*}" -version "${GITHUB_REF_NAME##*/}")
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+        env:
+          CUE_REGISTRY: packages.holos.run=quay.io/holos-run
+
+  # A job of its own, on a clean runner, since the job above runs Go modules and
+  # reads charts of other people. This one takes the digest from it and nothing
+  # else, and has only cosign, the script and the public key.
+  sign:
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: release
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /release/
+            /signing-keys/
+      - name: Install cosign
+        run: |
+          mkdir "$RUNNER_TEMP/bin"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/bin/cosign" "https://github.com/sigstore/cosign/releases/download/$VERSION/cosign-linux-amd64"
+          echo "$SHA256  $RUNNER_TEMP/bin/cosign" | sha256sum --check --strict
+          chmod 755 "$RUNNER_TEMP/bin/cosign"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+        env:
+          VERSION: v3.1.7
+          SHA256: 51c91de4d1a42872db0067b48518175e8cb08f6c1d53c21bdc8cb1c552f53afe
+      - run: docker login quay.io --username "$QUAY_USERNAME" --password-stdin <<<"$QUAY_TOKEN"
+        env:
+          QUAY_USERNAME: ${{ secrets.QUAY_USERNAME }}
+          QUAY_TOKEN: ${{ secrets.QUAY_TOKEN }}
+      # The only step that has the key.
+      - run: release/cosign.sh sign "packages.holos.run/${GITHUB_REF_NAME%/*}" "${GITHUB_REF_NAME##*/}" "$DIGEST"
+        env:
+          DIGEST: ${{ needs.publish.outputs.digest }}
+          COSIGN_KEY: ${{ secrets.FOUNDATION_COSIGN_KEY }}
+          COSIGN_PASSWORD: ${{ secrets.FOUNDATION_COSIGN_PASSWORD }}
+      # Quay.io makes a new repository private, and its API does not take the
+      # login of the robot account. So the first release of a package fails here
+      # until a person makes the repository public and runs this job again.
+      - name: Verify without a login
+        run: |
+          package=packages.holos.run/${GITHUB_REF_NAME%/*}
+          DOCKER_CONFIG=$(mktemp -d) release/cosign.sh verify "$package" "${GITHUB_REF_NAME##*/}" || {
+            echo "::error::$package is published and signed, but nobody can verify it without a login. If this is its first release, make it public in https://quay.io/repository/holos-run/$package?tab=settings and run this job again."
+            exit 1
+          }

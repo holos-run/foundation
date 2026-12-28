@@ -11,15 +11,23 @@ package is and how a release is signed.
 - `cmd/holospkg/`: the command, which only reads flags and calls `convert/`.
 - `convert/`: the converter, as functions that know no flags. Only
   `pullrequest.go` knows GitHub. `component.cue` goes into every package.
-- `packages/<package>/`: a package. A person writes `package.yaml`, and
+- `publish/`: checks a package and puts it in a registry, as functions too.
+- `release/`: the script that signs and verifies with cosign. It is not Go, since
+  nothing but cosign may run beside the key.
+- `packages/cluster-ca/`: a package that a person wrote. Its `component.cue` is a
+  copy of `convert/component.cue`, so change both.
+- `packages/network-cilium/`, `network-istio/`, `foundation-shoal/`: the
+  meta-packages, which a person also writes. README.md says how to change one.
+- `packages/<package>/`: any other package. A person writes `package.yaml`, and
   `holospkg convert` writes the rest. Don't edit a generated file: change
   `package.yaml` or the converter, and convert again.
 - `signing-keys/`: the public key that releases are checked with. A change here
   goes together with the copy on holos.run.
 - `.github/workflows/dco.yml`: the shared DCO check, which `main` requires.
 - `.github/workflows/test.yml`: the Go tests, and `holospkg check -all`.
-- `.github/workflows/convert.yml`: converts one package on demand and opens a
-  pull request.
+- `.github/workflows/convert.yml`: converts packages on demand and opens a pull
+  request.
+- `.github/workflows/release.yml`: publishes and signs a package for a tag.
 
 ## Rules
 
@@ -27,14 +35,33 @@ package is and how a release is signed.
   commercial package into it, commit messages and pull requests included.
 - **No secrets** in a file, a workflow log or a repository secret. The signing
   key and the registry's login are secrets of the environment `release` alone.
+- **Only the last job of `release.yml` gets the signing key.** It takes a digest, a
+  module path and a version. Run no Go, no chart and no action but checkout in it.
 - **Pin each action by its full commit SHA**, with the version in a comment. Each
   workflow asks only for the permissions that it needs.
 - **Jobs run on GitHub's runners**, never on a runner of our own, since anybody
   can open a pull request here.
-- **Test with `go test ./...` and `go run ./cmd/holospkg check -all`.** A change of
+- **A package writes one file for each object**, named as `kubectl-slice` names it, and
+  its defaults run no Kustomize and no `kubectl-slice`. So use `convert/component.cue`
+  in a package that you write, and set the defaults of a meta-package with
+  parameters, `annotations` and `annotationsFor`, never with `patches`. Only a site
+  sets `patches` and `slice`. `holospkg check` and `publish` refuse any other package:
+  fix the package, not the check. See "One file for each object" in README.md.
+- **A package names each image with its digest,** in flags and in the texts of a
+  `ConfigMap` too. `holospkg convert` adds the digests, and `check` and `publish` refuse
+  an image without one. See "Images" in README.md.
+- **A meta-package sets defaults and no fixed values**, and it leaves out what only a
+  site knows. Write a `tested` version only after `test/cluster.sh` of
+  holos-run/shoal passed with it.
+- **Test with `go test ./...` and `go run ./cmd/holospkg check -all`,** with
+  `CUE_REGISTRY` as in README.md. A change of
   the converter or of its Helm or CUE version can change every package: convert
   them all again in the same pull request.
-- **A release tag is `<package>/vX.Y.Z`**, on a commit of `main`. It is permanent.
+- **A package made from upstream has upstream's license.** The converter sees to it.
+  When you write a package by hand, add `LICENSE`, and `upstream/LICENSE` when it
+  has something of upstream.
+- **A release tag is `<package>/vX.Y.Z`**, on a commit of `main`. It is permanent,
+  and it starts a real release. Test with a registry of your own, as README.md says.
 
 ## Commits and pull requests
 

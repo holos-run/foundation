@@ -1,0 +1,31 @@
+# Istio's control plane, in ambient mode and with a CA of its own.
+module: packages.holos.run/istiod@v0
+upstream:
+  url: https://blob.istio.io/istio-release/charts/istiod-{version}.tgz
+  version: 1.31.6
+  sha256: edcccc4801e8aa83a1a671aaf5abf9d3ebba1272b8700511020efd8327faea0d
+  license:
+    url: https://raw.githubusercontent.com/istio/istio/{version}/LICENSE
+    sha256: 9fa6e54dafda853bb3cdc01486b677a55102f0d488282a85ba6e426d9125f8c5
+helm:
+  release: istiod
+  namespace: istio-system
+  kubeVersion: v1.33.0
+  values:
+    profile: ambient
+    # An autoscaler needs a metrics server.
+    autoscaleEnabled: false
+    # istiod puts the image of a proxy together from a hub, a tag and a variant. That
+    # has no place for a digest, so name the whole images here.
+    image: docker.io/istio/pilot:{version}-distroless
+    global:
+      proxy:
+        image: docker.io/istio/proxyv2:{version}-distroless
+      proxy_init:
+        image: docker.io/istio/proxyv2:{version}-distroless
+      # Off by default, with a template all the same.
+      agentgateway:
+        image: docker.io/istio/agentgateway:{version}-distroless
+    # As in istio-base.
+    base:
+      validationFailurePolicy: Fail

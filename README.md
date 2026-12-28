@@ -4,8 +4,6 @@ The open source foundation of [Holos](https://holos.run), as signed CUE module
 packages, and the converter that makes a package from an upstream Helm chart or
 manifest.
 
-Nothing is released yet.
-
 ## Packages
 
 A package is a CUE module named `packages.holos.run/<package>`. The modules are
@@ -39,18 +37,139 @@ components: "coredns": coredns.#Component & {
   rule, by the names of the workload and the container. A request or limit of
   `null` leaves it out.
 - `annotations` go on every object that does not set them itself.
-- `patches` are strategic merge patches for what no parameter does, by kind and
-  then by `namespace/name`, or by `name` for an object that has no namespace.
+- `annotationsFor` go on one object, by kind and then by `namespace/name`, or by
+  `name` for an object that has no namespace. They win over all others.
+- `patches` are strategic merge patches for what no parameter does, by kind and name
+  as in `annotationsFor`.
+- `slice` and `buildContext` are for the files of a component with patches, as
+  described [below](#one-file-for-each-object).
+
+A required parameter has no default, since only the site knows the value. Without
+it, the render stops and names it. Cilium's `k8sServiceHost` is one.
+
+A package has one component, except `cert-manager`. Its CRDs are a component of
+their own, so that a site can deploy them first. Both have the same fields:
+
+```cue
+import (
+	"packages.holos.run/cert-manager/crds"
+	"packages.holos.run/cert-manager:cert_manager"
+)
+
+components: "cert-manager-crds": crds.#Component & {
+	annotations: "argocd.argoproj.io/sync-wave": "-10"
+}
+components: "cert-manager": cert_manager.#Component
+```
 
 A cert-manager `Certificate` must name an ECDSA P-384 key. Any other algorithm, or
 none, stops the render.
+
+### One file for each object
+
+A package writes one file for each object, with the name that
+[`kubectl-slice`](https://github.com/patrickdappollonio/kubectl-slice) gives it:
+`<component>/<kind>-<name>.yaml`, such as `coredns/deployment-coredns.yaml`. So the
+file names of a pull request say which objects changed. The package does this
+itself, and it runs neither Kustomize nor `kubectl-slice` unless the site asks for it:
+
+| The site sets | Tasks for the objects | Files |
+| --- | --- | --- |
+| no `patches` | one `Resources` and one `Artifact` task for each object | one for each object |
+| `patches` | the same `Resources` tasks, one `Kustomize` task, one `Artifact` task | `<component>/resources.yaml` |
+| `patches` and `slice: true` | the same, with `holos kubectl-slice` after Kustomize | one for each object, with the same names |
+
+`slice: true` also needs the `buildContext`, which holos gives to each component of a
+site in a tag:
+
+```cue
+import (
+	"encoding/json"
+	"packages.holos.run/coredns"
+)
+
+_buildContext: string @tag(holos_build_context)
+
+components: "coredns": coredns.#Component & {
+	patches: Deployment: "kube-system/coredns": spec: template: spec: hostNetwork: true
+	slice:        true
+	buildContext: json.Unmarshal(_buildContext)
+}
+```
+
+Kustomize writes YAML with another indentation. So the first patch of a component
+changes the text of all its files once, also with `slice: true`.
+
+Two objects of one component can't need the same file name, such as the same `Role`
+in two namespaces. The render stops and names both.
+
+### Images
+
+A package names each image with its tag and its digest, such as
+`coredns/coredns:1.14.7@sha256:...`. That holds for a flag, and for a template in a
+`ConfigMap` that a program makes pods from, such as those of `istiod`. A container
+runtime goes by the digest, so the signature of the package also covers what is in the
+images. It is the digest of the index for all platforms.
+
+`images.gen.yaml` in a package lists the digests that upstream doesn't give. A site
+that sets an image itself, such as one in its own registry, gives the digest too.
+
+Istio's settings for the variant of a proxy, `imageType` and the annotation
+`sidecar.istio.io/proxyImageType`, do nothing with a digest. To run another proxy
+image, name the whole of it in the annotation `sidecar.istio.io/proxyImage`.
+
+### Use a whole layer
+
+A meta-package pulls in several packages whose versions were tested together, and
+gives back the `taskSets` of all components, by name:
+
+| Meta-package | Components |
+| --- | --- |
+| `network-cilium` | `cilium`, `coredns`, `gateway-api`, `cert-manager-crds`, `cert-manager`, `cluster-ca` |
+| `network-istio` | `istio-base`, `istiod`, `istio-cni`, `ztunnel`, and the same ones without `cilium` |
+| `foundation-shoal` | everything in both |
+
+```cue
+import "packages.holos.run/foundation-shoal:foundation_shoal"
+
+_foundation: foundation_shoal.#MetaPackage & {
+	config: components: {
+		cilium: config: values: k8sServiceHost: "api.example.com"
+		coredns: config: workloads: "Deployment/coredns": replicas: 3
+	}
+}
+
+// _foundation.taskSets.cilium is the TaskSet of Cilium, and so on.
+```
+
+A component there takes every field of its package, such as `config`,
+`annotationsFor`, `patches` and `slice`. For `slice`, give the `buildContext` to
+`#MetaPackage` once, beside `config`.
+CUE merges components by name, so a platform has one CoreDNS although both network
+packages ask for it. Settings that conflict stop the render. What a meta-package
+sets is a default, so a site can always set another value.
+
+Holos does not order the installation. The meta-packages put the sync waves of
+Argo CD on the objects, from -40 to -10, for one `Application` that has the whole
+layer:
+
+| Wave | Objects |
+| --- | --- |
+| -40 | the CRDs of Gateway API and cert-manager, and `istio-base` |
+| -30 | Cilium and CoreDNS |
+| -20 | cert-manager |
+| -10 | `cluster-ca`, Hubble's relay and certificates, and the rest of Istio |
+
+This was tested on a new cluster with the sync option `ServerSideApply=true`, and
+with Argo CD on another cluster, since a new one has no network for it yet.
 
 ## Convert an upstream chart or manifest
 
 `holospkg` makes a package from its `packages/<package>/package.yaml`, the only
 file of a package that a person writes. It names the upstream URL, version and
 digest, the Helm values that fix the shape, and the chart values that stay open as
-parameters. [`convert/spec.go`](convert/spec.go) describes every field, and
+parameters. It also names upstream's license file with a digest, since many charts
+don't ship it. [`convert/spec.go`](convert/spec.go) describes every field, and
 [`packages/coredns/package.yaml`](packages/coredns/package.yaml) is an example.
 
 ```shell
@@ -58,27 +177,52 @@ go run ./cmd/holospkg convert -package packages/coredns -version 1.48.2 -sha256 
 ```
 
 Without a digest for a new version, it refuses and prints the one that it found.
-It writes the package only when the package gives the same objects as upstream. It
-also refuses:
+It writes the package only when the package gives the same objects as upstream, apart
+from the [digests of images](#images). It also refuses:
 
 - a chart that makes a key while it renders, or a `Secret` with content, since
   every customer would get the same one
 - a parameter that changes something that the package can't follow, such as the
   number of objects
+- a new version whose license changed, until someone reads it and writes its
+  digest into `package.yaml`
 
 The converter sees only what the chart does with one probe value. So don't make a
 parameter of a chart value that a template compares with something, such as a
-`Service` type. Fix it in the values instead.
+`Service` type. Fix it in the values instead. A package also doesn't run the checks
+of the chart, so give a parameter a `pattern` when the chart refuses some values.
+
+`convert` asks the registry of each image that upstream names by a tag alone for the
+digest of that tag, and puts it behind the tag. It does so every time, so a new version
+gets the digests of its own images. It refuses an image without a tag. That happens when
+a program puts the name together from parts, as istiod does. Then set the whole name in
+the values, where `{version}` stands for the upstream version, as
+[`packages/istiod/package.yaml`](packages/istiod/package.yaml) does. The converter can't
+see a name that is only in the code of a program, so look for one when you add a package.
 
 It renders charts with the Helm library in `go.mod`, so nothing else has to be
 installed. It leaves Helm hooks out, and names them in the pull request.
 
 ```shell
+export CUE_REGISTRY=packages.holos.run=quay.io/holos-run
 go run ./cmd/holospkg check -all
 ```
 
 `check` converts each package again and refuses a generated file that someone
-edited. Every pull request runs it.
+edited. Every pull request runs it. It takes the digests of images from the package and
+doesn't ask a registry, so a tag that upstream moves changes nothing.
+
+Several packages that have the same upstream version, such as Istio's four, can go
+in one run. Give the directories, and the digests in the same order, with commas
+between them.
+
+`packages/cluster-ca` has no upstream, and a person wrote it. `check` only renders
+it. Such a package that has a required parameter also needs an `#Example`, a config
+that renders.
+
+`check` also refuses any package, a meta-package included, that does not write
+[one file for each object](#one-file-for-each-object) with its defaults, or that names
+an image without a digest.
 
 ### On GitHub
 
@@ -89,17 +233,71 @@ opens a pull request. For a new version, start it on `main`:
 gh workflow run convert.yml -f package=coredns -f version=1.48.2 -f sha256=7543caa3d30ef91660bf4373384ef657e09fdb42133d4163b0792613c808a464
 ```
 
+`package` and `sha256` also take several, such as
+`package=istio-base,istiod,istio-cni,ztunnel`, for one pull request.
+
 For a new package, push a branch that has only its `package.yaml`, and start the
 workflow there with `--ref <branch>`. The pull request has both commits.
 
 GitHub holds the checks of such a pull request until someone with write access
-approves them. The branch `convert/<package>-<version>` must not exist yet.
+approves them. The branch `convert/<packages>-<version>` must not exist yet.
 
-## Releases
+The converter also writes the license files of the package:
 
-A tag `<package>/vX.Y.Z` on `main` releases one package, such as
-`cilium/v0.2.0`. Only the maintainer can make a tag, and nobody can move or
-delete one.
+| File | What it is |
+| --- | --- |
+| `LICENSE`, `NOTICE` | the license of this repository, and what the package is made from |
+| `upstream/LICENSE` | the license of the upstream project |
+| `upstream/NOTICE` | its notice, when `package.yaml` names one |
+
+## Change a meta-package
+
+A person also writes a meta-package. Its `cue.mod/module.cue` says what it supports
+in a `custom` block, which CUE ignores and `holos module check` reads:
+
+- `deps` has the lowest version of each package that it accepts.
+- `upstream`, or `package` for one that has no upstream, is the range of versions
+  that it supports. A version outside it fails the check of a site.
+- `tested` has the version and the digest that ran together. Any other version in
+  the range is a warning in a site.
+
+`holospkg check` renders a meta-package with its `#Example`, which sets what only a
+site knows. It takes a package from this repository when the content has the tested
+digest, and otherwise from the registry in `CUE_REGISTRY`. So one pull request can
+change a package and the meta-package that needs it, before either is released.
+
+To raise packages that are released, such as Istio's four, let `holos` test them and
+write the versions and digests. Use the `holos` that the README of
+[holos-run/shoal](https://github.com/holos-run/shoal) installs, and a clone of that
+repository beside this one:
+
+```shell
+cd packages/network-istio
+holos module outdated
+holos module update --site ../../../shoal istio-base istiod istio-cni ztunnel
+```
+
+`update` renders a copy of Shoal with the packages and with the meta-package as it is
+in your clone, and runs `test/cluster.sh` there, in about five minutes. Only when the
+test passed, it changes `cue.mod/module.cue`, and nothing else. It never changes a
+range. When it warns that a version is outside one, widen the range by hand, or the
+release fails. `holos module why coredns` lists the ranges that a package has.
+
+To test a candidate that is not released, publish it to a registry of your own, as described
+[below](#release-a-package), which also prints the digest for `tested`. Then render a
+copy of [holos-run/shoal](https://github.com/holos-run/shoal) that uses it, and give
+the result to `test/cluster.sh` there. Release a meta-package only after that test
+passes, and after the packages that it pulls in.
+
+Set a default with a parameter, `annotations` or `annotationsFor`, and never with
+`patches`: a patch starts Kustomize for every site, and the component comes out as one
+file. `holospkg check` refuses it.
+
+`network-cilium` and `network-istio` both set the wave of a shared component. Change
+such a default in both, and release each as a new minor version: with two different
+defaults, CUE picks none and the render stops.
+
+## Verify a package
 
 Holos signs each release with a key of its own, and that key signs no commercial
 software. The public key is
@@ -111,11 +309,75 @@ its SHA-256:
 b7556864d2726c452ed5943828d5d5b959b92cb71efbd03f85d514cfc009fba7
 ```
 
+With [cosign](https://github.com/sigstore/cosign/releases) 3.1.7 or later:
+
+```shell
+cosign verify --key holos-foundation.pub --rekor-threshold=0 \
+  -a module=packages.holos.run/coredns@v0 -a version=v0.1.0 \
+  quay.io/holos-run/packages.holos.run/coredns:v0.1.0
+```
+
+Always give the module and the version. The version of a CUE module is only a tag,
+so without them an old signed package could pass as a newer one.
+
+`--rekor-threshold=0` is there because no signature is in a public transparency
+log. cosign warns about it. The key is the whole of the trust.
+
+The signature is an OCI referrer of the package, so `cue mod mirror` copies it to
+your own registry. There, verify the same way with your registry's address. The
+registry has to support the referrers of OCI 1.1.
+
+## Release a package
+
+A tag `<package>/vX.Y.Z` on `main` releases one package, such as
+`coredns/v0.1.0`. The version is the package's own and not upstream's. Only the
+maintainer can make a tag, and nobody can move or delete one. A released version
+never changes: to fix one, release the next.
+
+```shell
+git fetch origin && git tag -s coredns/v0.1.0 -m "coredns v0.1.0" origin/main && git push origin coredns/v0.1.0
+```
+
+The workflow [`release`](.github/workflows/release.yml) has two jobs:
+
+1. **`publish`** refuses a tag that is not on `main`. For a meta-package,
+   `holos module check` verifies that it pulls in what it tested, and that Holos
+   signed all of it. Then `holospkg publish` checks and renders the package, and
+   pushes it to Quay.io. It never replaces a version.
+2. **`sign`** runs on another machine, with cosign and the key and none of the code
+   of the first job. It signs the digest together with the module path and the
+   version, and verifies the result.
+
+Push one tag at a time: GitHub starts no workflow when more than three tags arrive
+together, and a tag can't be pushed again.
+
+When a job fails for a passing reason, such as the network, run the failed jobs
+again.
+
+**The first release of a package** fails in its last step, after it is published and
+signed, since Quay.io makes a new repository private and its API refuses the robot
+account. The maintainer makes it public by hand, once, in the settings of the
+repository that the error links to, and runs the failed job again. That run
+verifies the package without a login, as a customer does.
+
+To try both steps on a laptop, use a registry and a key of your own:
+
+```shell
+export CUE_REGISTRY=packages.holos.run=localhost:5000/test+insecure REGISTRY=localhost:5000/test
+go run ./cmd/holospkg publish -package packages/coredns -version v0.1.0
+release/cosign.sh sign packages.holos.run/coredns v0.1.0 <digest>
+```
+
+Give the script the file with your public key in `PUBLIC_KEY`, and the private key
+and its password in `COSIGN_KEY` and `COSIGN_PASSWORD`.
+
 ### The environment `release`
 
 The key and the login of the registry are secrets of the GitHub environment
 `release`, which only a tag `<package>/v*` can use. They are not repository
-secrets, since a workflow on any branch could read those.
+secrets, since a workflow on any branch could read those. The check that a tag is
+on `main` stops a mistake. Whoever can make a tag could leave it out, so what
+protects the key is that only the maintainer can.
 
 | Secret | What it is |
 | --- | --- |
@@ -125,9 +387,9 @@ secrets, since a workflow on any branch could read those.
 | `QUAY_TOKEN` | the token of the robot account |
 
 GitHub never shows a secret again. Holos keeps an encrypted backup of the key
-offline.
+outside GitHub.
 
 ## License
 
 [Apache-2.0](LICENSE). A package that is made from an upstream project keeps
-that project's license.
+that project's license too, in `upstream/LICENSE`.

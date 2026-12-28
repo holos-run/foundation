@@ -1,0 +1,27 @@
+# Istio's CRDs, its namespace and the webhook that validates its resources.
+module: packages.holos.run/istio-base@v0
+upstream:
+  url: https://blob.istio.io/istio-release/charts/base-{version}.tgz
+  version: 1.31.6
+  sha256: 78087249971680a0518e43394d4c371e35c07b6fcbda455c63fcd7af1dd7bae7
+  license:
+    url: https://raw.githubusercontent.com/istio/istio/{version}/LICENSE
+    sha256: 9fa6e54dafda853bb3cdc01486b677a55102f0d488282a85ba6e426d9125f8c5
+helm:
+  release: istio-base
+  namespace: istio-system
+  kubeVersion: v1.33.0
+  values:
+    defaultRevision: default
+    # The chart renders Ignore, and istiod changes it to Fail once it runs. A tool
+    # that puts back what was rendered would then work against istiod.
+    base:
+      validationFailurePolicy: Fail
+extra:
+  - apiVersion: v1
+    kind: Namespace
+    metadata:
+      name: istio-system
+      labels:
+        # istio-cni and ztunnel run privileged pods on each node.
+        pod-security.kubernetes.io/enforce: privileged

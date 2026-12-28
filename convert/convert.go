@@ -23,8 +23,10 @@ import (
 	"cuelang.org/go/cue/cuecontext"
 	cueerrors "cuelang.org/go/cue/errors"
 	"cuelang.org/go/cue/load"
+	"cuelang.org/go/mod/modconfig"
 	"helm.sh/helm/v4/pkg/chart/v2/loader"
 	utiljson "k8s.io/apimachinery/pkg/util/json"
+	"sigs.k8s.io/yaml"
 )
 
 // Options says what to convert.
@@ -36,6 +38,9 @@ type Options struct {
 	// SHA256 is the digest of the upstream file. It may be empty when Version
 	// is the one in package.yaml.
 	SHA256 string
+	// ResolveImage returns the digest that the tag of an image has now. Nil means to
+	// ask the image's registry.
+	ResolveImage func(ctx context.Context, image string) (string, error)
 }
 
 // Result says what a conversion made.
@@ -44,29 +49,50 @@ type Result struct {
 	Upstream   Upstream
 	Objects    int
 	Parameters []string // the chart values that a site can set
+	Required   []string // those of them that a site must set
 	Patched    []string // the objects that package.yaml changes
 	Extra      []string // the objects that package.yaml adds
 	Hooks      []string // the Helm hooks, which the package leaves out
+	Images     []string // the images that upstream has no digest for, with the one of the package
 }
 
 // Run converts the upstream file and writes the package, once the package
-// renders the same objects as upstream. It leaves the package as it was when it
-// returns an error.
+// renders the same objects as upstream. It pins each image to the digest that its tag
+// has now. It leaves the package as it was when it returns an error.
 func Run(ctx context.Context, o Options) (Result, error) {
 	s, err := loadSpec(o.Dir)
 	if err != nil {
 		return Result{}, err
 	}
 	if o.Version != "" && o.Version != s.Upstream.Version {
-		if !strings.Contains(s.Upstream.URL, "{version}") {
-			return Result{}, fmt.Errorf("the url in %s has no {version}, so it always names the same file", specFile)
+		urls := []string{s.Upstream.URL, s.Upstream.License.URL}
+		if s.Upstream.Notice != nil {
+			urls = append(urls, s.Upstream.Notice.URL)
+		}
+		for _, url := range urls {
+			if !strings.Contains(url, "{version}") {
+				return Result{}, fmt.Errorf("the url %s in %s has no {version}, so it always names the same file", url, specFile)
+			}
 		}
 		s.Upstream.Version, s.Upstream.SHA256 = o.Version, ""
 	}
 	if o.SHA256 != "" {
 		s.Upstream.SHA256 = o.SHA256
 	}
-	r, files, err := convert(ctx, s)
+	resolve := o.ResolveImage
+	if resolve == nil {
+		resolve = resolveImage
+	}
+	r, files, err := convert(ctx, s, func(images []string) (digests, error) {
+		d := digests{}
+		for _, image := range images {
+			var err error
+			if d[image], err = resolve(ctx, image); err != nil {
+				return nil, err
+			}
+		}
+		return d, nil
+	})
 	if err != nil {
 		return r, err
 	}
@@ -94,17 +120,22 @@ func Run(ctx context.Context, o Options) (Result, error) {
 }
 
 // Check converts the package again, and refuses one whose generated files are
-// not what the converter writes.
+// not what the converter writes. It takes the digests of the images from the package,
+// so a tag that upstream moves later changes nothing.
 func Check(ctx context.Context, dir string) (Result, error) {
 	s, err := loadSpec(dir)
 	if err != nil {
 		return Result{}, err
 	}
-	r, want, err := convert(ctx, s)
-	if err != nil {
-		return r, err
-	}
 	got, err := generated(dir)
+	if err != nil {
+		return Result{}, err
+	}
+	r, want, err := convert(ctx, s, func([]string) (digests, error) {
+		var d digests
+		err := yaml.UnmarshalStrict(got[imagesFile], &d)
+		return d, err
+	})
 	if err != nil {
 		return r, err
 	}
@@ -122,10 +153,12 @@ func Check(ctx context.Context, dir string) (Result, error) {
 	return r, errors.Join(errs...)
 }
 
-// convert returns the generated files of the package, by path.
-func convert(ctx context.Context, s Spec) (Result, map[string][]byte, error) {
+// convert returns the generated files of the package, by path. digestsOf returns the
+// digests of images that upstream names by a tag alone.
+func convert(ctx context.Context, s Spec, digestsOf func(images []string) (digests, error)) (Result, map[string][]byte, error) {
 	r := Result{Name: s.Name(), Upstream: s.Upstream}
-	upstream, err := fetch(ctx, s.Upstream)
+	s.expandValues()
+	upstream, err := fetch(ctx, s.Upstream.url(), s.Upstream.SHA256)
 	if err != nil {
 		return r, nil, err
 	}
@@ -137,6 +170,24 @@ func convert(ctx context.Context, s Spec) (Result, map[string][]byte, error) {
 		return r, nil, err
 	}
 	if err := refuseSecrets(objs); err != nil {
+		return r, nil, err
+	}
+	var images digests // the ones that the package uses
+	if refs := unpinned(objs); len(refs) > 0 {
+		known, err := digestsOf(refs)
+		if err != nil {
+			return r, nil, err
+		}
+		images = digests{}
+		for _, ref := range refs {
+			if known[ref] != "" {
+				images[ref] = known[ref]
+				r.Images = append(r.Images, ref+"@"+known[ref])
+			}
+		}
+		pinImages(objs, images)
+	}
+	if err := checkImages(objs); err != nil {
 		return r, nil, err
 	}
 	r.Hooks = hooks
@@ -182,6 +233,9 @@ func convert(ctx context.Context, s Spec) (Result, map[string][]byte, error) {
 		}
 		for _, p := range f.params {
 			r.Parameters = append(r.Parameters, p.path)
+			if p.required {
+				r.Required = append(r.Required, p.path)
+			}
 			set(values, p.path, p.probe)
 			set(probes, p.path, p.probe)
 		}
@@ -191,6 +245,7 @@ func convert(ctx context.Context, s Spec) (Result, map[string][]byte, error) {
 		if err := s.customize(wantProbes); err != nil {
 			return r, nil, err
 		}
+		pinImages(wantProbes, images)
 		if err := f.find(objs, wantProbes); err != nil {
 			return r, nil, err
 		}
@@ -199,6 +254,16 @@ func convert(ctx context.Context, s Spec) (Result, map[string][]byte, error) {
 	files, err := packageFiles(s, objs, f.params)
 	if err != nil {
 		return r, nil, err
+	}
+	licenses, err := licenseFiles(ctx, s.Upstream)
+	if err != nil {
+		return r, nil, err
+	}
+	maps.Copy(files, licenses)
+	if len(images) > 0 {
+		if files[imagesFile], err = images.file(s.Upstream.url()); err != nil {
+			return r, nil, err
+		}
 	}
 
 	// Compare the package with upstream, first with the defaults and then with
@@ -211,7 +276,7 @@ func convert(ctx context.Context, s Spec) (Result, map[string][]byte, error) {
 	if err := writeFiles(dir, files); err != nil {
 		return r, nil, err
 	}
-	if err := compare(dir, nil, want, nil); err != nil {
+	if err := compare(dir, s.examples(), want, nil); err != nil {
 		return r, nil, err
 	}
 	if wantProbes != nil {
@@ -224,13 +289,21 @@ func convert(ctx context.Context, s Spec) (Result, map[string][]byte, error) {
 
 // compare fails when the package in dir does not give the wanted objects.
 func compare(dir string, config map[string]any, want objects, checksums map[string]string) error {
-	component, err := loadComponent(dir)
+	components, err := loadComponents(dir, config)
 	if err != nil {
 		return err
 	}
-	got, err := resources(component.FillPath(cue.ParsePath("config"), config))
-	if err != nil {
-		return err
+	got := objects{}
+	for _, c := range components {
+		objs, err := resources(c)
+		if err != nil {
+			return err
+		}
+		for kind, name := range objs.all() {
+			if err := got.add(objs[kind][name]); err != nil {
+				return err
+			}
+		}
 	}
 	d := diff(want, got, checksums)
 	if len(d) == 0 {
@@ -240,23 +313,148 @@ func compare(dir string, config map[string]any, want objects, checksums map[stri
 	return fmt.Errorf("the package differs from upstream in %d places:\n  %s", n, strings.Join(d[:min(n, 20)], "\n  "))
 }
 
-// loadComponent returns the #Component of the package in dir.
-func loadComponent(dir string) (cue.Value, error) {
-	inst := load.Instances([]string{"."}, &load.Config{Dir: dir})[0]
-	if inst.Err != nil {
-		return cue.Value{}, cueError(inst.Err)
+// IsConverted reports whether holospkg made the package in dir. A person wrote
+// the others. A generated file is enough, so that a package without its
+// package.yaml fails the check.
+func IsConverted(dir string) bool {
+	entries, _ := os.ReadDir(dir)
+	return slices.ContainsFunc(entries, func(e os.DirEntry) bool {
+		return e.Name() == specFile || strings.HasSuffix(e.Name(), ".gen.cue")
+	})
+}
+
+// Render renders every component of the package in dir with its defaults, as a
+// site would, and refuses one that does not write one file for each object, or that
+// names an image without a digest. A required parameter has the example of
+// package.yaml, or that of #Example in a package that a person wrote. It is for any
+// package, also one that a person wrote. The dependencies of a meta-package come from
+// the registry.
+func Render(dir string, registry modconfig.Registry) error {
+	pkg, err := loadPackage(dir, registry)
+	if err != nil {
+		return err
 	}
-	v := cuecontext.New().BuildInstance(inst).LookupPath(cue.ParsePath("#Component"))
+	if meta := pkg.LookupPath(cue.ParsePath("#MetaPackage")); meta.Exists() {
+		return renderMetaPackage(meta, pkg.LookupPath(cue.ParsePath("#Example")))
+	}
+
+	var config map[string]any
+	if _, err := os.Stat(filepath.Join(dir, specFile)); err == nil {
+		s, err := loadSpec(dir)
+		if err != nil {
+			return err
+		}
+		config = s.examples()
+	}
+	components, err := loadComponents(dir, config)
+	if err != nil {
+		return err
+	}
+	for _, c := range components {
+		if err := checkSlice(c); err != nil {
+			return err
+		}
+		if _, err := resources(c); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// renderMetaPackage renders the TaskSet of each component of a meta-package.
+func renderMetaPackage(meta, example cue.Value) error {
+	if example.Exists() {
+		meta = meta.FillPath(cue.ParsePath("config"), example)
+	}
+	components, err := meta.LookupPath(cue.ParsePath("config.components")).Fields()
+	if err != nil {
+		return cueError(err)
+	}
+	for components.Next() {
+		if err := checkSlice(components.Value()); err != nil {
+			return fmt.Errorf("%s: %w", components.Selector(), err)
+		}
+	}
+	b, err := meta.LookupPath(cue.ParsePath("taskSets")).MarshalJSON()
+	if err != nil {
+		return cueError(err)
+	}
+	var taskSets map[string]json.RawMessage
+	if err := json.Unmarshal(b, &taskSets); err != nil {
+		return err
+	}
+	if len(taskSets) == 0 {
+		return errors.New("#MetaPackage has no taskSets")
+	}
+	var errs []error
+	for _, name := range slices.Sorted(maps.Keys(taskSets)) {
+		if _, err := taskSetObjects(taskSets[name]); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// loadComponents returns the #Component of each CUE package of the module in dir.
+// The first is that of dir itself, and it gets the config. A package without a
+// #Component is an error, so that no component goes unchecked.
+func loadComponents(dir string, config map[string]any) ([]cue.Value, error) {
+	var components []cue.Value
+	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || !d.IsDir() {
+			return err
+		}
+		if d.Name() == "cue.mod" {
+			return fs.SkipDir
+		}
+		if files, _ := filepath.Glob(filepath.Join(path, "*.cue")); path != dir && len(files) == 0 {
+			return nil
+		}
+		c, err := loadComponent(path)
+		if err != nil {
+			return err
+		}
+		if path == dir && config != nil {
+			c = c.FillPath(cue.ParsePath("config"), config)
+		}
+		components = append(components, c)
+		return nil
+	})
+	return components, err
+}
+
+// loadComponent returns the #Component of the CUE package in dir, with the config of
+// #Example when the package has one.
+func loadComponent(dir string) (cue.Value, error) {
+	pkg, err := loadPackage(dir, nil)
+	if err != nil {
+		return cue.Value{}, err
+	}
+	v := pkg.LookupPath(cue.ParsePath("#Component"))
+	if example := pkg.LookupPath(cue.ParsePath("#Example")); example.Exists() {
+		v = v.FillPath(cue.ParsePath("config"), example)
+	}
 	return v, cueError(v.Err())
 }
 
-// resources returns the objects that a component gives to its TaskSet.
+// loadPackage returns the CUE package in dir. Without a registry it uses the one
+// of $CUE_REGISTRY.
+func loadPackage(dir string, registry modconfig.Registry) (cue.Value, error) {
+	inst := load.Instances([]string{"."}, &load.Config{Dir: dir, Registry: registry})[0]
+	if inst.Err != nil {
+		return cue.Value{}, cueError(inst.Err)
+	}
+	pkg := cuecontext.New().BuildInstance(inst)
+	return pkg, cueError(pkg.Validate())
+}
+
+// resources returns the objects that a component writes.
 func resources(component cue.Value) (objects, error) {
-	b, err := component.LookupPath(cue.ParsePath("taskSet.spec.tasks.resources.resources")).MarshalJSON()
+	b, err := component.LookupPath(cue.ParsePath("taskSet")).MarshalJSON()
 	if err != nil {
 		return nil, cueError(err)
 	}
-	return decodeObjects(b)
+	return taskSetObjects(b)
 }
 
 // cueError returns every error that CUE found, with its place.
@@ -291,7 +489,7 @@ func decodeObjects(b []byte) (objects, error) {
 }
 
 // generated returns the files in dir that only the converter writes: every CUE
-// file, and the CRDs.
+// file, the images, the CRDs and the license files.
 func generated(dir string) (map[string][]byte, error) {
 	files := map[string][]byte{}
 	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
@@ -303,7 +501,10 @@ func generated(dir string) (map[string][]byte, error) {
 			return err
 		}
 		name = filepath.ToSlash(name)
-		if !strings.HasSuffix(name, ".cue") && !strings.HasPrefix(name, "crds/") {
+		switch {
+		case strings.HasSuffix(name, ".cue"), strings.HasPrefix(name, "crds/"),
+			strings.HasPrefix(name, "upstream/"), name == "LICENSE", name == "NOTICE", name == imagesFile:
+		default:
 			return nil
 		}
 		files[name], err = os.ReadFile(path)

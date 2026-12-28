@@ -22,14 +22,16 @@ func (r Result) report() string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Convert `%s` from upstream %s.\n\n", r.Name, r.Upstream.Version)
 	fmt.Fprintf(&b, "- Upstream: %s\n- SHA-256: `%s`\n", r.Upstream.url(), r.Upstream.SHA256)
-	fmt.Fprintf(&b, "- Objects: %d. With the defaults, the package gives the same ones as upstream.\n", r.Objects)
+	fmt.Fprintf(&b, "- Objects: %d. With the defaults, the package gives the same ones as upstream, apart from the digests of images.\n", r.Objects)
 	for _, l := range []struct {
 		title string
 		items []string
 	}{
 		{"Chart values that a site can set", r.Parameters},
+		{"Chart values that a site must set", r.Required},
 		{"Objects that `package.yaml` changes", r.Patched},
 		{"Objects that `package.yaml` adds", r.Extra},
+		{"Images that upstream names by a tag alone, with the digest that the package adds", r.Images},
 		{"Helm hooks that the package leaves out", r.Hooks},
 	} {
 		if len(l.items) > 0 {
@@ -39,20 +41,27 @@ func (r Result) report() string {
 	return b.String()
 }
 
-// PullRequest opens a pull request on GitHub with the changes in dir, and
-// returns its URL. It is for a job on GitHub: the commit goes through GitHub's
+// PullRequest opens a pull request on GitHub with the changes in dirs, and
+// returns its URL. The results are those of the conversions in dirs, which all
+// have the same upstream version. It is for a job on GitHub: the commit goes through GitHub's
 // API, which signs it, since main takes only signed commits and a job has no
 // key. The commit is on top of HEAD, which GitHub must have.
 //
 // It needs git, and gh with a token that can write contents and pull requests.
-func PullRequest(ctx context.Context, dir string, r Result) (string, error) {
-	changes, err := changedFiles(ctx, dir)
+func PullRequest(ctx context.Context, dirs []string, results []Result) (string, error) {
+	changes, err := changedFiles(ctx, dirs)
 	if err != nil {
 		return "", err
 	}
 	if len(changes.Additions)+len(changes.Deletions) == 0 {
-		return "", fmt.Errorf("%s has no change to open a pull request for", dir)
+		return "", fmt.Errorf("%s has no change to open a pull request for", strings.Join(dirs, ", "))
 	}
+	var names, reports []string
+	for _, r := range results {
+		names = append(names, r.Name)
+		reports = append(reports, r.report())
+	}
+	version, report := results[0].Upstream.Version, strings.Join(reports, "\n")
 	head, err := output(ctx, nil, "git", "rev-parse", "HEAD")
 	if err != nil {
 		return "", err
@@ -61,8 +70,8 @@ func PullRequest(ctx context.Context, dir string, r Result) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	branch := "convert/" + r.Name + "-" + r.Upstream.Version
-	title := "Convert " + r.Name + " " + r.Upstream.Version
+	branch := "convert/" + strings.Join(names, "-") + "-" + version
+	title := "Convert " + strings.Join(names, ", ") + " " + version
 
 	if _, err := output(ctx, nil, "gh", "api", "repos/"+repo+"/git/refs",
 		"-f", "ref=refs/heads/"+branch, "-f", "sha="+head); err != nil {
@@ -75,7 +84,7 @@ func PullRequest(ctx context.Context, dir string, r Result) (string, error) {
 		"variables": map[string]any{"input": map[string]any{
 			"branch":          map[string]any{"repositoryNameWithOwner": repo, "branchName": branch},
 			"expectedHeadOid": head,
-			"message":         map[string]any{"headline": title, "body": r.report()},
+			"message":         map[string]any{"headline": title, "body": report},
 			"fileChanges":     changes,
 		}},
 	})
@@ -85,7 +94,7 @@ func PullRequest(ctx context.Context, dir string, r Result) (string, error) {
 	if _, err := output(ctx, request, "gh", "api", "graphql", "--input", "-"); err != nil {
 		return "", fmt.Errorf("commit to the branch %s: %w", branch, err)
 	}
-	return output(ctx, []byte(r.report()), "gh", "pr", "create",
+	return output(ctx, []byte(report), "gh", "pr", "create",
 		"--head", branch, "--title", title, "--body-file", "-")
 }
 
@@ -104,14 +113,14 @@ type fileDeletion struct {
 	Path string `json:"path"`
 }
 
-// changedFiles returns what changed in dir since HEAD.
-func changedFiles(ctx context.Context, dir string) (fileChanges, error) {
+// changedFiles returns what changed in dirs since HEAD.
+func changedFiles(ctx context.Context, dirs []string) (fileChanges, error) {
 	c := fileChanges{Additions: []fileAddition{}, Deletions: []fileDeletion{}}
 	root, err := output(ctx, nil, "git", "rev-parse", "--show-toplevel")
 	if err != nil {
 		return c, err
 	}
-	status, err := output(ctx, nil, "git", "status", "--porcelain", "--no-renames", "--untracked-files=all", "-z", "--", dir)
+	status, err := output(ctx, nil, "git", append([]string{"status", "--porcelain", "--no-renames", "--untracked-files=all", "-z", "--"}, dirs...)...)
 	if err != nil {
 		return c, err
 	}

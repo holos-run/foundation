@@ -13,15 +13,19 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"cuelang.org/go/cue"
 	"cuelang.org/go/cue/cuecontext"
+	"github.com/patrickdappollonio/kubectl-slice/slice"
 	"go.yaml.in/yaml/v3"
 	"sigs.k8s.io/kustomize/api/krusty"
 	"sigs.k8s.io/kustomize/kyaml/filesys"
 )
+
+const demoLicense = "The license of the demo.\n"
 
 // demo makes a package of the chart testdata/demo, with an upstream server
 // that has it. The arguments are the values and the parameters.
@@ -29,11 +33,14 @@ func demo(t *testing.T, values map[string]any, params ...string) string {
 	t.Helper()
 	chart := archive(t, "testdata/demo")
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/demo-1.0.0.tgz" {
+		switch r.URL.Path {
+		case "/demo-1.0.0.tgz":
+			w.Write(chart)
+		case "/1.0.0/LICENSE":
+			w.Write([]byte(demoLicense))
+		default:
 			http.NotFound(w, r)
-			return
 		}
-		w.Write(chart)
 	}))
 	t.Cleanup(srv.Close)
 
@@ -47,6 +54,10 @@ func demo(t *testing.T, values map[string]any, params ...string) string {
 			"url":     srv.URL + "/demo-{version}.tgz",
 			"version": "1.0.0",
 			"sha256":  fmt.Sprintf("%x", sha256.Sum256(chart)),
+			"license": map[string]any{
+				"url":    srv.URL + "/{version}/LICENSE",
+				"sha256": fmt.Sprintf("%x", sha256.Sum256([]byte(demoLicense))),
+			},
 		},
 		"helm": map[string]any{
 			"release": "demo", "namespace": "demo", "kubeVersion": "v1.33.0",
@@ -98,18 +109,52 @@ func archive(t *testing.T, dir string) []byte {
 	return buf.Bytes()
 }
 
+// testDigest stands in for the registry of an image.
+func testDigest(_ context.Context, image string) (string, error) {
+	return fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(image))), nil
+}
+
+// pinned returns the reference that a package has for an image.
+func pinned(image string) string {
+	digest, _ := testDigest(context.Background(), image)
+	return image + "@" + digest
+}
+
 func mustRun(t *testing.T, dir string) Result {
 	t.Helper()
-	r, err := Run(context.Background(), Options{Dir: dir})
+	r, err := Run(context.Background(), Options{ResolveImage: testDigest, Dir: dir})
 	if err != nil {
 		t.Fatal(err)
 	}
 	return r
 }
 
-// render renders the package in dir as holos does, with fields of #Component
-// written in CUE.
+// renderPackage renders the package in dir as holos does, with fields of
+// #Component written in CUE.
 func renderPackage(t *testing.T, dir, fields string) (objects, error) {
+	t.Helper()
+	files, err := renderFiles(t, dir, fields)
+	if err != nil {
+		return nil, err
+	}
+	objs := objects{}
+	for name, b := range files {
+		found, err := parseObjects(b)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		for kind, name := range found.all() {
+			if err := objs.add(found[kind][name]); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	return objs, nil
+}
+
+// renderFiles runs the tasks of the package in dir as holos does, and returns the
+// artifacts by path.
+func renderFiles(t *testing.T, dir, fields string) (map[string][]byte, error) {
 	t.Helper()
 	component, err := loadComponent(dir)
 	if err != nil {
@@ -121,57 +166,112 @@ func renderPackage(t *testing.T, dir, fields string) (objects, error) {
 		return nil, cueError(err)
 	}
 	var spec struct {
-		Tasks struct {
-			Resources struct{ Resources json.RawMessage }
-			Customize *struct {
-				Kustomize struct{ Kustomization json.RawMessage }
-			}
-			Artifact struct{ Inputs []string }
+		Tasks map[string]struct {
+			Kind      string
+			Inputs    []string
+			Output    string
+			Resources json.RawMessage
+			Kustomize struct{ Kustomization json.RawMessage }
+			Command   struct{ Args []string }
+			Artifact  struct{ Path string }
 		}
 	}
 	if err := json.Unmarshal(b, &spec); err != nil {
 		t.Fatal(err)
 	}
-	objs, err := decodeObjects(spec.Tasks.Resources.Resources)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if spec.Tasks.Customize == nil {
-		if got := spec.Tasks.Artifact.Inputs; len(got) != 1 || got[0] != "resources.yaml" {
-			t.Fatalf("the artifact is made of %v", got)
-		}
-		return objs, nil
-	}
-	if got := spec.Tasks.Artifact.Inputs; len(got) != 1 || got[0] != "customized.yaml" {
-		t.Fatalf("the artifact is made of %v", got)
-	}
 
-	var manifest bytes.Buffer
-	for kind, name := range objs.all() {
-		o, err := json.Marshal(objs[kind][name])
+	store := filesys.MakeFsInMemory()
+	write := func(name string, b []byte) {
+		t.Helper()
+		if err := store.WriteFile(name, b); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, task := range spec.Tasks {
+		if task.Kind != "Resources" {
+			continue
+		}
+		objs, err := decodeObjects(task.Resources)
 		if err != nil {
 			t.Fatal(err)
 		}
-		fmt.Fprintf(&manifest, "---\n%s\n", o)
+		for kind, name := range objs.all() {
+			o, err := json.Marshal(objs[kind][name])
+			if err != nil {
+				t.Fatal(err)
+			}
+			write(task.Output, o)
+		}
 	}
-	kfs := filesys.MakeFsInMemory()
-	for name, b := range map[string][]byte{
-		"resources.yaml":     manifest.Bytes(),
-		"kustomization.yaml": spec.Tasks.Customize.Kustomize.Kustomization,
-	} {
-		if err := kfs.WriteFile(name, b); err != nil {
+	if task, ok := spec.Tasks["customize"]; ok {
+		write("kustomization.yaml", task.Kustomize.Kustomization)
+		m, err := krusty.MakeKustomizer(krusty.MakeDefaultOptions()).Run(store, ".")
+		if err != nil {
+			return nil, err
+		}
+		out, err := m.AsYaml()
+		if err != nil {
+			t.Fatal(err)
+		}
+		write(task.Output, out)
+	}
+	if task, ok := spec.Tasks["slice"]; ok {
+		tmp := t.TempDir()
+		want := []string{"holos", "kubectl-slice", "--quiet", "-f", "/build/" + task.Inputs[0], "-o", "/build/" + task.Output}
+		if !slices.Equal(task.Command.Args, want) {
+			t.Fatalf("the command is %q, want %q", task.Command.Args, want)
+		}
+		in, err := store.ReadFile(task.Inputs[0])
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(tmp, "in.yaml"), in, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		s, err := slice.New(slice.Options{
+			InputFile: filepath.Join(tmp, "in.yaml"), OutputDirectory: filepath.Join(tmp, "out"),
+			GoTemplate: slice.DefaultTemplateName, Quiet: true,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := s.Execute(); err != nil {
+			t.Fatal(err)
+		}
+		entries, err := os.ReadDir(filepath.Join(tmp, "out"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, e := range entries {
+			b, err := os.ReadFile(filepath.Join(tmp, "out", e.Name()))
+			if err != nil {
+				t.Fatal(err)
+			}
+			write(task.Output+"/"+e.Name(), b)
+		}
+	}
+
+	files := map[string][]byte{}
+	for name, task := range spec.Tasks {
+		if task.Kind != "Artifact" {
+			continue
+		}
+		if len(task.Inputs) != 1 {
+			t.Fatalf("the task %s has the inputs %q", name, task.Inputs)
+		}
+		err := store.Walk(task.Inputs[0], func(path string, info fs.FileInfo, err error) error {
+			if err != nil || info.IsDir() {
+				return err
+			}
+			b, err := store.ReadFile(path)
+			files[task.Artifact.Path+strings.TrimPrefix(path, "/"+task.Inputs[0])] = b
+			return err
+		})
+		if err != nil {
 			t.Fatal(err)
 		}
 	}
-	m, err := krusty.MakeKustomizer(krusty.MakeDefaultOptions()).Run(kfs, ".")
-	if err != nil {
-		return nil, err
-	}
-	out, err := m.AsYaml()
-	if err != nil {
-		t.Fatal(err)
-	}
-	return parseObjects(out)
+	return files, nil
 }
 
 func wantError(t *testing.T, err error, want string) {
@@ -237,7 +337,7 @@ func TestRun(t *testing.T) {
 		"spec.template.spec.containers[0].args[0]":            "--url=http://b.example.com:9090/",
 		"spec.template.spec.containers[0].resources.requests": map[string]any{"memory": "1Gi"},
 		"spec.template.spec.containers[0].resources.limits":   map[string]any{"cpu": 2},
-		"spec.template.spec.containers[1].image":              "example.com/sidecar:1.0.0",
+		"spec.template.spec.containers[1].image":              pinned("example.com/sidecar:1.0.0"),
 		"spec.template.spec.containers[1].resources":          map[string]any{"requests": map[string]any{"cpu": "10m"}},
 	} {
 		if got := get(t, d, path); fmt.Sprint(got) != fmt.Sprint(want) {
@@ -271,7 +371,7 @@ func TestRunDigest(t *testing.T) {
 	}
 	digest := fmt.Sprintf("%x", sha256.Sum256(archive(t, "testdata/demo")))
 
-	_, err = Run(context.Background(), Options{Dir: dir, SHA256: strings.Repeat("0", 64)})
+	_, err = Run(context.Background(), Options{ResolveImage: testDigest, Dir: dir, SHA256: strings.Repeat("0", 64)})
 	wantError(t, err, "has SHA-256 "+digest)
 
 	// Another version needs its own digest, and the error names the right one.
@@ -279,10 +379,10 @@ func TestRunDigest(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, specFile), []byte(spec), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	_, err = Run(context.Background(), Options{Dir: dir, Version: "1.0.0"})
+	_, err = Run(context.Background(), Options{ResolveImage: testDigest, Dir: dir, Version: "1.0.0"})
 	wantError(t, err, "its SHA-256 is "+digest)
 
-	if _, err = Run(context.Background(), Options{Dir: dir, Version: "1.0.0", SHA256: digest}); err != nil {
+	if _, err = Run(context.Background(), Options{ResolveImage: testDigest, Dir: dir, Version: "1.0.0", SHA256: digest}); err != nil {
 		t.Fatal(err)
 	}
 	after, err := os.ReadFile(filepath.Join(dir, specFile))
@@ -291,6 +391,45 @@ func TestRunDigest(t *testing.T) {
 	}
 	if !bytes.Equal(before, after) {
 		t.Errorf("package.yaml is now:\n%s\nwant:\n%s", after, before)
+	}
+}
+
+func TestLicense(t *testing.T) {
+	dir := demo(t, nil)
+	mustRun(t, dir)
+	for name, want := range map[string]string{
+		"LICENSE": "Apache License", "NOTICE": "demo-1.0.0.tgz", "upstream/LICENSE": demoLicense,
+	} {
+		b, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(b), want) {
+			t.Errorf("%s has no %q", name, want)
+		}
+	}
+
+	if err := os.Remove(filepath.Join(dir, "upstream/LICENSE")); err != nil {
+		t.Fatal(err)
+	}
+	_, err := Check(context.Background(), dir)
+	wantError(t, err, "upstream/LICENSE is not what holospkg convert writes")
+
+	name := filepath.Join(dir, specFile)
+	spec, err := os.ReadFile(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	digest := fmt.Sprintf("%x", sha256.Sum256([]byte(demoLicense)))
+	for _, test := range []struct{ from, to, want string }{
+		{digest, strings.Repeat("0", 64), "upstream's license"}, // as when upstream changed it
+		{"license:", "notice:", "upstream needs a license"},
+	} {
+		if err := os.WriteFile(name, []byte(strings.Replace(string(spec), test.from, test.to, 1)), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		_, err := Run(context.Background(), Options{ResolveImage: testDigest, Dir: dir})
+		wantError(t, err, test.want)
 	}
 }
 
@@ -341,10 +480,10 @@ func TestCheckRefusesHandEdits(t *testing.T) {
 }
 
 func TestRefusesSecrets(t *testing.T) {
-	_, err := Run(context.Background(), Options{Dir: demo(t, map[string]any{"makeKey": true})})
+	_, err := Run(context.Background(), Options{ResolveImage: testDigest, Dir: demo(t, map[string]any{"makeKey": true})})
 	wantError(t, err, "ConfigMap key.data.key is not the same in two renders")
 
-	_, err = Run(context.Background(), Options{Dir: demo(t, map[string]any{"makeSecret": true})})
+	_, err = Run(context.Background(), Options{ResolveImage: testDigest, Dir: demo(t, map[string]any{"makeSecret": true})})
 	wantError(t, err, "Secret demo has content")
 }
 
@@ -357,7 +496,7 @@ func TestRefusesParameters(t *testing.T) {
 		// could see.
 		"logLevel": "Deployment demo/demo.spec.template.metadata.annotations.checksum/config gets a value that is not a parameter",
 	} {
-		_, err := Run(context.Background(), Options{Dir: demo(t, nil, param)})
+		_, err := Run(context.Background(), Options{ResolveImage: testDigest, Dir: demo(t, nil, param)})
 		wantError(t, err, want)
 	}
 }
@@ -379,7 +518,7 @@ func TestParameterInText(t *testing.T) {
 	}
 
 	// The template changes the value, so the package cannot follow it.
-	_, err = Run(context.Background(), Options{Dir: demo(t, nil, "region")})
+	_, err = Run(context.Background(), Options{ResolveImage: testDigest, Dir: demo(t, nil, "region")})
 	wantError(t, err, "ConfigMap demo/demo.data.lower gets a value that is not a parameter")
 }
 
@@ -462,6 +601,17 @@ func TestCustomize(t *testing.T) {
 		t.Errorf("the patch changes %v", d)
 	}
 
+	// A patch of one object wins over the annotations of all.
+	got, err = renderPackage(t, dir, `annotations: wave: "1", patches: Service: "demo/demo": metadata: annotations: wave: "2"`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for kind, want := range map[string]string{"Service": "2", "Deployment": "1"} {
+		if w := get(t, got[kind]["demo/demo"], "metadata.annotations.wave"); w != want {
+			t.Errorf("%s has the wave %v, want %s", kind, w, want)
+		}
+	}
+
 	got, err = renderPackage(t, dir, `annotations: "argocd.argoproj.io/sync-wave": "-5"`)
 	if err != nil {
 		t.Fatal(err)
@@ -472,8 +622,21 @@ func TestCustomize(t *testing.T) {
 		}
 	}
 
-	_, err = renderPackage(t, dir, `patches: Deployment: "demo/gone": metadata: labels: a: "b"`)
-	wantError(t, err, "the package has no Deployment demo/gone")
+	// annotationsFor wins over annotations, and needs no Kustomize.
+	got, err = renderPackage(t, dir, `annotations: wave: "1", annotationsFor: Service: "demo/demo": wave: "2"`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for kind, want := range map[string]string{"Service": "2", "Deployment": "1"} {
+		if w := get(t, got[kind]["demo/demo"], "metadata.annotations.wave"); w != want {
+			t.Errorf("%s has the wave %v, want %s", kind, w, want)
+		}
+	}
+
+	for _, field := range []string{"patches", "annotationsFor"} {
+		_, err = renderPackage(t, dir, field+`: Deployment: "demo/gone": a: "b"`)
+		wantError(t, err, field+": the package has no Deployment demo/gone")
+	}
 	_, err = renderPackage(t, dir, `patches: Deployment: "demo/demo": spec: template: spec: containers: [{name: "gone"}]`)
 	wantError(t, err, "Deployment demo/demo has no container gone")
 }
@@ -518,7 +681,7 @@ func TestCertificate(t *testing.T) {
 			t.Fatal(err)
 		}
 		dir := demo(t, map[string]any{"certificate": map[string]any{"privateKey": key}})
-		_, err := Run(context.Background(), Options{Dir: dir})
+		_, err := Run(context.Background(), Options{ResolveImage: testDigest, Dir: dir})
 		if tc.want != "" {
 			wantError(t, err, tc.want)
 			continue
@@ -528,25 +691,156 @@ func TestCertificate(t *testing.T) {
 		}
 		_, err = renderPackage(t, dir, `patches: Certificate: demo: spec: privateKey: algorithm: "RSA"`)
 		wantError(t, err, "conflicting values")
+		objs, err := renderPackage(t, dir, `patches: Certificate: demo: spec: duration: "24h"`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := get(t, objs["Certificate"]["demo"], "spec.duration"); got != "24h" {
+			t.Errorf("the duration is %v, want 24h", got)
+		}
 	}
 
 	dir := demo(t, map[string]any{"certificate": map[string]any{"isCA": true}})
-	_, err := Run(context.Background(), Options{Dir: dir})
+	_, err := Run(context.Background(), Options{ResolveImage: testDigest, Dir: dir})
 	wantError(t, err, "field is required but not present")
 }
 
 func TestRunFixedURL(t *testing.T) {
-	dir := demo(t, nil)
-	path := filepath.Join(dir, specFile)
-	b, err := os.ReadFile(path)
+	for _, file := range []string{"/demo-{version}.tgz", "/{version}/LICENSE"} {
+		dir := demo(t, nil)
+		path := filepath.Join(dir, specFile)
+		b, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		fixed := strings.Replace(string(b), file, strings.Replace(file, "{version}", "1.0.0", 1), 1)
+		if err := os.WriteFile(path, []byte(fixed), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		_, err = Run(context.Background(), Options{ResolveImage: testDigest, Dir: dir, Version: "2.0.0"})
+		wantError(t, err, "has no {version}")
+	}
+}
+
+// edit replaces text in the package.yaml in dir.
+func edit(t *testing.T, dir, old, new string) {
+	t.Helper()
+	name := filepath.Join(dir, specFile)
+	b, err := os.ReadFile(name)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(path, bytes.Replace(b, []byte("{version}"), []byte("1.0.0"), 1), 0o644); err != nil {
+	if !strings.Contains(string(b), old) {
+		t.Fatalf("no %q in:\n%s", old, b)
+	}
+	if err := os.WriteFile(name, []byte(strings.Replace(string(b), old, new, 1)), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	_, err = Run(context.Background(), Options{Dir: dir, Version: "2.0.0"})
-	wantError(t, err, "has no {version}")
+}
+
+func TestRequired(t *testing.T) {
+	dir := demo(t, map[string]any{"host": "example.com"}, "host", "port")
+	edit(t, dir, "host: {}", "host: {required: true}")
+	r := mustRun(t, dir)
+	if fmt.Sprint(r.Parameters, r.Required) != "[host port] [host]" {
+		t.Errorf("got the parameters %v and required %v", r.Parameters, r.Required)
+	}
+	if _, err := Check(context.Background(), dir); err != nil {
+		t.Errorf("check: %v", err)
+	}
+	if err := Render(dir, nil); err != nil {
+		t.Errorf("render: %v", err)
+	}
+	_, err := renderPackage(t, dir, `{}`)
+	wantError(t, err, ".values.host: ")
+	if _, err := renderPackage(t, dir, `config: values: host: "a.example.com"`); err != nil {
+		t.Error(err)
+	}
+
+	dir = demo(t, nil, "host")
+	edit(t, dir, "host: {}", "host: {required: true}")
+	_, err = Run(context.Background(), Options{ResolveImage: testDigest, Dir: dir})
+	wantError(t, err, "give an example in the values")
+}
+
+func TestPattern(t *testing.T) {
+	dir := demo(t, nil, "host", "port")
+	edit(t, dir, "host: {}", `host: {pattern: '^[a-zA-Z0-9.\\-]+$'}`)
+	mustRun(t, dir)
+	if _, err := renderPackage(t, dir, `config: values: host: "a.example.com"`); err != nil {
+		t.Error(err)
+	}
+	if _, err := renderPackage(t, dir, `config: values: host: "a b"`); err == nil {
+		t.Errorf("a host that does not match the pattern: no error")
+	}
+
+	edit(t, dir, "port: {}", "port: {pattern: a}")
+	_, err := Run(context.Background(), Options{ResolveImage: testDigest, Dir: dir})
+	wantError(t, err, "it is not a string")
+}
+
+func TestSeparateCRDs(t *testing.T) {
+	dir := demo(t, nil, "host")
+	edit(t, dir, "module:", "separateCRDs: true\nmodule:")
+	if r := mustRun(t, dir); r.Objects != 5 {
+		t.Errorf("got %d objects, want 5", r.Objects)
+	}
+	if _, err := Check(context.Background(), dir); err != nil {
+		t.Errorf("check: %v", err)
+	}
+	if err := Render(dir, nil); err != nil {
+		t.Errorf("render: %v", err)
+	}
+	for _, test := range []struct{ dir, fields, name, objects string }{
+		{".", `config: values: host: "x"`, "demo-app", "ConfigMap demo/demo, Deployment demo/demo, Service demo/demo, ServiceAccount demo/demo"},
+		{"crds", `annotations: a: "b"`, "demo-app-crds", "CustomResourceDefinition demos.example.com"},
+	} {
+		c, err := loadComponent(filepath.Join(dir, test.dir))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if name, _ := c.LookupPath(cue.ParsePath("taskSet.metadata.name")).String(); name != test.name {
+			t.Errorf("%s has the name %q, want %q", test.dir, name, test.name)
+		}
+		objs, err := renderPackage(t, filepath.Join(dir, test.dir), test.fields)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for kind, name := range objs.all() {
+			got = append(got, kind+" "+name)
+		}
+		if strings.Join(got, ", ") != test.objects {
+			t.Errorf("%s has %v, want %s", test.dir, got, test.objects)
+		}
+	}
+}
+
+// TestClusterCA is for the package that a person wrote. It has the interface of
+// the others.
+func TestClusterCA(t *testing.T) {
+	const dir = "../packages/cluster-ca"
+	b, err := os.ReadFile(dir + "/component.cue")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := strings.Replace(componentCUE, "package component", "package cluster_ca", 1)
+	if _, got, _ := strings.Cut(string(b), "\n\n"); got != want {
+		t.Errorf("%s/component.cue is not convert/component.cue: copy it again", dir)
+	}
+
+	objs, err := renderPackage(t, dir, `annotations: a: "b"`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := get(t, objs["Certificate"]["cert-manager/cluster-ca"], "spec.privateKey")
+	if fmt.Sprint(key) != "map[algorithm:ECDSA rotationPolicy:Never size:384]" {
+		t.Errorf("the key is %v", key)
+	}
+	for _, bad := range []string{`algorithm: "RSA"`, `size: 256`} {
+		_, err := renderPackage(t, dir, "config: privateKey: "+bad)
+		wantError(t, err, "conflicting values")
+	}
 }
 
 func TestPatchesAndExtra(t *testing.T) {

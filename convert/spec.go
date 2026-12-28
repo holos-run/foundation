@@ -32,6 +32,10 @@ type Spec struct {
 	Patches map[string]map[string]map[string]any `json:"patches"`
 	// Extra has objects that upstream leaves to the user, such as a Namespace.
 	Extra []map[string]any `json:"extra"`
+	// SeparateCRDs puts the CustomResourceDefinitions in a component of their
+	// own, the CUE package crds of the module, so that a site can deploy them
+	// before the rest. Its name is <package>-crds.
+	SeparateCRDs bool `json:"separateCRDs"`
 }
 
 // Upstream is the file that a package is made from.
@@ -40,18 +44,56 @@ type Upstream struct {
 	URL     string `json:"url"`
 	Version string `json:"version"`
 	SHA256  string `json:"sha256"`
+	// License is the license of the upstream project, and Notice is its NOTICE
+	// file when it has one. They have digests of their own, since many charts do
+	// not ship them. A new version whose license changed stops the conversion.
+	License File  `json:"license"`
+	Notice  *File `json:"notice"`
 }
 
-func (u Upstream) url() string {
-	return strings.ReplaceAll(u.URL, "{version}", u.Version)
+// File is a file to download. Its URL may hold {version} too.
+type File struct {
+	URL    string `json:"url"`
+	SHA256 string `json:"sha256"`
+}
+
+// expand returns the URL for the version.
+func (u Upstream) expand(url string) string {
+	return strings.ReplaceAll(url, "{version}", u.Version)
+}
+
+func (u Upstream) url() string { return u.expand(u.URL) }
+
+// expandValues puts the upstream version in the Helm values.
+func (s Spec) expandValues() {
+	if s.Helm != nil {
+		s.Upstream.expandIn(s.Helm.Values)
+	}
+}
+
+func (u Upstream) expandIn(v any) any {
+	switch v := v.(type) {
+	case map[string]any:
+		for k, x := range v {
+			v[k] = u.expandIn(x)
+		}
+	case []any:
+		for i, x := range v {
+			v[i] = u.expandIn(x)
+		}
+	case string:
+		return u.expand(v)
+	}
+	return v
 }
 
 // Helm has the arguments of helm template.
 type Helm struct {
-	Release     string         `json:"release"`
-	Namespace   string         `json:"namespace"`
-	KubeVersion string         `json:"kubeVersion"`
-	Values      map[string]any `json:"values"`
+	Release     string `json:"release"`
+	Namespace   string `json:"namespace"`
+	KubeVersion string `json:"kubeVersion"`
+	// Values may hold {version} in a string, which stands for the upstream version.
+	Values map[string]any `json:"values"`
 	// Parameters are the chart values that a site can set, by their path in
 	// the values, such as service.clusterIP.
 	Parameters map[string]Parameter `json:"parameters"`
@@ -66,6 +108,14 @@ type Parameter struct {
 	// The converter renders the chart with it to find the places where the
 	// parameter lands. Empty means a word or a number that the converter makes.
 	Probe any `json:"probe"`
+	// Required means that only the site knows the value. The package then has no
+	// default, and does not render without the parameter. The value in Values is
+	// an example, which holospkg renders the package with.
+	Required bool `json:"required"`
+	// Pattern is a regular expression that a string has to match. The package
+	// does not run the checks of the chart, so a value that the chart refuses
+	// passes without one.
+	Pattern string `json:"pattern"`
 }
 
 // Name is the name of the package, the last element of its module path.
@@ -93,12 +143,32 @@ func loadSpec(dir string) (Spec, error) {
 	if s.Upstream.URL == "" || s.Upstream.Version == "" {
 		return s, fmt.Errorf("%s: upstream needs a url and a version", name)
 	}
+	if s.Upstream.License.URL == "" {
+		return s, fmt.Errorf("%s: upstream needs a license with a url, since a package has its upstream's license", name)
+	}
 	if s.Helm != nil {
 		if s.Helm.Values, err = normalize(s.Helm.Values); err != nil {
 			return s, fmt.Errorf("%s: values: %w", name, err)
 		}
 	}
 	return s, nil
+}
+
+// examples returns the config that the package does not render without: the
+// required parameters, with the values that package.yaml has for them.
+func (s Spec) examples() map[string]any {
+	values := map[string]any{}
+	if s.Helm != nil {
+		for path, p := range s.Helm.Parameters {
+			if p.Required {
+				set(values, path, lookup(s.Helm.Values, path))
+			}
+		}
+	}
+	if len(values) == 0 {
+		return nil
+	}
+	return map[string]any{"values": values}
 }
 
 // pin returns the package.yaml in b with another upstream version and digest.
