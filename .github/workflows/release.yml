@@ -33,13 +33,12 @@ jobs:
         env:
           QUAY_USERNAME: ${{ secrets.QUAY_USERNAME }}
           QUAY_TOKEN: ${{ secrets.QUAY_TOKEN }}
-      # In a copy, since the package in the registry has no holos.keys. No release of
-      # holos has "holos module check" yet, so this is a commit of its main branch.
+      # In a copy, since the package in the registry has no holos.keys.
       - name: A meta-package pulls in what it tested
         run: |
           package=packages/${GITHUB_REF_NAME%/*}
           grep -q holos.run/meta-package@v0 "$package/cue.mod/module.cue" || exit 0
-          go install github.com/holos-run/holos/cmd/holos@48482c91b45892c839355b764436949993fb22c7
+          go install github.com/holos-run/holos/cmd/holos@v0.109.0
           cp -r "$package" "$RUNNER_TEMP/check"
           key=$(sed '/^-----/d' signing-keys/holos-foundation.pub | tr -d '\n')
           echo "packages.holos.run/... $key" > "$RUNNER_TEMP/check/cue.mod/holos.keys"
