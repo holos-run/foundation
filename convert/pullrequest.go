@@ -106,7 +106,7 @@ type fileDeletion struct {
 
 // changedFiles returns what changed in dir since HEAD.
 func changedFiles(ctx context.Context, dir string) (fileChanges, error) {
-	var c fileChanges
+	c := fileChanges{Additions: []fileAddition{}, Deletions: []fileDeletion{}}
 	root, err := output(ctx, nil, "git", "rev-parse", "--show-toplevel")
 	if err != nil {
 		return c, err

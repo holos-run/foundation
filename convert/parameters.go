@@ -1,6 +1,7 @@
 package convert
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -20,6 +21,8 @@ type parameter struct {
 	probe any
 	ref   string // CUE expression for the value in the package
 	hits  int
+	// embedded means that the parameter is a part of a longer text.
+	embedded bool
 	// inConfigMap means that the parameter changes a ConfigMap, and so the
 	// checksum of it that a chart puts on pods.
 	inConfigMap bool
@@ -38,23 +41,29 @@ func newParameters(h *Helm, defaults map[string]any) ([]*parameter, error) {
 		p := &parameter{path: path, def: def, probe: h.Parameters[path].Probe, ref: "_values" + selector(path)}
 		switch def.(type) {
 		case string:
+			// The capital shows a template that changes the case.
 			if p.probe == nil {
-				p.probe = fmt.Sprintf("holosprobe%02d", i)
+				p.probe = fmt.Sprintf("holosProbe%02d", i)
 			}
 			if _, ok := p.probe.(string); !ok {
 				return nil, fmt.Errorf("parameter %s: the probe %v is not a string", path, p.probe)
 			}
-		case int, int64, uint64, float64:
+		case int64:
 			if p.probe == nil {
-				p.probe = 61700 + i
+				p.probe = json.Number(fmt.Sprint(61700 + i))
 			}
-			if _, ok := p.probe.(int); !ok {
+			n, ok := p.probe.(json.Number)
+			if !ok {
 				return nil, fmt.Errorf("parameter %s: the probe %v is not an integer", path, p.probe)
+			}
+			var err error
+			if p.probe, err = n.Int64(); err != nil {
+				return nil, fmt.Errorf("parameter %s: the probe %v is not an integer", path, n)
 			}
 		case nil:
 			return nil, fmt.Errorf("parameter %s: neither the package nor the chart has a value for it", path)
 		default:
-			return nil, fmt.Errorf("parameter %s: it is a %T, and only a string or a number can be a parameter", path, def)
+			return nil, fmt.Errorf("parameter %s: it is a %T, and only a string or an integer can be a parameter", path, def)
 		}
 		params = append(params, p)
 	}
@@ -210,7 +219,8 @@ func (f *finder) text(base, probe string) (expr, bool) {
 			}
 		}
 		def.WriteString(rest[:at])
-		out.WriteString(strings.Trim(quote(rest[:at]), `"`))
+		quoted := quote(rest[:at])
+		out.WriteString(quoted[1 : len(quoted)-1])
 		if next == nil {
 			break
 		}
@@ -227,6 +237,9 @@ func (f *finder) text(base, probe string) (expr, bool) {
 	}
 	if _, ok := hits[0].def.(string); ok && probe == hits[0].probe {
 		return expr(hits[0].ref), true
+	}
+	for _, p := range hits {
+		p.embedded = true
 	}
 	return expr(`"` + out.String() + `"`), true
 }

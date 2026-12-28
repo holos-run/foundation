@@ -159,6 +159,10 @@ func packageFiles(s Spec, objs objects, params []*parameter) (map[string][]byte,
 		typ := "string"
 		if _, ok := p.def.(string); !ok {
 			typ = "int"
+		} else if p.embedded {
+			// The text around it can be JSON or a config file, where these
+			// characters would need an escape.
+			typ = `=~#"^[^"\\\n]*$"#`
 		}
 		set(configValues, p.path, optional{typ, p.def})
 		set(values, p.path, withDefault("_config.values"+selector(p.path), p.def))

@@ -6,3 +6,9 @@ extraPort: false
 makeKey: false
 makeSecret: false
 certificate: null
+name: ""
+region: us-1
+size: 1048576
+feature: true
+date: ""
+cronJob: false

@@ -297,13 +297,21 @@ func TestRunDigest(t *testing.T) {
 func TestPin(t *testing.T) {
 	in := "upstream:\n  # A comment.\n  url: x\n\n  version: 1.0.0\n  sha256: aa\nhelm:\n  values: {version: 1.0.0}\n"
 	want := "upstream:\n  # A comment.\n  url: x\n\n  version: \"1.30\"\n  sha256: bb\nhelm:\n  values: {version: 1.0.0}\n"
-	got, err := pin([]byte(in), "1.30", "bb")
-	if err != nil {
-		t.Fatal(err)
+	for in, want := range map[string]string{
+		in: want,
+		"upstream:\n  version: 1.0.0 # why\n  sha256:\n": "upstream:\n  version: \"1.30\" # why\n  sha256: bb\n",
+		"upstream:\n  version: 1.0.0\n  url: x\n":        "upstream:\n  version: \"1.30\"\n  sha256: bb\n  url: x\n",
+	} {
+		got, err := pin([]byte(in), "1.30", "bb")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(got) != want {
+			t.Errorf("got:\n%s\nwant:\n%s", got, want)
+		}
 	}
-	if string(got) != want {
-		t.Errorf("got:\n%s\nwant:\n%s", got, want)
-	}
+	_, err := pin([]byte("upstream: {version: 1.0.0, sha256: aa}\n"), "1.30", "bb")
+	wantError(t, err, "upstream is on one line")
 }
 
 func TestCheckRefusesHandEdits(t *testing.T) {
@@ -343,7 +351,7 @@ func TestRefusesSecrets(t *testing.T) {
 func TestRefusesParameters(t *testing.T) {
 	for param, want := range map[string]string{
 		"serviceType": "Service demo/demo.spec.ports gets another length",
-		"extraPort":   "only a string or a number",
+		"extraPort":   "only a string or an integer",
 		"makeCoffee":  "neither the package nor the chart has a value",
 		// It changes the checksum of the ConfigMap, but nothing that a site
 		// could see.
@@ -352,6 +360,62 @@ func TestRefusesParameters(t *testing.T) {
 		_, err := Run(context.Background(), Options{Dir: demo(t, nil, param)})
 		wantError(t, err, want)
 	}
+}
+
+func TestParameterInText(t *testing.T) {
+	dir := demo(t, map[string]any{"name": "a"}, "name", "size")
+	mustRun(t, dir)
+	objs, err := renderPackage(t, dir, `config: values: {name: "b", size: 2097152}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data := objs["ConfigMap"]["demo/demo"]["data"].(map[string]any)
+	if data["json"] != `{"name": "b"}` || data["size"] != "2097152" {
+		t.Errorf("got %v", data)
+	}
+	// It would end the JSON string.
+	if _, err := renderPackage(t, dir, `config: values: name: "b\"c"`); err == nil {
+		t.Errorf("a quote in the name: no error")
+	}
+
+	// The template changes the value, so the package cannot follow it.
+	_, err = Run(context.Background(), Options{Dir: demo(t, nil, "region")})
+	wantError(t, err, "ConfigMap demo/demo.data.lower gets a value that is not a parameter")
+}
+
+// TestValuesAsHelm writes values as a person does, and not as a program quotes
+// them.
+func TestValuesAsHelm(t *testing.T) {
+	dir := demo(t, map[string]any{"feature": true})
+	path := filepath.Join(dir, specFile)
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b = bytes.Replace(b, []byte("feature: true"), []byte("feature: off\n        date: 2012-10-17"), 1)
+	if err := os.WriteFile(path, b, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	mustRun(t, dir)
+	objs, err := renderPackage(t, dir, `{}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data := objs["ConfigMap"]["demo/demo"]["data"].(map[string]any)
+	if data["feature"] != false || data["date"] != "2012-10-17" {
+		t.Errorf("got %v", data)
+	}
+}
+
+func TestCronJob(t *testing.T) {
+	dir := demo(t, map[string]any{"cronJob": true})
+	mustRun(t, dir)
+	patch := `patches: CronJob: demo: spec: jobTemplate: spec: template: spec: containers: [{name: "%s", env: [{name: "A", value: "b"}]}]`
+	if _, err := renderPackage(t, dir, fmt.Sprintf(patch, "job")); err != nil {
+		t.Error(err)
+	}
+	_, err := renderPackage(t, dir, fmt.Sprintf(patch, "gone"))
+	wantError(t, err, "CronJob demo has no container gone")
 }
 
 func TestChecksum(t *testing.T) {
@@ -469,6 +533,20 @@ func TestCertificate(t *testing.T) {
 	dir := demo(t, map[string]any{"certificate": map[string]any{"isCA": true}})
 	_, err := Run(context.Background(), Options{Dir: dir})
 	wantError(t, err, "field is required but not present")
+}
+
+func TestRunFixedURL(t *testing.T) {
+	dir := demo(t, nil)
+	path := filepath.Join(dir, specFile)
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, bytes.Replace(b, []byte("{version}"), []byte("1.0.0"), 1), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, err = Run(context.Background(), Options{Dir: dir, Version: "2.0.0"})
+	wantError(t, err, "has no {version}")
 }
 
 func TestPatchesAndExtra(t *testing.T) {

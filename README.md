@@ -35,8 +35,8 @@ components: "coredns": coredns.#Component & {
 ```
 
 - `config` has the parameters, and `#Config` lists them with upstream's values.
-  Images, requests, limits, replicas, node selectors and tolerations are always
-  there, by the names of the workload and the container. A request or limit of
+  Images, requests, limits, replicas, node selectors and tolerations are there by
+  rule, by the names of the workload and the container. A request or limit of
   `null` leaves it out.
 - `annotations` go on every object that does not set them itself.
 - `patches` are strategic merge patches for what no parameter does, by kind and
@@ -65,6 +65,10 @@ also refuses:
   every customer would get the same one
 - a parameter that changes something that the package can't follow, such as the
   number of objects
+
+The converter sees only what the chart does with one probe value. So don't make a
+parameter of a chart value that a template compares with something, such as a
+`Service` type. Fix it in the values instead.
 
 It renders charts with the Helm library in `go.mod`, so nothing else has to be
 installed. It leaves Helm hooks out, and names them in the pull request.

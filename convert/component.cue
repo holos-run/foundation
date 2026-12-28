@@ -87,10 +87,9 @@ import (
 			let O = _resources[Kind][Name]
 			patch: [
 				if O == _|_ {error("patches: the package has no \(Kind) \(Name)")},
-				if P.spec.template.spec != _|_
-				for L in ["initContainers", "containers"] if P.spec.template.spec[L] != _|_
-				for C in P.spec.template.spec[L] if C.image == _|_
-				if !list.Contains([if O.spec.template.spec[L] != _|_ for X in O.spec.template.spec[L] {X.name}], C.name) {
+				for L in ["initContainers", "containers"]
+				for C in (_#Containers & {object: P, list: L}).out if C.image == _|_
+				if !list.Contains([for X in (_#Containers & {object: O, list: L}).out {X.name}], C.name) {
 					error("patches: \(Kind) \(Name) has no container \(C.name)")
 				},
 				json.Marshal(P & {
@@ -103,6 +102,16 @@ import (
 				}),
 			][0]
 		},
+	]
+}
+
+// _#Containers has the containers, or the init containers, of a workload.
+_#Containers: {
+	object: _
+	list:   string
+	out: [
+		if object.spec.template.spec[list] != _|_ for C in object.spec.template.spec[list] {C},
+		if object.spec.jobTemplate.spec.template.spec[list] != _|_ for C in object.spec.jobTemplate.spec.template.spec[list] {C},
 	]
 }
 
@@ -123,7 +132,7 @@ _#ContainerResources: {
 				for Name, Q in config[K] if Q != null {(Name): Q}
 				for Name, Q in Upstream if config[K][Name] == _|_ {(Name): Q}
 			}
-			if len(Quantities) > 0 {(K): Quantities}
+			if len(Quantities) > 0 || upstream[K] != _|_ {(K): Quantities}
 		}
 	}
 }

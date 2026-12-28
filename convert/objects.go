@@ -124,8 +124,11 @@ func (s Spec) customize(objs objects) error {
 	return nil
 }
 
-// normalize copies an object of package.yaml, with the types of parseObjects.
+// normalize copies a map, with the types of parseObjects.
 func normalize(o map[string]any) (map[string]any, error) {
+	if len(o) == 0 {
+		return map[string]any{}, nil
+	}
 	b, err := yaml.Marshal(o)
 	if err != nil {
 		return nil, err
@@ -175,7 +178,9 @@ func diffValue(at string, want, got any, checksums map[string]string) []string {
 		}
 		for _, k := range slices.Sorted(maps.Keys(w)) {
 			if _, ok := g[k]; !ok {
-				out = append(out, at+"."+k)
+				if w[k] != nil { // Kubernetes reads null as no field
+					out = append(out, at+"."+k)
+				}
 				continue
 			}
 			out = append(out, diffValue(at+"."+k, w[k], g[k], checksums)...)

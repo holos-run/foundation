@@ -62,6 +62,23 @@ metadata:
 data:
   key: {{ genPrivateKey "ecdsa" | quote }}
 {{- end }}
+{{- if .Values.cronJob }}
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: demo
+spec:
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          tolerations:
+          containers:
+            - name: job
+              image: example.com/job:1.0.0
+              resources: {limits: {}}
+{{- end }}
 {{- if .Values.makeSecret }}
 ---
 apiVersion: v1

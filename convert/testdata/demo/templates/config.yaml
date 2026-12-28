@@ -9,3 +9,8 @@ data:
   config: |
     listen {{ .Values.port }}
     quote "this" \(and this)
+  size: {{ .Values.size | int64 | quote }}
+  lower: {{ .Values.region | lower }}
+  feature: {{ if .Values.feature }}on{{ else }}off{{ end }}
+  date: {{ .Values.date | quote }}
+  json: '{"name": "{{ .Values.name }}"}'

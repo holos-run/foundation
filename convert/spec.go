@@ -1,14 +1,17 @@
 package convert
 
 import (
-	"bytes"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"go.yaml.in/yaml/v3"
+	k8syaml "sigs.k8s.io/yaml"
 )
 
 // specFile is the only file of a package that a person writes.
@@ -18,25 +21,25 @@ const specFile = "package.yaml"
 type Spec struct {
 	// Module is the CUE module path of the package, with its major version,
 	// such as packages.holos.run/coredns@v0.
-	Module   string   `yaml:"module"`
-	Upstream Upstream `yaml:"upstream"`
+	Module   string   `json:"module"`
+	Upstream Upstream `json:"upstream"`
 	// Helm says how to render the upstream file. Without it, the upstream file
 	// is a plain manifest.
-	Helm *Helm `yaml:"helm"`
+	Helm *Helm `json:"helm"`
 	// Patches change what upstream renders, by kind and then by name, or by
 	// namespace/name for an object that has a namespace. A map is merged, and
 	// any other value replaces upstream's.
-	Patches map[string]map[string]map[string]any `yaml:"patches"`
+	Patches map[string]map[string]map[string]any `json:"patches"`
 	// Extra has objects that upstream leaves to the user, such as a Namespace.
-	Extra []map[string]any `yaml:"extra"`
+	Extra []map[string]any `json:"extra"`
 }
 
 // Upstream is the file that a package is made from.
 type Upstream struct {
 	// URL may hold {version}, which stands for Version.
-	URL     string `yaml:"url"`
-	Version string `yaml:"version"`
-	SHA256  string `yaml:"sha256"`
+	URL     string `json:"url"`
+	Version string `json:"version"`
+	SHA256  string `json:"sha256"`
 }
 
 func (u Upstream) url() string {
@@ -45,21 +48,24 @@ func (u Upstream) url() string {
 
 // Helm has the arguments of helm template.
 type Helm struct {
-	Release     string         `yaml:"release"`
-	Namespace   string         `yaml:"namespace"`
-	KubeVersion string         `yaml:"kubeVersion"`
-	Values      map[string]any `yaml:"values"`
+	Release     string         `json:"release"`
+	Namespace   string         `json:"namespace"`
+	KubeVersion string         `json:"kubeVersion"`
+	Values      map[string]any `json:"values"`
 	// Parameters are the chart values that a site can set, by their path in
 	// the values, such as service.clusterIP.
-	Parameters map[string]Parameter `yaml:"parameters"`
+	Parameters map[string]Parameter `json:"parameters"`
 }
 
-// Parameter is a chart value that a site can set.
+// Parameter is a chart value that a site can set. The package puts it where the
+// chart puts it, and nothing more. So a value that a template compares with
+// something, such as a Service type, cannot be a parameter: the converter sees
+// only what the chart does with the probe. Fix it in the values instead.
 type Parameter struct {
 	// Probe is a value that the chart accepts and that appears nowhere else.
 	// The converter renders the chart with it to find the places where the
 	// parameter lands. Empty means a word or a number that the converter makes.
-	Probe any `yaml:"probe"`
+	Probe any `json:"probe"`
 }
 
 // Name is the name of the package, the last element of its module path.
@@ -75,9 +81,10 @@ func loadSpec(dir string) (Spec, error) {
 	if err != nil {
 		return s, err
 	}
-	d := yaml.NewDecoder(bytes.NewReader(b))
-	d.KnownFields(true)
-	if err := d.Decode(&s); err != nil {
+	// Read the file as Helm and Kubernetes read YAML, where off is a bool and a
+	// date is a string.
+	useNumber := func(d *json.Decoder) *json.Decoder { d.UseNumber(); return d }
+	if err := k8syaml.UnmarshalStrict(b, &s, useNumber); err != nil {
 		return s, fmt.Errorf("%s: %w", name, err)
 	}
 	if !strings.Contains(s.Module, "@v") {
@@ -86,30 +93,77 @@ func loadSpec(dir string) (Spec, error) {
 	if s.Upstream.URL == "" || s.Upstream.Version == "" {
 		return s, fmt.Errorf("%s: upstream needs a url and a version", name)
 	}
+	if s.Helm != nil {
+		if s.Helm.Values, err = normalize(s.Helm.Values); err != nil {
+			return s, fmt.Errorf("%s: values: %w", name, err)
+		}
+	}
 	return s, nil
 }
 
 // pin returns the package.yaml in b with another upstream version and digest.
 // It changes those two values alone, so comments and blank lines stay.
 func pin(b []byte, version, sha256 string) ([]byte, error) {
+	upstream, err := upstreamNode(b)
+	if err != nil {
+		return nil, err
+	}
+	if upstream.Style&yaml.FlowStyle != 0 {
+		return nil, errors.New("upstream is on one line: write each field on a line of its own")
+	}
+	lines := strings.Split(string(b), "\n")
+	v := field(upstream, "version")
+	lines[v.Line-1] = setValue(lines[v.Line-1], v, version)
+	if d := field(upstream, "sha256"); d != nil {
+		lines[d.Line-1] = setValue(lines[d.Line-1], d, sha256)
+	} else {
+		indent := strings.Repeat(" ", upstream.Column-1)
+		lines = slices.Insert(lines, v.Line, indent+"sha256: "+scalar(sha256))
+	}
+
+	out := []byte(strings.Join(lines, "\n"))
+	got, err := upstreamNode(out)
+	if err != nil {
+		return nil, err
+	}
+	for name, want := range map[string]string{"version": version, "sha256": sha256} {
+		if n := field(got, name); n == nil || n.Value != want {
+			return nil, fmt.Errorf("cannot set %s to %s: do it by hand", name, want)
+		}
+	}
+	return out, nil
+}
+
+// setValue returns the line with another value for the field whose value is n.
+func setValue(line string, n *yaml.Node, value string) string {
+	key, _, _ := strings.Cut(line, ":")
+	line = key + ": " + scalar(value)
+	if n.LineComment != "" {
+		line += " " + n.LineComment
+	}
+	return line
+}
+
+// scalar returns the string as YAML, with quotes when it needs them.
+func scalar(s string) string {
+	b, err := yaml.Marshal(s)
+	if err != nil {
+		panic(err) // a string always marshals
+	}
+	return strings.TrimSpace(string(b))
+}
+
+func upstreamNode(b []byte) (*yaml.Node, error) {
 	var doc yaml.Node
 	if err := yaml.Unmarshal(b, &doc); err != nil {
 		return nil, err
 	}
-	upstream := field(doc.Content[0], "upstream")
-	lines := strings.Split(string(b), "\n")
-	for _, f := range []struct{ name, value string }{{"version", version}, {"sha256", sha256}} {
-		n := field(upstream, f.name)
-		if n == nil {
-			return nil, fmt.Errorf("upstream has no %s", f.name)
+	if len(doc.Content) > 0 {
+		if n := field(doc.Content[0], "upstream"); field(n, "version") != nil {
+			return n, nil
 		}
-		v, err := yaml.Marshal(f.value)
-		if err != nil {
-			return nil, err
-		}
-		lines[n.Line-1] = lines[n.Line-1][:n.Column-1] + strings.TrimSpace(string(v))
 	}
-	return []byte(strings.Join(lines, "\n")), nil
+	return nil, errors.New("upstream has no version")
 }
 
 func field(n *yaml.Node, name string) *yaml.Node {

@@ -11,11 +11,11 @@ import (
 	"strings"
 	"time"
 
-	"go.yaml.in/yaml/v3"
 	"helm.sh/helm/v4/pkg/action"
 	"helm.sh/helm/v4/pkg/chart/common"
 	"helm.sh/helm/v4/pkg/chart/v2/loader"
 	release "helm.sh/helm/v4/pkg/release/v1"
+	"sigs.k8s.io/yaml"
 )
 
 // maxUpstream limits the size of an upstream file.
@@ -105,9 +105,8 @@ func render(ctx context.Context, h *Helm, upstream []byte, values map[string]any
 }
 
 // renderUpstream renders the upstream file with the values of the package. It
-// refuses a render that would give every customer the same secret: one that
-// differs from run to run, as a chart that makes keys does, or a Secret with
-// content.
+// refuses a render that differs from run to run, as when a chart makes keys,
+// since every customer would get the same key.
 func renderUpstream(ctx context.Context, h *Helm, upstream []byte) (objects, []string, error) {
 	var values map[string]any
 	if h != nil {
@@ -122,14 +121,22 @@ func renderUpstream(ctx context.Context, h *Helm, upstream []byte) (objects, []s
 		return nil, nil, err
 	}
 	var errs []error
-	for kind, name := range objs.all() {
-		o := objs[kind][name]
-		if kind == "Secret" && (o["data"] != nil || o["stringData"] != nil) {
-			errs = append(errs, fmt.Errorf("Secret %s has content, which would be the same for every customer", name))
-		}
-	}
 	for _, d := range diff(objs, again, nil) {
 		errs = append(errs, fmt.Errorf("%s is not the same in two renders, as when a chart makes a key", d))
 	}
 	return objs, hooks, errors.Join(errs...)
+}
+
+// refuseSecrets refuses a Secret with content, which would be the same for
+// every customer.
+func refuseSecrets(objs objects) error {
+	var errs []error
+	for name, o := range objs["Secret"] {
+		data, _ := o["data"].(map[string]any)
+		stringData, _ := o["stringData"].(map[string]any)
+		if len(data)+len(stringData) > 0 {
+			errs = append(errs, fmt.Errorf("Secret %s has content, which would be the same for every customer", name))
+		}
+	}
+	return errors.Join(errs...)
 }

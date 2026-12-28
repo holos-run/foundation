@@ -58,6 +58,9 @@ func Run(ctx context.Context, o Options) (Result, error) {
 		return Result{}, err
 	}
 	if o.Version != "" && o.Version != s.Upstream.Version {
+		if !strings.Contains(s.Upstream.URL, "{version}") {
+			return Result{}, fmt.Errorf("the url in %s has no {version}, so it always names the same file", specFile)
+		}
 		s.Upstream.Version, s.Upstream.SHA256 = o.Version, ""
 	}
 	if o.SHA256 != "" {
@@ -133,6 +136,9 @@ func convert(ctx context.Context, s Spec) (Result, map[string][]byte, error) {
 	if err := s.customize(objs); err != nil {
 		return r, nil, err
 	}
+	if err := refuseSecrets(objs); err != nil {
+		return r, nil, err
+	}
 	r.Hooks = hooks
 	r.Objects = objs.len()
 	for kind, byName := range s.Patches {
@@ -163,7 +169,11 @@ func convert(ctx context.Context, s Spec) (Result, map[string][]byte, error) {
 		if err != nil {
 			return r, nil, err
 		}
-		if f.params, err = newParameters(s.Helm, chart.Values); err != nil {
+		defaults, err := normalize(chart.Values)
+		if err != nil {
+			return r, nil, err
+		}
+		if f.params, err = newParameters(s.Helm, defaults); err != nil {
 			return r, nil, err
 		}
 		values, err := normalize(s.Helm.Values)
