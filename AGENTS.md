@@ -11,6 +11,9 @@ package is and how a release is signed.
 - `cmd/holospkg/`: the command, which only reads flags and calls `convert/`.
 - `convert/`: the converter, as functions that know no flags. Only
   `pullrequest.go` knows GitHub. `component.cue` goes into every package.
+- `publish/`: checks a package and puts it in a registry, as functions too.
+- `release/`: the script that signs and verifies with cosign. It is not Go, since
+  nothing but cosign may run beside the key.
 - `packages/<package>/`: a package. A person writes `package.yaml`, and
   `holospkg convert` writes the rest. Don't edit a generated file: change
   `package.yaml` or the converter, and convert again.
@@ -20,6 +23,7 @@ package is and how a release is signed.
 - `.github/workflows/test.yml`: the Go tests, and `holospkg check -all`.
 - `.github/workflows/convert.yml`: converts one package on demand and opens a
   pull request.
+- `.github/workflows/release.yml`: publishes and signs a package for a tag.
 
 ## Rules
 
@@ -27,6 +31,8 @@ package is and how a release is signed.
   commercial package into it, commit messages and pull requests included.
 - **No secrets** in a file, a workflow log or a repository secret. The signing
   key and the registry's login are secrets of the environment `release` alone.
+- **Only the last job of `release.yml` gets the signing key.** It takes a digest, a
+  module path and a version. Run no Go, no chart and no action but checkout in it.
 - **Pin each action by its full commit SHA**, with the version in a comment. Each
   workflow asks only for the permissions that it needs.
 - **Jobs run on GitHub's runners**, never on a runner of our own, since anybody
@@ -34,7 +40,11 @@ package is and how a release is signed.
 - **Test with `go test ./...` and `go run ./cmd/holospkg check -all`.** A change of
   the converter or of its Helm or CUE version can change every package: convert
   them all again in the same pull request.
-- **A release tag is `<package>/vX.Y.Z`**, on a commit of `main`. It is permanent.
+- **A package made from upstream has upstream's license.** The converter sees to it.
+  When you write a package by hand, add `LICENSE`, and `upstream/LICENSE` when it
+  has something of upstream.
+- **A release tag is `<package>/vX.Y.Z`**, on a commit of `main`. It is permanent,
+  and it starts a real release. Test with a registry of your own, as README.md says.
 
 ## Commits and pull requests
 

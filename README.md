@@ -4,8 +4,6 @@ The open source foundation of [Holos](https://holos.run), as signed CUE module
 packages, and the converter that makes a package from an upstream Helm chart or
 manifest.
 
-Nothing is released yet.
-
 ## Packages
 
 A package is a CUE module named `packages.holos.run/<package>`. The modules are
@@ -50,7 +48,8 @@ none, stops the render.
 `holospkg` makes a package from its `packages/<package>/package.yaml`, the only
 file of a package that a person writes. It names the upstream URL, version and
 digest, the Helm values that fix the shape, and the chart values that stay open as
-parameters. [`convert/spec.go`](convert/spec.go) describes every field, and
+parameters. It also names upstream's license file with a digest, since many charts
+don't ship it. [`convert/spec.go`](convert/spec.go) describes every field, and
 [`packages/coredns/package.yaml`](packages/coredns/package.yaml) is an example.
 
 ```shell
@@ -65,6 +64,8 @@ also refuses:
   every customer would get the same one
 - a parameter that changes something that the package can't follow, such as the
   number of objects
+- a new version whose license changed, until someone reads it and writes its
+  digest into `package.yaml`
 
 The converter sees only what the chart does with one probe value. So don't make a
 parameter of a chart value that a template compares with something, such as a
@@ -95,11 +96,15 @@ workflow there with `--ref <branch>`. The pull request has both commits.
 GitHub holds the checks of such a pull request until someone with write access
 approves them. The branch `convert/<package>-<version>` must not exist yet.
 
-## Releases
+The converter also writes the license files of the package:
 
-A tag `<package>/vX.Y.Z` on `main` releases one package, such as
-`cilium/v0.2.0`. Only the maintainer can make a tag, and nobody can move or
-delete one.
+| File | What it is |
+| --- | --- |
+| `LICENSE`, `NOTICE` | the license of this repository, and what the package is made from |
+| `upstream/LICENSE` | the license of the upstream project |
+| `upstream/NOTICE` | its notice, when `package.yaml` names one |
+
+## Verify a package
 
 Holos signs each release with a key of its own, and that key signs no commercial
 software. The public key is
@@ -111,11 +116,73 @@ its SHA-256:
 b7556864d2726c452ed5943828d5d5b959b92cb71efbd03f85d514cfc009fba7
 ```
 
+With [cosign](https://github.com/sigstore/cosign/releases) 3.1.7 or later:
+
+```shell
+cosign verify --key holos-foundation.pub --rekor-threshold=0 \
+  -a module=packages.holos.run/coredns@v0 -a version=v0.1.0 \
+  quay.io/holos-run/packages.holos.run/coredns:v0.1.0
+```
+
+Always give the module and the version. The version of a CUE module is only a tag,
+so without them an old signed package could pass as a newer one.
+
+`--rekor-threshold=0` is there because no signature is in a public transparency
+log. cosign warns about it. The key is the whole of the trust.
+
+The signature is an OCI referrer of the package, so `cue mod mirror` copies it to
+your own registry. There, verify the same way with your registry's address. The
+registry has to support the referrers of OCI 1.1.
+
+## Release a package
+
+A tag `<package>/vX.Y.Z` on `main` releases one package, such as
+`coredns/v0.1.0`. The version is the package's own and not upstream's. Only the
+maintainer can make a tag, and nobody can move or delete one. A released version
+never changes: to fix one, release the next.
+
+```shell
+git fetch origin && git tag -s coredns/v0.1.0 -m "coredns v0.1.0" origin/main && git push origin coredns/v0.1.0
+```
+
+The workflow [`release`](.github/workflows/release.yml) has two jobs:
+
+1. **`publish`** refuses a tag that is not on `main`. Then `holospkg publish` checks
+   and renders the package, and pushes it to Quay.io. It never replaces a version.
+2. **`sign`** runs on another machine, with cosign and the key and none of the code
+   of the first job. It signs the digest together with the module path and the
+   version, and verifies the result.
+
+Push one tag at a time: GitHub starts no workflow when more than three tags arrive
+together, and a tag can't be pushed again.
+
+When a job fails for a passing reason, such as the network, run the failed jobs
+again.
+
+**The first release of a package** fails in its last step, after it is published and
+signed, since Quay.io makes a new repository private and its API refuses the robot
+account. The maintainer makes it public by hand, once, in the settings of the
+repository that the error links to, and runs the failed job again. That run
+verifies the package without a login, as a customer does.
+
+To try both steps on a laptop, use a registry and a key of your own:
+
+```shell
+export CUE_REGISTRY=packages.holos.run=localhost:5000/test+insecure REGISTRY=localhost:5000/test
+go run ./cmd/holospkg publish -package packages/coredns -version v0.1.0
+release/cosign.sh sign packages.holos.run/coredns v0.1.0 <digest>
+```
+
+The script reads the public key from `signing-keys/`, so put yours there for the
+test, and the private key and its password in `COSIGN_KEY` and `COSIGN_PASSWORD`.
+
 ### The environment `release`
 
 The key and the login of the registry are secrets of the GitHub environment
 `release`, which only a tag `<package>/v*` can use. They are not repository
-secrets, since a workflow on any branch could read those.
+secrets, since a workflow on any branch could read those. The check that a tag is
+on `main` stops a mistake. Whoever can make a tag could leave it out, so what
+protects the key is that only the maintainer can.
 
 | Secret | What it is |
 | --- | --- |
@@ -125,9 +192,9 @@ secrets, since a workflow on any branch could read those.
 | `QUAY_TOKEN` | the token of the robot account |
 
 GitHub never shows a secret again. Holos keeps an encrypted backup of the key
-offline.
+outside GitHub.
 
 ## License
 
 [Apache-2.0](LICENSE). A package that is made from an upstream project keeps
-that project's license.
+that project's license too, in `upstream/LICENSE`.

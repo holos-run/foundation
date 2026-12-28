@@ -5,6 +5,9 @@ upstream:
   url: https://github.com/coredns/helm/releases/download/coredns-{version}/coredns-{version}.tgz
   version: 1.48.2
   sha256: 7543caa3d30ef91660bf4373384ef657e09fdb42133d4163b0792613c808a464
+  license:
+    url: https://raw.githubusercontent.com/coredns/helm/coredns-{version}/LICENSE
+    sha256: 75bd47da88044ab35f277475359fc2c1bcc3171ab94d721a5c1a0d33ac61deb2
 helm:
   release: coredns
   namespace: kube-system

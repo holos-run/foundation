@@ -3,6 +3,7 @@ module github.com/holos-run/foundation
 go 1.27.1
 
 require (
+	cuelabs.dev/go/oci/ociregistry v0.0.0-20261026160121-545c0455168d
 	cuelang.org/go v0.18.1
 	go.yaml.in/yaml/v3 v3.0.6
 	helm.sh/helm/v4 v4.3.3
@@ -13,7 +14,6 @@ require (
 )
 
 require (
-	cuelabs.dev/go/oci/ociregistry v0.0.0-20261026160121-545c0455168d // indirect
 	dario.cat/mergo v1.0.1 // indirect
 	github.com/Azure/go-ansiterm v0.0.0-20250102033503-faa5f7b0171c // indirect
 	github.com/BurntSushi/toml v1.6.0 // indirect
