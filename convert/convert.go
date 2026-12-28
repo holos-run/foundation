@@ -276,8 +276,8 @@ func IsConverted(dir string) bool {
 
 // Render renders every component of the package in dir with its defaults, as a
 // site would, and refuses one that does not write one file for each object. A
-// required parameter has the example of package.yaml, or in a meta-package that of
-// #Example. It is for any package, also one that a person wrote. The dependencies
+// required parameter has the example of package.yaml, or that of #Example in a
+// package that a person wrote. It is for any package, also one that a person wrote. The dependencies
 // of a meta-package come from the registry.
 func Render(dir string, registry modconfig.Registry) error {
 	pkg, err := loadPackage(dir, registry)
@@ -373,13 +373,17 @@ func loadComponents(dir string, config map[string]any) ([]cue.Value, error) {
 	return components, err
 }
 
-// loadComponent returns the #Component of the CUE package in dir.
+// loadComponent returns the #Component of the CUE package in dir, with the config of
+// #Example when the package has one.
 func loadComponent(dir string) (cue.Value, error) {
 	pkg, err := loadPackage(dir, nil)
 	if err != nil {
 		return cue.Value{}, err
 	}
 	v := pkg.LookupPath(cue.ParsePath("#Component"))
+	if example := pkg.LookupPath(cue.ParsePath("#Example")); example.Exists() {
+		v = v.FillPath(cue.ParsePath("config"), example)
+	}
 	return v, cueError(v.Err())
 }
 

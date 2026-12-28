@@ -136,6 +136,27 @@ func TestRenderChecksEveryComponent(t *testing.T) {
 	wantError(t, Render(dir, nil), "the TaskSet other: the task customize is a Kustomize task")
 }
 
+func TestRenderExample(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.CopyFS(dir, os.DirFS("../packages/cluster-ca")); err != nil {
+		t.Fatal(err)
+	}
+	write := func(name, content string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("required.cue", "package cluster_ca\n\n#Config: site!: string\n")
+	wantError(t, Render(dir, nil), "site")
+	write("example.cue", "package cluster_ca\n\n#Example: #Config & {site: \"example\"}\n")
+	if err := Render(dir, nil); err != nil {
+		t.Error(err)
+	}
+	write("example.cue", "package cluster_ca\n\n#Example: #Config & {site: 1}\n")
+	wantError(t, Render(dir, nil), "conflicting values")
+}
+
 func TestTaskSetObjects(t *testing.T) {
 	const (
 		a         = `{"kind": "ConfigMap", "metadata": {"name": "a"}}`
