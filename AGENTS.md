@@ -14,15 +14,17 @@ package is and how a release is signed.
 - `publish/`: checks a package and puts it in a registry, as functions too.
 - `release/`: the script that signs and verifies with cosign. It is not Go, since
   nothing but cosign may run beside the key.
-- `packages/<package>/`: a package. A person writes `package.yaml`, and
+- `packages/cluster-ca/`: the one package that a person wrote. Its `component.cue`
+  is a copy of `convert/component.cue`, so change both.
+- `packages/<package>/`: any other package. A person writes `package.yaml`, and
   `holospkg convert` writes the rest. Don't edit a generated file: change
   `package.yaml` or the converter, and convert again.
 - `signing-keys/`: the public key that releases are checked with. A change here
   goes together with the copy on holos.run.
 - `.github/workflows/dco.yml`: the shared DCO check, which `main` requires.
 - `.github/workflows/test.yml`: the Go tests, and `holospkg check -all`.
-- `.github/workflows/convert.yml`: converts one package on demand and opens a
-  pull request.
+- `.github/workflows/convert.yml`: converts packages on demand and opens a pull
+  request.
 - `.github/workflows/release.yml`: publishes and signs a package for a tag.
 
 ## Rules

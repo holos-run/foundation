@@ -40,6 +40,24 @@ components: "coredns": coredns.#Component & {
 - `patches` are strategic merge patches for what no parameter does, by kind and
   then by `namespace/name`, or by `name` for an object that has no namespace.
 
+A required parameter has no default, since only the site knows the value. Without
+it, the render stops and names it. Cilium's `k8sServiceHost` is one.
+
+A package has one component, except `cert-manager`. Its CRDs are a component of
+their own, so that a site can deploy them first. Both have the same fields:
+
+```cue
+import (
+	"packages.holos.run/cert-manager/crds"
+	"packages.holos.run/cert-manager:cert_manager"
+)
+
+components: "cert-manager-crds": crds.#Component & {
+	annotations: "argocd.argoproj.io/sync-wave": "-10"
+}
+components: "cert-manager": cert_manager.#Component
+```
+
 A cert-manager `Certificate` must name an ECDSA P-384 key. Any other algorithm, or
 none, stops the render.
 
@@ -69,7 +87,8 @@ also refuses:
 
 The converter sees only what the chart does with one probe value. So don't make a
 parameter of a chart value that a template compares with something, such as a
-`Service` type. Fix it in the values instead.
+`Service` type. Fix it in the values instead. A package also doesn't run the checks
+of the chart, so give a parameter a `pattern` when the chart refuses some values.
 
 It renders charts with the Helm library in `go.mod`, so nothing else has to be
 installed. It leaves Helm hooks out, and names them in the pull request.
@@ -81,6 +100,13 @@ go run ./cmd/holospkg check -all
 `check` converts each package again and refuses a generated file that someone
 edited. Every pull request runs it.
 
+Several packages that have the same upstream version, such as Istio's four, can go
+in one run. Give the directories, and the digests in the same order, with commas
+between them.
+
+`packages/cluster-ca` has no upstream, and a person wrote it. `check` only renders
+it.
+
 ### On GitHub
 
 The workflow [`convert`](.github/workflows/convert.yml) runs the same command and
@@ -90,11 +116,14 @@ opens a pull request. For a new version, start it on `main`:
 gh workflow run convert.yml -f package=coredns -f version=1.48.2 -f sha256=7543caa3d30ef91660bf4373384ef657e09fdb42133d4163b0792613c808a464
 ```
 
+`package` and `sha256` also take several, such as
+`package=istio-base,istiod,istio-cni,ztunnel`, for one pull request.
+
 For a new package, push a branch that has only its `package.yaml`, and start the
 workflow there with `--ref <branch>`. The pull request has both commits.
 
 GitHub holds the checks of such a pull request until someone with write access
-approves them. The branch `convert/<package>-<version>` must not exist yet.
+approves them. The branch `convert/<packages>-<version>` must not exist yet.
 
 The converter also writes the license files of the package:
 

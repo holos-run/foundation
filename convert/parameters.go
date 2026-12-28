@@ -20,7 +20,10 @@ type parameter struct {
 	def   any    // the value of the package, or else of the chart
 	probe any
 	ref   string // CUE expression for the value in the package
-	hits  int
+	// required means that the package has no default. def is then an example.
+	required bool
+	pattern  string // that a string has to match, or empty
+	hits     int
 	// embedded means that the parameter is a part of a longer text.
 	embedded bool
 	// inConfigMap means that the parameter changes a ConfigMap, and so the
@@ -38,7 +41,11 @@ func newParameters(h *Helm, defaults map[string]any) ([]*parameter, error) {
 		if def == nil {
 			def = lookup(defaults, path)
 		}
-		p := &parameter{path: path, def: def, probe: h.Parameters[path].Probe, ref: "_values" + selector(path)}
+		p := &parameter{path: path, def: def, probe: h.Parameters[path].Probe, ref: "_values" + selector(path),
+			required: h.Parameters[path].Required, pattern: h.Parameters[path].Pattern}
+		if p.required && lookup(h.Values, path) == nil {
+			return nil, fmt.Errorf("parameter %s: it is required, so give an example in the values", path)
+		}
 		switch def.(type) {
 		case string:
 			// The capital shows a template that changes the case.
@@ -64,6 +71,9 @@ func newParameters(h *Helm, defaults map[string]any) ([]*parameter, error) {
 			return nil, fmt.Errorf("parameter %s: neither the package nor the chart has a value for it", path)
 		default:
 			return nil, fmt.Errorf("parameter %s: it is a %T, and only a string or an integer can be a parameter", path, def)
+		}
+		if _, ok := def.(string); p.pattern != "" && !ok {
+			return nil, fmt.Errorf("parameter %s: it has a pattern, and it is not a string", path)
 		}
 		params = append(params, p)
 	}

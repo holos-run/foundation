@@ -44,6 +44,7 @@ type Result struct {
 	Upstream   Upstream
 	Objects    int
 	Parameters []string // the chart values that a site can set
+	Required   []string // those of them that a site must set
 	Patched    []string // the objects that package.yaml changes
 	Extra      []string // the objects that package.yaml adds
 	Hooks      []string // the Helm hooks, which the package leaves out
@@ -188,6 +189,9 @@ func convert(ctx context.Context, s Spec) (Result, map[string][]byte, error) {
 		}
 		for _, p := range f.params {
 			r.Parameters = append(r.Parameters, p.path)
+			if p.required {
+				r.Required = append(r.Required, p.path)
+			}
 			set(values, p.path, p.probe)
 			set(probes, p.path, p.probe)
 		}
@@ -222,7 +226,7 @@ func convert(ctx context.Context, s Spec) (Result, map[string][]byte, error) {
 	if err := writeFiles(dir, files); err != nil {
 		return r, nil, err
 	}
-	if err := compare(dir, nil, want, nil); err != nil {
+	if err := compare(dir, s.examples(), want, nil); err != nil {
 		return r, nil, err
 	}
 	if wantProbes != nil {
@@ -235,13 +239,21 @@ func convert(ctx context.Context, s Spec) (Result, map[string][]byte, error) {
 
 // compare fails when the package in dir does not give the wanted objects.
 func compare(dir string, config map[string]any, want objects, checksums map[string]string) error {
-	component, err := loadComponent(dir)
+	components, err := loadComponents(dir, config)
 	if err != nil {
 		return err
 	}
-	got, err := resources(component.FillPath(cue.ParsePath("config"), config))
-	if err != nil {
-		return err
+	got := objects{}
+	for _, c := range components {
+		objs, err := resources(c)
+		if err != nil {
+			return err
+		}
+		for kind, name := range objs.all() {
+			if err := got.add(objs[kind][name]); err != nil {
+				return err
+			}
+		}
 	}
 	d := diff(want, got, checksums)
 	if len(d) == 0 {
@@ -261,34 +273,59 @@ func IsConverted(dir string) bool {
 	})
 }
 
-// Render renders the package in dir with its defaults, as a site would. It is for
-// any package, also one that a person wrote.
+// Render renders every component of the package in dir with its defaults, as a
+// site would. A required parameter has the example of package.yaml. It is for any
+// package, also one that a person wrote.
 func Render(dir string) error {
-	pkg, err := loadPackage(dir)
+	var config map[string]any
+	if _, err := os.Stat(filepath.Join(dir, specFile)); err == nil {
+		s, err := loadSpec(dir)
+		if err != nil {
+			return err
+		}
+		config = s.examples()
+	}
+	components, err := loadComponents(dir, config)
 	if err != nil {
 		return err
 	}
-	if err := pkg.Validate(); err != nil {
-		return cueError(err)
+	for _, c := range components {
+		if _, err := c.LookupPath(cue.ParsePath("taskSet")).MarshalJSON(); err != nil {
+			return cueError(err)
+		}
 	}
-	_, err = pkg.LookupPath(cue.ParsePath("#Component.taskSet")).MarshalJSON()
-	return cueError(err)
+	return nil
 }
 
-// loadPackage returns the CUE package in dir.
-func loadPackage(dir string) (cue.Value, error) {
+// loadComponents returns the #Component of each CUE package of the module in dir.
+// The first is that of dir itself, and it gets the config.
+func loadComponents(dir string, config map[string]any) ([]cue.Value, error) {
+	var components []cue.Value
+	for _, pkg := range []string{".", crdsDir} {
+		if files, _ := filepath.Glob(filepath.Join(dir, pkg, "*.cue")); pkg != "." && len(files) == 0 {
+			continue
+		}
+		c, err := loadComponent(filepath.Join(dir, pkg))
+		if err != nil {
+			return nil, err
+		}
+		if pkg == "." && config != nil {
+			c = c.FillPath(cue.ParsePath("config"), config)
+		}
+		components = append(components, c)
+	}
+	return components, nil
+}
+
+// loadComponent returns the #Component of the CUE package in dir.
+func loadComponent(dir string) (cue.Value, error) {
 	inst := load.Instances([]string{"."}, &load.Config{Dir: dir})[0]
 	if inst.Err != nil {
 		return cue.Value{}, cueError(inst.Err)
 	}
-	return cuecontext.New().BuildInstance(inst), nil
-}
-
-// loadComponent returns the #Component of the package in dir.
-func loadComponent(dir string) (cue.Value, error) {
-	pkg, err := loadPackage(dir)
-	if err != nil {
-		return cue.Value{}, err
+	pkg := cuecontext.New().BuildInstance(inst)
+	if err := pkg.Validate(); err != nil {
+		return cue.Value{}, cueError(err)
 	}
 	v := pkg.LookupPath(cue.ParsePath("#Component"))
 	return v, cueError(v.Err())

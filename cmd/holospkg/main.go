@@ -10,14 +10,14 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
-	"slices"
+	"strings"
 
 	"github.com/holos-run/foundation/convert"
 	"github.com/holos-run/foundation/publish"
 )
 
 const usage = `usage:
-  holospkg convert -package DIR [-version VERSION -sha256 DIGEST] [-pull-request]
+  holospkg convert -package DIR[,DIR...] [-version VERSION -sha256 DIGEST[,DIGEST...]] [-pull-request]
   holospkg check   -package DIR | -all
   holospkg publish -package DIR -version VERSION`
 
@@ -47,23 +47,41 @@ func run(ctx context.Context, args []string) error {
 
 func runConvert(ctx context.Context, args []string) error {
 	f := flag.NewFlagSet("convert", flag.ExitOnError)
-	dir := f.String("package", "", "directory of the package, such as packages/coredns")
-	version := f.String("version", "", "upstream version (default: the one in package.yaml)")
-	sha256 := f.String("sha256", "", "SHA-256 of the upstream file, needed for another version")
+	packages := f.String("package", "", "directory of the package, such as packages/coredns, or several with commas between them")
+	version := f.String("version", "", "upstream version of each package (default: the one in its package.yaml)")
+	sha256 := f.String("sha256", "", "SHA-256 of the upstream file of each package, in the same order, needed for another version")
 	pullRequest := f.Bool("pull-request", false, "open a pull request with the change, for the job on GitHub")
 	f.Parse(args)
-	if *dir == "" || f.NArg() > 0 {
+	if *packages == "" || f.NArg() > 0 {
 		return errors.New(usage)
 	}
-	r, err := convert.Run(ctx, convert.Options{Dir: *dir, Version: *version, SHA256: *sha256})
-	if err != nil {
-		return fmt.Errorf("%s: %w", *dir, err)
+	dirs, digests := strings.Split(*packages, ","), strings.Split(*sha256, ",")
+	if *sha256 == "" {
+		digests = make([]string, len(dirs))
 	}
-	fmt.Println(r)
-	if !*pullRequest {
-		return nil
+	if len(digests) != len(dirs) {
+		return fmt.Errorf("got %d packages and %d digests: give one digest for each package", len(dirs), len(digests))
 	}
-	url, err := convert.PullRequest(ctx, *dir, r)
+	// Go on after an error, so that one run names every digest that is missing.
+	var results []convert.Result
+	var errs []error
+	for i, dir := range dirs {
+		r, err := convert.Run(ctx, convert.Options{Dir: dir, Version: *version, SHA256: digests[i]})
+		if err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", dir, err))
+			continue
+		}
+		if len(results) > 0 && r.Upstream.Version != results[0].Upstream.Version && *pullRequest {
+			errs = append(errs, fmt.Errorf("%s: it has the version %s and %s has %s: open a pull request for each version",
+				dir, r.Upstream.Version, results[0].Name, results[0].Upstream.Version))
+		}
+		fmt.Println(r)
+		results = append(results, r)
+	}
+	if err := errors.Join(errs...); err != nil || !*pullRequest {
+		return err
+	}
+	url, err := convert.PullRequest(ctx, dirs, results)
 	if err != nil {
 		return err
 	}
@@ -82,12 +100,23 @@ func runCheck(ctx context.Context, args []string) error {
 	dirs := []string{*dir}
 	if *all {
 		var err error
-		if dirs, err = converted(); err != nil {
+		if dirs, err = filepath.Glob("packages/*"); err != nil {
 			return err
+		}
+		if len(dirs) == 0 {
+			return errors.New("there is no packages/ here")
 		}
 	}
 	var errs []error
 	for _, d := range dirs {
+		if !convert.IsConverted(d) {
+			if err := convert.Render(d); err != nil {
+				errs = append(errs, fmt.Errorf("%s: %w", d, err))
+				continue
+			}
+			fmt.Printf("%s: it renders, and a person wrote it\n", filepath.Base(d))
+			continue
+		}
 		r, err := convert.Check(ctx, d)
 		if err == nil && r.Name != filepath.Base(d) {
 			err = fmt.Errorf("package.yaml names the package %s", r.Name)
@@ -99,19 +128,6 @@ func runCheck(ctx context.Context, args []string) error {
 		fmt.Println(r)
 	}
 	return errors.Join(errs...)
-}
-
-// converted returns the packages in packages/ that holospkg made.
-func converted() ([]string, error) {
-	dirs, err := filepath.Glob("packages/*")
-	if err != nil {
-		return nil, err
-	}
-	dirs = slices.DeleteFunc(dirs, func(dir string) bool { return !convert.IsConverted(dir) })
-	if len(dirs) == 0 {
-		return nil, errors.New("there is no package of holospkg in packages/ here")
-	}
-	return dirs, nil
 }
 
 // runPublish prints only the digest to standard output, for the job that signs

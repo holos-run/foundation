@@ -1,17 +1,17 @@
-# Converts one package from upstream and opens a pull request. GitHub holds the
+# Converts packages from upstream and opens a pull request. GitHub holds the
 # checks of that pull request until someone with write access approves them.
 name: convert
 "on":
   workflow_dispatch:
     inputs:
       package:
-        description: Package, such as coredns
+        description: Package, such as coredns, or several of one version with commas between them
         required: true
       version:
         description: Upstream version, such as 1.48.2
         required: true
       sha256:
-        description: SHA-256 of the upstream file
+        description: SHA-256 of the upstream file of each package, in the same order
         required: true
 permissions:
   contents: write
@@ -27,7 +27,8 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-      - run: go run ./cmd/holospkg convert -package "packages/$PACKAGE" -version "$VERSION" -sha256 "$SHA256" -pull-request
+      - run: go run ../cmd/holospkg convert -package "$PACKAGE" -version "$VERSION" -sha256 "$SHA256" -pull-request
+        working-directory: packages
         env:
           PACKAGE: ${{ inputs.package }}
           VERSION: ${{ inputs.version }}
