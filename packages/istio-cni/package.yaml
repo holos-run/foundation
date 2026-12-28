@@ -2,8 +2,8 @@
 module: packages.holos.run/istio-cni@v0
 upstream:
   url: https://blob.istio.io/istio-release/charts/cni-{version}.tgz
-  version: 1.30.10
-  sha256: c4d5b7f5857ba7e39f5f0fd9d12190f889dda582016c59522ffd5424bd6cd51b
+  version: 1.31.6
+  sha256: 1068f6b6779906e46ea1f48f1b79008c95f8103abc9158bb748439edfacde6cd
   license:
     url: https://raw.githubusercontent.com/istio/istio/{version}/LICENSE
     sha256: 9fa6e54dafda853bb3cdc01486b677a55102f0d488282a85ba6e426d9125f8c5

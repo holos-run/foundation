@@ -1,5 +1,5 @@
 The Holos foundation
 Copyright 2026 Holos Distributes, Inc.
 
-Holos made this package from https://blob.istio.io/istio-release/charts/cni-1.30.10.tgz
+Holos made this package from https://blob.istio.io/istio-release/charts/cni-1.31.6.tgz
 and changed it. The license of that file is in upstream/LICENSE.
