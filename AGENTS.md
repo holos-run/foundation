@@ -14,8 +14,10 @@ package is and how a release is signed.
 - `publish/`: checks a package and puts it in a registry, as functions too.
 - `release/`: the script that signs and verifies with cosign. It is not Go, since
   nothing but cosign may run beside the key.
-- `packages/cluster-ca/`: the one package that a person wrote. Its `component.cue`
-  is a copy of `convert/component.cue`, so change both.
+- `packages/cluster-ca/`: a package that a person wrote. Its `component.cue` is a
+  copy of `convert/component.cue`, so change both.
+- `packages/network-cilium/`, `network-istio/`, `foundation-shoal/`: the
+  meta-packages, which a person also writes. README.md says how to change one.
 - `packages/<package>/`: any other package. A person writes `package.yaml`, and
   `holospkg convert` writes the rest. Don't edit a generated file: change
   `package.yaml` or the converter, and convert again.
@@ -39,6 +41,9 @@ package is and how a release is signed.
   workflow asks only for the permissions that it needs.
 - **Jobs run on GitHub's runners**, never on a runner of our own, since anybody
   can open a pull request here.
+- **A meta-package sets defaults and no fixed values**, and it leaves out what only a
+  site knows. Write a `tested` version only after `test/cluster.sh` of
+  holos-run/shoal passed with it.
 - **Test with `go test ./...` and `go run ./cmd/holospkg check -all`.** A change of
   the converter or of its Helm or CUE version can change every package: convert
   them all again in the same pull request.

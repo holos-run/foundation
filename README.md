@@ -61,6 +61,49 @@ components: "cert-manager": cert_manager.#Component
 A cert-manager `Certificate` must name an ECDSA P-384 key. Any other algorithm, or
 none, stops the render.
 
+### Use a whole layer
+
+A meta-package pulls in several packages whose versions were tested together, and
+gives back the `taskSets` of all components, by name:
+
+| Meta-package | Components |
+| --- | --- |
+| `network-cilium` | `cilium`, `coredns`, `gateway-api`, `cert-manager-crds`, `cert-manager`, `cluster-ca` |
+| `network-istio` | `istio-base`, `istiod`, `istio-cni`, `ztunnel`, and the same ones without `cilium` |
+| `foundation-shoal` | everything in both |
+
+```cue
+import "packages.holos.run/foundation-shoal:foundation_shoal"
+
+_foundation: foundation_shoal.#MetaPackage & {
+	config: components: {
+		cilium: config: values: k8sServiceHost: "api.example.com"
+		coredns: patches: Deployment: "kube-system/coredns": spec: replicas: 3
+	}
+}
+
+// _foundation.taskSets.cilium is the TaskSet of Cilium, and so on.
+```
+
+A component there takes the `config`, `annotations` and `patches` of its package.
+CUE merges components by name, so a platform has one CoreDNS although both network
+packages ask for it. Settings that conflict stop the render. What a meta-package
+sets is a default, so a site can always set another value.
+
+Holos does not order the installation. The meta-packages put the sync waves of
+Argo CD on the objects, from -40 to -10, for one `Application` that has the whole
+layer:
+
+| Wave | Objects |
+| --- | --- |
+| -40 | the CRDs of Gateway API and cert-manager, and `istio-base` |
+| -30 | Cilium and CoreDNS |
+| -20 | cert-manager |
+| -10 | `cluster-ca`, Hubble's relay and certificates, and the rest of Istio |
+
+This was tested on a new cluster with the sync option `ServerSideApply=true`, and
+with Argo CD on another cluster, since a new one has no network for it yet.
+
 ## Convert an upstream chart or manifest
 
 `holospkg` makes a package from its `packages/<package>/package.yaml`, the only
@@ -106,6 +149,28 @@ between them.
 
 `packages/cluster-ca` has no upstream, and a person wrote it. `check` only renders
 it.
+
+## Change a meta-package
+
+A person also writes a meta-package. Its `cue.mod/module.cue` says what it supports
+in a `custom` block, which CUE ignores and `holos module check` reads:
+
+- `deps` has the lowest version of each package that it accepts.
+- `upstream`, or `package` for one that has no upstream, is the range of versions
+  that it supports. A version outside it fails the check of a site.
+- `tested` has the version and the digest that ran together. Any other version in
+  the range is a warning in a site.
+
+`holospkg check` renders a meta-package with its `#Example`, which sets what only a
+site knows. It takes a package from this repository when the content has the tested
+digest, and otherwise from the registry in `CUE_REGISTRY`. So one pull request can
+change a package and the meta-package that needs it, before either is released.
+
+To test a candidate, publish it to a registry of your own, as described
+[below](#release-a-package), which also prints the digest for `tested`. Then render a
+copy of [holos-run/shoal](https://github.com/holos-run/shoal) that uses it, and give
+the result to `test/cluster.sh` there. Release a meta-package only after that test
+passes, and after the packages that it pulls in.
 
 ### On GitHub
 
@@ -176,8 +241,10 @@ git fetch origin && git tag -s coredns/v0.1.0 -m "coredns v0.1.0" origin/main &&
 
 The workflow [`release`](.github/workflows/release.yml) has two jobs:
 
-1. **`publish`** refuses a tag that is not on `main`. Then `holospkg publish` checks
-   and renders the package, and pushes it to Quay.io. It never replaces a version.
+1. **`publish`** refuses a tag that is not on `main`. For a meta-package,
+   `holos module check` verifies that it pulls in what it tested, and that Holos
+   signed all of it. Then `holospkg publish` checks and renders the package, and
+   pushes it to Quay.io. It never replaces a version.
 2. **`sign`** runs on another machine, with cosign and the key and none of the code
    of the first job. It signs the digest together with the module path and the
    version, and verifies the result.

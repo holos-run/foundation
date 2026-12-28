@@ -20,7 +20,6 @@ import (
 	"cuelabs.dev/go/oci/ociregistry"
 	"cuelabs.dev/go/oci/ociregistry/ocimem"
 	"cuelang.org/go/mod/modconfig"
-	"cuelang.org/go/mod/modfile"
 	"cuelang.org/go/mod/modregistry"
 	"cuelang.org/go/mod/module"
 	"cuelang.org/go/mod/modzip"
@@ -61,7 +60,7 @@ func Run(ctx context.Context, o Options) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	if err := check(ctx, o.Dir); err != nil {
+	if err := check(ctx, o.Dir, o.Registry); err != nil {
 		return Result{}, err
 	}
 	img, err := build(ctx, o.Dir, mv)
@@ -85,12 +84,7 @@ func Run(ctx context.Context, o Options) (Result, error) {
 
 // moduleVersion returns the module path of the package with the version.
 func moduleVersion(dir, version string) (module.Version, error) {
-	name := filepath.Join(dir, "cue.mod", "module.cue")
-	b, err := os.ReadFile(name)
-	if err != nil {
-		return module.Version{}, err
-	}
-	f, err := modfile.Parse(b, name)
+	f, err := readModuleFile(dir)
 	if err != nil {
 		return module.Version{}, err
 	}
@@ -110,7 +104,7 @@ func moduleVersion(dir, version string) (module.Version, error) {
 
 // check refuses a package that is not fit for a release. A registry takes a
 // module that does not even compile.
-func check(ctx context.Context, dir string) error {
+func check(ctx context.Context, dir, registry string) error {
 	if convert.IsConverted(dir) {
 		if _, err := convert.Check(ctx, dir); err != nil {
 			return err
@@ -128,7 +122,12 @@ func check(ctx context.Context, dir string) error {
 	if len(files.Omitted) > 0 {
 		return fmt.Errorf("the module would lack some files: %w", modzip.FileErrorList(files.Omitted))
 	}
-	if err := convert.Render(dir); err != nil {
+	// A meta-package has to render with the packages that a site gets.
+	reg, err := modconfig.NewRegistry(&modconfig.Config{CUERegistry: registry, ClientType: "holospkg"})
+	if err != nil {
+		return err
+	}
+	if err := convert.Render(dir, reg); err != nil {
 		return fmt.Errorf("render %s: %w", dir, err)
 	}
 	return nil

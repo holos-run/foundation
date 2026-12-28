@@ -23,6 +23,7 @@ import (
 	"cuelang.org/go/cue/cuecontext"
 	cueerrors "cuelang.org/go/cue/errors"
 	"cuelang.org/go/cue/load"
+	"cuelang.org/go/mod/modconfig"
 	"helm.sh/helm/v4/pkg/chart/v2/loader"
 	utiljson "k8s.io/apimachinery/pkg/util/json"
 )
@@ -274,9 +275,18 @@ func IsConverted(dir string) bool {
 }
 
 // Render renders every component of the package in dir with its defaults, as a
-// site would. A required parameter has the example of package.yaml. It is for any
-// package, also one that a person wrote.
-func Render(dir string) error {
+// site would. A required parameter has the example of package.yaml, or in a
+// meta-package that of #Example. It is for any package, also one that a person
+// wrote. The dependencies of a meta-package come from the registry.
+func Render(dir string, registry modconfig.Registry) error {
+	pkg, err := loadPackage(dir, registry)
+	if err != nil {
+		return err
+	}
+	if meta := pkg.LookupPath(cue.ParsePath("#MetaPackage")); meta.Exists() {
+		return renderMetaPackage(meta, pkg.LookupPath(cue.ParsePath("#Example")))
+	}
+
 	var config map[string]any
 	if _, err := os.Stat(filepath.Join(dir, specFile)); err == nil {
 		s, err := loadSpec(dir)
@@ -293,6 +303,25 @@ func Render(dir string) error {
 		if _, err := c.LookupPath(cue.ParsePath("taskSet")).MarshalJSON(); err != nil {
 			return cueError(err)
 		}
+	}
+	return nil
+}
+
+// renderMetaPackage renders the TaskSet of each component of a meta-package.
+func renderMetaPackage(meta, example cue.Value) error {
+	if example.Exists() {
+		meta = meta.FillPath(cue.ParsePath("config"), example)
+	}
+	b, err := meta.LookupPath(cue.ParsePath("taskSets")).MarshalJSON()
+	if err != nil {
+		return cueError(err)
+	}
+	var taskSets map[string]any
+	if err := json.Unmarshal(b, &taskSets); err != nil {
+		return err
+	}
+	if len(taskSets) == 0 {
+		return errors.New("#MetaPackage has no taskSets")
 	}
 	return nil
 }
@@ -319,16 +348,23 @@ func loadComponents(dir string, config map[string]any) ([]cue.Value, error) {
 
 // loadComponent returns the #Component of the CUE package in dir.
 func loadComponent(dir string) (cue.Value, error) {
-	inst := load.Instances([]string{"."}, &load.Config{Dir: dir})[0]
+	pkg, err := loadPackage(dir, nil)
+	if err != nil {
+		return cue.Value{}, err
+	}
+	v := pkg.LookupPath(cue.ParsePath("#Component"))
+	return v, cueError(v.Err())
+}
+
+// loadPackage returns the CUE package in dir. Without a registry it uses the one
+// of $CUE_REGISTRY.
+func loadPackage(dir string, registry modconfig.Registry) (cue.Value, error) {
+	inst := load.Instances([]string{"."}, &load.Config{Dir: dir, Registry: registry})[0]
 	if inst.Err != nil {
 		return cue.Value{}, cueError(inst.Err)
 	}
 	pkg := cuecontext.New().BuildInstance(inst)
-	if err := pkg.Validate(); err != nil {
-		return cue.Value{}, cueError(err)
-	}
-	v := pkg.LookupPath(cue.ParsePath("#Component"))
-	return v, cueError(v.Err())
+	return pkg, cueError(pkg.Validate())
 }
 
 // resources returns the objects that a component gives to its TaskSet.
