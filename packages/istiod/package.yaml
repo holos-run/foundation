@@ -1,0 +1,20 @@
+# Istio's control plane, in ambient mode and with a CA of its own.
+module: packages.holos.run/istiod@v0
+upstream:
+  url: https://blob.istio.io/istio-release/charts/istiod-{version}.tgz
+  version: 1.30.10
+  sha256: 30613909cb0b387c2396b28f2af73d6b8b63c7470ccdc298d81ef45b4faac1e6
+  license:
+    url: https://raw.githubusercontent.com/istio/istio/{version}/LICENSE
+    sha256: 9fa6e54dafda853bb3cdc01486b677a55102f0d488282a85ba6e426d9125f8c5
+helm:
+  release: istiod
+  namespace: istio-system
+  kubeVersion: v1.33.0
+  values:
+    profile: ambient
+    # An autoscaler needs a metrics server.
+    autoscaleEnabled: false
+    # As in istio-base.
+    base:
+      validationFailurePolicy: Fail
