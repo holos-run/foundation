@@ -1,0 +1,47 @@
+# Asks whether the robot account may make a repository public through Quay.io's
+# API. It sets the public test repository to public, so nothing changes.
+name: Ask Quay.io what the robot may do
+"on":
+  push:
+    tags: ["test-pull/v*"]
+permissions: {}
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: release
+    steps:
+      - env:
+          QUAY_USERNAME: ${{ secrets.QUAY_USERNAME }}
+          QUAY_TOKEN: ${{ secrets.QUAY_TOKEN }}
+        run: |
+          set -u
+          cd "$RUNNER_TEMP"; umask 077
+          repo=holos-run/packages.holos.run/test-pull
+          basic=$(printf %s "$QUAY_USERNAME:$QUAY_TOKEN" | base64 -w0); echo "::add-mask::$basic"
+          registry_token() {
+            curl -s -u "$QUAY_USERNAME:$QUAY_TOKEN" "https://quay.io/v2/auth?service=quay.io&scope=repository:$repo:$1" | jq -r '.token // empty'
+          }
+          jwt=$(registry_token "pull,push"); echo "::add-mask::$jwt"
+          admin=$(registry_token "*"); echo "::add-mask::$admin"
+          for t in "$jwt" "$admin"; do
+            [ -n "$t" ] && jq -rn --arg t "$t" '$t|split(".")[1]|gsub("-";"+")|gsub("_";"/")|@base64d|fromjson|"registry token grants: "+(.access|tojson)'
+          done
+          ask() { # name, curl config on stdin
+            cat > auth; echo "== $1"
+            for call in "GET /api/v1/user/" "GET /api/v1/repository/$repo?includeTags=false" "POST /api/v1/repository/$repo/changevisibility"; do
+              set -- "$1" ${call}
+              data=(); [ "$2" = POST ] && data=(-H "Content-Type: application/json" --data '{"visibility":"public"}')
+              code=$(curl -s -o body -w '%{http_code}' -K auth -X "$2" "${data[@]}" "https://quay.io$3")
+              echo "$2 $3 -> $code"; head -c 400 body; echo
+            done
+          }
+          ask "no login" <<<""
+          ask "basic, robot name and token" <<<"header = \"Authorization: Basic $basic\""
+          ask "bearer, robot token" <<<"header = \"Authorization: Bearer $QUAY_TOKEN\""
+          ask "bearer, registry token for pull and push" <<<"header = \"Authorization: Bearer $jwt\""
+          ask "bearer, registry token for everything" <<<"header = \"Authorization: Bearer $admin\""
+          echo "== registry answers for a repository that does not exist"
+          t=$(curl -s -u "$QUAY_USERNAME:$QUAY_TOKEN" "https://quay.io/v2/auth?service=quay.io&scope=repository:holos-run/packages.holos.run/does-not-exist:pull" | jq -r '.token // empty'); echo "::add-mask::$t"
+          curl -s -w ' -> %{http_code}\n' -H "Authorization: Bearer $t" https://quay.io/v2/holos-run/packages.holos.run/does-not-exist/manifests/v0.0.1
+          rm -f auth body
