@@ -125,7 +125,7 @@ func Check(ctx context.Context, dir string) (Result, error) {
 // convert returns the generated files of the package, by path.
 func convert(ctx context.Context, s Spec) (Result, map[string][]byte, error) {
 	r := Result{Name: s.Name(), Upstream: s.Upstream}
-	upstream, err := fetch(ctx, s.Upstream)
+	upstream, err := fetch(ctx, s.Upstream.url(), s.Upstream.SHA256)
 	if err != nil {
 		return r, nil, err
 	}
@@ -200,6 +200,11 @@ func convert(ctx context.Context, s Spec) (Result, map[string][]byte, error) {
 	if err != nil {
 		return r, nil, err
 	}
+	licenses, err := licenseFiles(ctx, s.Upstream)
+	if err != nil {
+		return r, nil, err
+	}
+	maps.Copy(files, licenses)
 
 	// Compare the package with upstream, first with the defaults and then with
 	// the probes in the parameters.
@@ -240,13 +245,47 @@ func compare(dir string, config map[string]any, want objects, checksums map[stri
 	return fmt.Errorf("the package differs from upstream in %d places:\n  %s", n, strings.Join(d[:min(n, 20)], "\n  "))
 }
 
-// loadComponent returns the #Component of the package in dir.
-func loadComponent(dir string) (cue.Value, error) {
+// IsConverted reports whether holospkg made the package in dir. A person wrote
+// the others.
+func IsConverted(dir string) bool {
+	for _, name := range []string{specFile, "component.gen.cue"} {
+		if _, err := os.Stat(filepath.Join(dir, name)); err == nil {
+			return true
+		}
+	}
+	return false
+}
+
+// Render renders the package in dir with its defaults, as a site would. It is for
+// any package, also one that a person wrote.
+func Render(dir string) error {
+	pkg, err := loadPackage(dir)
+	if err != nil {
+		return err
+	}
+	if err := pkg.Validate(); err != nil {
+		return cueError(err)
+	}
+	_, err = pkg.LookupPath(cue.ParsePath("#Component.taskSet")).MarshalJSON()
+	return cueError(err)
+}
+
+// loadPackage returns the CUE package in dir.
+func loadPackage(dir string) (cue.Value, error) {
 	inst := load.Instances([]string{"."}, &load.Config{Dir: dir})[0]
 	if inst.Err != nil {
 		return cue.Value{}, cueError(inst.Err)
 	}
-	v := cuecontext.New().BuildInstance(inst).LookupPath(cue.ParsePath("#Component"))
+	return cuecontext.New().BuildInstance(inst), nil
+}
+
+// loadComponent returns the #Component of the package in dir.
+func loadComponent(dir string) (cue.Value, error) {
+	pkg, err := loadPackage(dir)
+	if err != nil {
+		return cue.Value{}, err
+	}
+	v := pkg.LookupPath(cue.ParsePath("#Component"))
 	return v, cueError(v.Err())
 }
 
@@ -291,7 +330,7 @@ func decodeObjects(b []byte) (objects, error) {
 }
 
 // generated returns the files in dir that only the converter writes: every CUE
-// file, and the CRDs.
+// file, the CRDs and the license files.
 func generated(dir string) (map[string][]byte, error) {
 	files := map[string][]byte{}
 	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
@@ -303,7 +342,10 @@ func generated(dir string) (map[string][]byte, error) {
 			return err
 		}
 		name = filepath.ToSlash(name)
-		if !strings.HasSuffix(name, ".cue") && !strings.HasPrefix(name, "crds/") {
+		switch {
+		case strings.HasSuffix(name, ".cue"), strings.HasPrefix(name, "crds/"),
+			strings.HasPrefix(name, "upstream/"), name == "LICENSE", name == "NOTICE":
+		default:
 			return nil
 		}
 		files[name], err = os.ReadFile(path)

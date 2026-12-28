@@ -1,0 +1,5 @@
+The Holos foundation
+Copyright 2026 Holos Distributes, Inc.
+
+Holos made this package from https://github.com/kubernetes-sigs/gateway-api/releases/download/v1.5.1/standard-install.yaml
+and changed it. The license of that file is in upstream/LICENSE.

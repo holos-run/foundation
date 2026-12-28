@@ -21,12 +21,12 @@ import (
 // maxUpstream limits the size of an upstream file.
 const maxUpstream = 64 << 20
 
-// fetch downloads the upstream file and refuses one that does not have the
+// fetch downloads an upstream file and refuses one that does not have the
 // digest that the package names.
-func fetch(ctx context.Context, u Upstream) ([]byte, error) {
+func fetch(ctx context.Context, url, digest string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.url(), nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -36,21 +36,21 @@ func fetch(ctx context.Context, u Upstream) ([]byte, error) {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("get %s: %s", u.url(), resp.Status)
+		return nil, fmt.Errorf("get %s: %s", url, resp.Status)
 	}
 	b, err := io.ReadAll(io.LimitReader(resp.Body, maxUpstream+1))
 	if err != nil {
-		return nil, fmt.Errorf("get %s: %w", u.url(), err)
+		return nil, fmt.Errorf("get %s: %w", url, err)
 	}
 	if len(b) > maxUpstream {
-		return nil, fmt.Errorf("get %s: larger than %d bytes", u.url(), maxUpstream)
+		return nil, fmt.Errorf("get %s: larger than %d bytes", url, maxUpstream)
 	}
 	got := fmt.Sprintf("%x", sha256.Sum256(b))
-	if u.SHA256 == "" {
-		return nil, fmt.Errorf("no digest given for %s: its SHA-256 is %s, so check it and give it", u.url(), got)
+	if digest == "" {
+		return nil, fmt.Errorf("no digest given for %s: its SHA-256 is %s, so check it and give it", url, got)
 	}
-	if got != strings.ToLower(u.SHA256) {
-		return nil, fmt.Errorf("%s has SHA-256 %s, want %s", u.url(), got, u.SHA256)
+	if got != strings.ToLower(digest) {
+		return nil, fmt.Errorf("%s has SHA-256 %s, want %s", url, got, digest)
 	}
 	return b, nil
 }

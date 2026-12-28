@@ -40,11 +40,25 @@ type Upstream struct {
 	URL     string `json:"url"`
 	Version string `json:"version"`
 	SHA256  string `json:"sha256"`
+	// License is the license of the upstream project, and Notice is its NOTICE
+	// file when it has one. They have digests of their own, since many charts do
+	// not ship them. A new version whose license changed stops the conversion.
+	License File  `json:"license"`
+	Notice  *File `json:"notice"`
 }
 
-func (u Upstream) url() string {
-	return strings.ReplaceAll(u.URL, "{version}", u.Version)
+// File is a file to download. Its URL may hold {version} too.
+type File struct {
+	URL    string `json:"url"`
+	SHA256 string `json:"sha256"`
 }
+
+// expand returns the URL for the version.
+func (u Upstream) expand(url string) string {
+	return strings.ReplaceAll(url, "{version}", u.Version)
+}
+
+func (u Upstream) url() string { return u.expand(u.URL) }
 
 // Helm has the arguments of helm template.
 type Helm struct {
@@ -92,6 +106,9 @@ func loadSpec(dir string) (Spec, error) {
 	}
 	if s.Upstream.URL == "" || s.Upstream.Version == "" {
 		return s, fmt.Errorf("%s: upstream needs a url and a version", name)
+	}
+	if s.Upstream.License.URL == "" {
+		return s, fmt.Errorf("%s: upstream needs a license with a url, since a package has its upstream's license", name)
 	}
 	if s.Helm != nil {
 		if s.Helm.Values, err = normalize(s.Helm.Values); err != nil {

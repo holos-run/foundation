@@ -23,17 +23,22 @@ import (
 	"sigs.k8s.io/kustomize/kyaml/filesys"
 )
 
+const demoLicense = "The license of the demo.\n"
+
 // demo makes a package of the chart testdata/demo, with an upstream server
 // that has it. The arguments are the values and the parameters.
 func demo(t *testing.T, values map[string]any, params ...string) string {
 	t.Helper()
 	chart := archive(t, "testdata/demo")
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/demo-1.0.0.tgz" {
+		switch r.URL.Path {
+		case "/demo-1.0.0.tgz":
+			w.Write(chart)
+		case "/1.0.0/LICENSE":
+			w.Write([]byte(demoLicense))
+		default:
 			http.NotFound(w, r)
-			return
 		}
-		w.Write(chart)
 	}))
 	t.Cleanup(srv.Close)
 
@@ -47,6 +52,10 @@ func demo(t *testing.T, values map[string]any, params ...string) string {
 			"url":     srv.URL + "/demo-{version}.tgz",
 			"version": "1.0.0",
 			"sha256":  fmt.Sprintf("%x", sha256.Sum256(chart)),
+			"license": map[string]any{
+				"url":    srv.URL + "/{version}/LICENSE",
+				"sha256": fmt.Sprintf("%x", sha256.Sum256([]byte(demoLicense))),
+			},
 		},
 		"helm": map[string]any{
 			"release": "demo", "namespace": "demo", "kubeVersion": "v1.33.0",
@@ -291,6 +300,45 @@ func TestRunDigest(t *testing.T) {
 	}
 	if !bytes.Equal(before, after) {
 		t.Errorf("package.yaml is now:\n%s\nwant:\n%s", after, before)
+	}
+}
+
+func TestLicense(t *testing.T) {
+	dir := demo(t, nil)
+	mustRun(t, dir)
+	for name, want := range map[string]string{
+		"LICENSE": "Apache License", "NOTICE": "demo-1.0.0.tgz", "upstream/LICENSE": demoLicense,
+	} {
+		b, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(b), want) {
+			t.Errorf("%s has no %q", name, want)
+		}
+	}
+
+	if err := os.Remove(filepath.Join(dir, "upstream/LICENSE")); err != nil {
+		t.Fatal(err)
+	}
+	_, err := Check(context.Background(), dir)
+	wantError(t, err, "upstream/LICENSE is not what holospkg convert writes")
+
+	name := filepath.Join(dir, specFile)
+	spec, err := os.ReadFile(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	digest := fmt.Sprintf("%x", sha256.Sum256([]byte(demoLicense)))
+	for _, test := range []struct{ from, to, want string }{
+		{digest, strings.Repeat("0", 64), "upstream's license"}, // as when upstream changed it
+		{"license:", "notice:", "upstream needs a license"},
+	} {
+		if err := os.WriteFile(name, []byte(strings.Replace(string(spec), test.from, test.to, 1)), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		_, err := Run(context.Background(), Options{Dir: dir})
+		wantError(t, err, test.want)
 	}
 }
 
@@ -542,7 +590,7 @@ func TestRunFixedURL(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(path, bytes.Replace(b, []byte("{version}"), []byte("1.0.0"), 1), 0o644); err != nil {
+	if err := os.WriteFile(path, bytes.Replace(b, []byte("{version}"), []byte("1.0.0"), -1), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	_, err = Run(context.Background(), Options{Dir: dir, Version: "2.0.0"})

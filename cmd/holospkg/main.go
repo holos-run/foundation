@@ -1,5 +1,5 @@
 // Command holospkg converts upstream Helm charts and manifests to the packages
-// of the Holos foundation, and checks them.
+// of the Holos foundation, checks them and publishes them.
 package main
 
 import (
@@ -14,11 +14,13 @@ import (
 	"slices"
 
 	"github.com/holos-run/foundation/convert"
+	"github.com/holos-run/foundation/publish"
 )
 
 const usage = `usage:
   holospkg convert -package DIR [-version VERSION -sha256 DIGEST] [-pull-request]
-  holospkg check   -package DIR | -all`
+  holospkg check   -package DIR | -all
+  holospkg publish -package DIR -version VERSION`
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
@@ -38,6 +40,8 @@ func run(ctx context.Context, args []string) error {
 		return runConvert(ctx, args[1:])
 	case "check":
 		return runCheck(ctx, args[1:])
+	case "publish":
+		return runPublish(ctx, args[1:])
 	}
 	return fmt.Errorf("unknown command %q\n%s", args[0], usage)
 }
@@ -116,4 +120,27 @@ func converted() ([]string, error) {
 		return nil, errors.New("there is no packages/*/package.yaml here")
 	}
 	return slices.Sorted(maps.Keys(seen)), nil
+}
+
+// runPublish prints only the digest to standard output, for the job that signs
+// it.
+func runPublish(ctx context.Context, args []string) error {
+	f := flag.NewFlagSet("publish", flag.ExitOnError)
+	dir := f.String("package", "", "directory of the package, such as packages/coredns")
+	version := f.String("version", "", "version of the package, such as v0.1.0, which is not the upstream version")
+	f.Parse(args)
+	if *dir == "" || *version == "" || f.NArg() > 0 {
+		return errors.New(usage)
+	}
+	registry := os.Getenv("CUE_REGISTRY")
+	if registry == "" {
+		return errors.New("set CUE_REGISTRY to the registry, such as packages.holos.run=quay.io/holos-run")
+	}
+	r, err := publish.Run(ctx, publish.Options{Dir: *dir, Version: *version, Registry: registry})
+	if err != nil {
+		return fmt.Errorf("%s: %w", *dir, err)
+	}
+	fmt.Fprintf(os.Stderr, "%s is at %s\n", r.Module, r.Repository)
+	fmt.Println(r.Digest)
+	return nil
 }
