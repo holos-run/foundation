@@ -149,6 +149,18 @@ func TestRunRefuses(t *testing.T) {
 	}
 }
 
+func TestRunRefusesLinks(t *testing.T) {
+	dir := demo(t)
+	if err := os.Rename(filepath.Join(dir, "LICENSE"), filepath.Join(dir, "..", "LICENSE")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("../LICENSE", filepath.Join(dir, "LICENSE")); err != nil {
+		t.Fatal(err)
+	}
+	_, err := Run(t.Context(), Options{Dir: dir, Version: "v0.1.0", Registry: registry(t, 0)})
+	wantError(t, err, "the module would lack some files")
+}
+
 // TestRunChecks makes sure that a package of holospkg is checked first.
 func TestRunChecks(t *testing.T) {
 	dir := demo(t)

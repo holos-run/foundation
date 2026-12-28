@@ -96,7 +96,7 @@ workflow there with `--ref <branch>`. The pull request has both commits.
 GitHub holds the checks of such a pull request until someone with write access
 approves them. The branch `convert/<package>-<version>` must not exist yet.
 
-Every package has these license files, which the converter writes:
+The converter also writes the license files of the package:
 
 | File | What it is |
 | --- | --- |
@@ -153,12 +153,17 @@ The workflow [`release`](.github/workflows/release.yml) has two jobs:
    of the first job. It signs the digest together with the module path and the
    version, and verifies the result.
 
+Push one tag at a time: GitHub starts no workflow when more than three tags arrive
+together, and a tag can't be pushed again.
+
 When a job fails for a passing reason, such as the network, run the failed jobs
 again.
 
-**The first release of a package** ends with a warning, since Quay.io makes a new
-repository private and its API refuses the robot account. The maintainer makes it
-public by hand, once, in the settings of the repository that the warning links to.
+**The first release of a package** fails in its last step, after it is published and
+signed, since Quay.io makes a new repository private and its API refuses the robot
+account. The maintainer makes it public by hand, once, in the settings of the
+repository that the error links to, and runs the failed job again. That run
+verifies the package without a login, as a customer does.
 
 To try both steps on a laptop, use a registry and a key of your own:
 
@@ -187,7 +192,7 @@ protects the key is that only the maintainer can.
 | `QUAY_TOKEN` | the token of the robot account |
 
 GitHub never shows a secret again. Holos keeps an encrypted backup of the key
-offline.
+outside GitHub.
 
 ## License
 

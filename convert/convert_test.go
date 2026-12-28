@@ -584,17 +584,20 @@ func TestCertificate(t *testing.T) {
 }
 
 func TestRunFixedURL(t *testing.T) {
-	dir := demo(t, nil)
-	path := filepath.Join(dir, specFile)
-	b, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
+	for _, file := range []string{"/demo-{version}.tgz", "/{version}/LICENSE"} {
+		dir := demo(t, nil)
+		path := filepath.Join(dir, specFile)
+		b, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		fixed := strings.Replace(string(b), file, strings.Replace(file, "{version}", "1.0.0", 1), 1)
+		if err := os.WriteFile(path, []byte(fixed), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		_, err = Run(context.Background(), Options{Dir: dir, Version: "2.0.0"})
+		wantError(t, err, "has no {version}")
 	}
-	if err := os.WriteFile(path, bytes.Replace(b, []byte("{version}"), []byte("1.0.0"), -1), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	_, err = Run(context.Background(), Options{Dir: dir, Version: "2.0.0"})
-	wantError(t, err, "has no {version}")
 }
 
 func TestPatchesAndExtra(t *testing.T) {

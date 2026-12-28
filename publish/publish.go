@@ -119,6 +119,15 @@ func check(ctx context.Context, dir string) error {
 	if _, err := os.Stat(filepath.Join(dir, "LICENSE")); err != nil {
 		return fmt.Errorf("a package needs its license: %w", err)
 	}
+	files, err := modzip.CheckDir(dir)
+	if err != nil {
+		return err
+	}
+	// The module would lack these files without a word, such as a LICENSE that is
+	// a symbolic link.
+	if len(files.Omitted) > 0 {
+		return fmt.Errorf("the module would lack some files: %w", modzip.FileErrorList(files.Omitted))
+	}
 	if err := convert.Render(dir); err != nil {
 		return fmt.Errorf("render %s: %w", dir, err)
 	}

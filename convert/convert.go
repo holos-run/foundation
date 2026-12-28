@@ -58,8 +58,14 @@ func Run(ctx context.Context, o Options) (Result, error) {
 		return Result{}, err
 	}
 	if o.Version != "" && o.Version != s.Upstream.Version {
-		if !strings.Contains(s.Upstream.URL, "{version}") {
-			return Result{}, fmt.Errorf("the url in %s has no {version}, so it always names the same file", specFile)
+		urls := []string{s.Upstream.URL, s.Upstream.License.URL}
+		if s.Upstream.Notice != nil {
+			urls = append(urls, s.Upstream.Notice.URL)
+		}
+		for _, url := range urls {
+			if !strings.Contains(url, "{version}") {
+				return Result{}, fmt.Errorf("the url %s in %s has no {version}, so it always names the same file", url, specFile)
+			}
 		}
 		s.Upstream.Version, s.Upstream.SHA256 = o.Version, ""
 	}
@@ -246,14 +252,13 @@ func compare(dir string, config map[string]any, want objects, checksums map[stri
 }
 
 // IsConverted reports whether holospkg made the package in dir. A person wrote
-// the others.
+// the others. A generated file is enough, so that a package without its
+// package.yaml fails the check.
 func IsConverted(dir string) bool {
-	for _, name := range []string{specFile, "component.gen.cue"} {
-		if _, err := os.Stat(filepath.Join(dir, name)); err == nil {
-			return true
-		}
-	}
-	return false
+	entries, _ := os.ReadDir(dir)
+	return slices.ContainsFunc(entries, func(e os.DirEntry) bool {
+		return e.Name() == specFile || strings.HasSuffix(e.Name(), ".gen.cue")
+	})
 }
 
 // Render renders the package in dir with its defaults, as a site would. It is for

@@ -6,7 +6,6 @@ name: release
     tags: ["*/v[0-9]+.[0-9]+.[0-9]+"]
 permissions:
   contents: read
-concurrency: release ${{ github.ref }}
 jobs:
   publish:
     runs-on: ubuntu-latest
@@ -53,9 +52,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          sparse-checkout-cone-mode: false
           sparse-checkout: |
-            release
-            signing-keys
+            /release/
+            /signing-keys/
       - name: Install cosign
         run: |
           mkdir "$RUNNER_TEMP/bin"
@@ -77,9 +77,12 @@ jobs:
           COSIGN_KEY: ${{ secrets.FOUNDATION_COSIGN_KEY }}
           COSIGN_PASSWORD: ${{ secrets.FOUNDATION_COSIGN_PASSWORD }}
       # Quay.io makes a new repository private, and its API does not take the
-      # login of the robot account, so a person makes each package public once.
+      # login of the robot account. So the first release of a package fails here
+      # until a person makes the repository public and runs this job again.
       - name: Verify without a login
         run: |
           package=packages.holos.run/${GITHUB_REF_NAME%/*}
-          DOCKER_CONFIG=$(mktemp -d) release/cosign.sh verify "$package" "${GITHUB_REF_NAME##*/}" ||
-            echo "::warning title=$package is not public yet::It is published and signed, but nobody can pull it without a login. Make it public in https://quay.io/repository/holos-run/$package?tab=settings"
+          DOCKER_CONFIG=$(mktemp -d) release/cosign.sh verify "$package" "${GITHUB_REF_NAME##*/}" || {
+            echo "::error::$package is published and signed, but nobody can verify it without a login. If this is its first release, make it public in https://quay.io/repository/holos-run/$package?tab=settings and run this job again."
+            exit 1
+          }

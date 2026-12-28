@@ -7,7 +7,6 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"maps"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -102,24 +101,17 @@ func runCheck(ctx context.Context, args []string) error {
 	return errors.Join(errs...)
 }
 
-// converted returns the packages that holospkg made: each directory in
-// packages/ with a package.yaml, or with a generated file, so that a package
-// without its package.yaml fails. The others are written by hand.
+// converted returns the packages in packages/ that holospkg made.
 func converted() ([]string, error) {
-	seen := map[string]bool{}
-	for _, pattern := range []string{"packages/*/package.yaml", "packages/*/*.gen.cue"} {
-		files, err := filepath.Glob(pattern)
-		if err != nil {
-			return nil, err
-		}
-		for _, f := range files {
-			seen[filepath.Dir(f)] = true
-		}
+	dirs, err := filepath.Glob("packages/*")
+	if err != nil {
+		return nil, err
 	}
-	if len(seen) == 0 {
-		return nil, errors.New("there is no packages/*/package.yaml here")
+	dirs = slices.DeleteFunc(dirs, func(dir string) bool { return !convert.IsConverted(dir) })
+	if len(dirs) == 0 {
+		return nil, errors.New("there is no package of holospkg in packages/ here")
 	}
-	return slices.Sorted(maps.Keys(seen)), nil
+	return dirs, nil
 }
 
 // runPublish prints only the digest to standard output, for the job that signs
