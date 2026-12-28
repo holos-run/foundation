@@ -6,10 +6,10 @@ deps: {
 	"packages.holos.run/cluster-ca@v0": v:   "v0.2.0"
 	"packages.holos.run/coredns@v0": v:      "v0.2.1"
 	"packages.holos.run/gateway-api@v0": v:  "v0.2.0"
-	"packages.holos.run/istio-base@v0": v:   "v0.2.0"
-	"packages.holos.run/istio-cni@v0": v:    "v0.2.1"
-	"packages.holos.run/istiod@v0": v:       "v0.2.1"
-	"packages.holos.run/ztunnel@v0": v:      "v0.2.1"
+	"packages.holos.run/istio-base@v0": v:   "v0.3.0"
+	"packages.holos.run/istio-cni@v0": v:    "v0.3.0"
+	"packages.holos.run/istiod@v0": v:       "v0.3.0"
+	"packages.holos.run/ztunnel@v0": v:      "v0.3.0"
 }
 custom: "holos.run/meta-package@v0": components: {
 	"packages.holos.run/cert-manager@v0": {
@@ -29,19 +29,19 @@ custom: "holos.run/meta-package@v0": components: {
 		tested: {version: "v0.2.0", digest: "sha256:c9fbe775848453a17280df8ab9f24631525d62ff23da8e35e80c66ed4c2139f7"}
 	}
 	"packages.holos.run/istio-base@v0": {
-		upstream: {min: "1.30.0", before: "1.31.0"}
-		tested: {version: "v0.2.0", digest: "sha256:d736d1f2bfd88b6165ff0bd4e02e22f7e2357d16f8abdc5fdfd62b4ada5867af"}
+		upstream: {min: "1.30.0", before: "1.32.0"}
+		tested: {version: "v0.3.0", digest: "sha256:079a44cc26f0212a1d2c0e0c4fa9eb63a8fd1a14c12989b27b2da87b53b3de83"}
 	}
 	"packages.holos.run/istio-cni@v0": {
-		upstream: {min: "1.30.0", before: "1.31.0"}
-		tested: {version: "v0.2.1", digest: "sha256:1987cbf022361e492b334342d70ed38cc1a03d608e72359fe61e05db018436d1"}
+		upstream: {min: "1.30.0", before: "1.32.0"}
+		tested: {version: "v0.3.0", digest: "sha256:534d409545ce46c0a8974e05da8cd209c72cc7922be97af3750e7b41cbbccd64"}
 	}
 	"packages.holos.run/istiod@v0": {
-		upstream: {min: "1.30.0", before: "1.31.0"}
-		tested: {version: "v0.2.1", digest: "sha256:cfa973e46848f3e04a0660a4894e6b8425acfd5b1941b4ca5eff45089fa51f20"}
+		upstream: {min: "1.30.0", before: "1.32.0"}
+		tested: {version: "v0.3.0", digest: "sha256:77929ebfcffd2bb00a7e1de6da11b31318c65489f5f637697d874e80ab407114"}
 	}
 	"packages.holos.run/ztunnel@v0": {
-		upstream: {min: "1.30.0", before: "1.31.0"}
-		tested: {version: "v0.2.1", digest: "sha256:63b2a4e5c96a54b5bfeee3059d622fbc5b4911387c887e17648455c4146e3ad3"}
+		upstream: {min: "1.30.0", before: "1.32.0"}
+		tested: {version: "v0.3.0", digest: "sha256:73383fc7040897559c6cc0f44c29c8d356d1848d30b83ccc13fa12558af89573"}
 	}
 }
