@@ -22,7 +22,7 @@ custom: "holos.run/meta-package@v0": components: {
 		tested: {version: "v0.2.0", digest: "sha256:a32f921e29a0f46b9e3bc64edc03918120afc3bf963f0cdf0ddd612115b1b69b"}
 	}
 	"packages.holos.run/coredns@v0": {
-		upstream: {min: "1.48.0", before: "2.0.0"}
+		upstream: {min: "1.48.0", before: "1.49.0"}
 		tested: {version: "v0.2.1", digest: "sha256:5bcecdccc9c7d17487d2081ada0b6fbad0d7a3bc8f6fcefe8fdcf1370207afb7"}
 	}
 	"packages.holos.run/gateway-api@v0": {
