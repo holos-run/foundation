@@ -2,14 +2,14 @@
 module: packages.holos.run/ztunnel@v0
 upstream:
   url: https://blob.istio.io/istio-release/charts/ztunnel-{version}.tgz
-  version: 1.31.6
-  sha256: a3f17ef2810159b5f301b5e8f060d73d300522bab098fe2652f00cf8cdd30910
+  version: 1.32.2
+  sha256: bc9409fec307c9adda8b1c33aa5f7aa20b1d711a2b623969a119915851602239
   license:
     url: https://raw.githubusercontent.com/istio/istio/{version}/LICENSE
     sha256: 9fa6e54dafda853bb3cdc01486b677a55102f0d488282a85ba6e426d9125f8c5
 helm:
   release: ztunnel
   namespace: istio-system
-  kubeVersion: v1.33.0
+  kubeVersion: v1.37.0
   values:
     profile: ambient

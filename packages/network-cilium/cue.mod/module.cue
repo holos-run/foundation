@@ -2,20 +2,20 @@ module: "packages.holos.run/network-cilium@v0"
 language: version: "v0.17.1"
 source: kind:      "self"
 deps: {
-	"packages.holos.run/cert-manager@v0": v: "v0.2.1"
-	"packages.holos.run/cilium@v0": v:       "v0.2.0"
+	"packages.holos.run/cert-manager@v0": v: "v0.2.2"
+	"packages.holos.run/cilium@v0": v:       "v0.3.0"
 	"packages.holos.run/cluster-ca@v0": v:   "v0.2.0"
-	"packages.holos.run/coredns@v0": v:      "v0.3.0"
+	"packages.holos.run/coredns@v0": v:      "v0.3.1"
 	"packages.holos.run/gateway-api@v0": v:  "v0.2.0"
 }
 custom: "holos.run/meta-package@v0": components: {
 	"packages.holos.run/cert-manager@v0": {
 		upstream: {min: "1.20.0", before: "2.0.0"}
-		tested: {version: "v0.2.1", digest: "sha256:aad58b02c84a6efa6d1d2f72cff50c51af24dcdea5a52098e86313dcacc7303d"}
+		tested: {version: "v0.2.2", digest: "sha256:d93f29c91eb4c53f00823870128e78c68314d7b413d030108f7e6e67a6b6ae4b"}
 	}
 	"packages.holos.run/cilium@v0": {
-		upstream: {min: "1.18.0", before: "1.19.0"}
-		tested: {version: "v0.2.0", digest: "sha256:3a013450b0c4351c1befa8073e223ae6e5a2905b00b91ac0d5aa4eaee89ccbd4"}
+		upstream: {min: "1.18.0", before: "1.21.0"}
+		tested: {version: "v0.3.0", digest: "sha256:9708652bff80c76ec30ac6ba5f994e1c0e92427412d7a6011344acab46d1482d"}
 	}
 	"packages.holos.run/cluster-ca@v0": {
 		package: {min: "v0.2.0", before: "v1.0.0"}
@@ -23,7 +23,7 @@ custom: "holos.run/meta-package@v0": components: {
 	}
 	"packages.holos.run/coredns@v0": {
 		upstream: {min: "1.48.0", before: "1.51.0"}
-		tested: {version: "v0.3.0", digest: "sha256:540cdb434e35f82b95c7b18054591c1e346389fa2e4b785f981146d2858c5332"}
+		tested: {version: "v0.3.1", digest: "sha256:91789b9e667caaef1ede43d8e6e5a85575d412d06a3c8eadd19baead36194483"}
 	}
 	"packages.holos.run/gateway-api@v0": {
 		upstream: {min: "1.5.0", before: "2.0.0"}

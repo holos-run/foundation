@@ -10,6 +10,7 @@ import (
 	"packages.holos.run/cluster-ca:cluster_ca"
 	"packages.holos.run/coredns"
 	"packages.holos.run/gateway-api:gateway_api"
+	"packages.holos.run/network-cilium/resources"
 )
 
 // #Config has each component by its name. A component is the #Component of its
@@ -31,6 +32,8 @@ import (
 			Deployment: "kube-system/hubble-relay": (_wave):               string | *"-10"
 		}
 	}
+	// Cilium registers the types of these when it starts, so they come after it.
+	"cilium-resources": resources.#Component & {annotations: (_wave): string | *"-20"}
 	"cluster-ca": cluster_ca.#Component & {annotations: (_wave): string | *"-10"}
 	"coredns": coredns.#Component & {annotations: (_wave): string | *"-30"}
 	"gateway-api": gateway_api.#Component & {annotations: (_wave): string | *"-40"}
@@ -54,4 +57,7 @@ let _wave = "argocd.argoproj.io/sync-wave"
 }
 
 // #Example is a config that renders, for the checks of this repository.
-#Example: #Config & {components: cilium: config: values: k8sServiceHost: "api.example.com"}
+#Example: #Config & {components: {
+	cilium: config: values: k8sServiceHost: "api.example.com"
+	"cilium-resources": config: resources.#Example
+}}

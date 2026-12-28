@@ -16,6 +16,8 @@ package is and how a release is signed.
   nothing but cosign may run beside the key.
 - `packages/cluster-ca/`: a package that a person wrote. Its `component.cue` is a
   copy of `convert/component.cue`, so change both.
+- `packages/network-cilium/resources/`: the component `cilium-resources`, which a
+  person wrote. It is a part of the module `network-cilium`, and it has a copy too.
 - `packages/network-cilium/`, `network-istio/`, `foundation-shoal/`: the
   meta-packages, which a person also writes. README.md says how to change one.
 - `packages/<package>/`: any other package. A person writes `package.yaml`, and

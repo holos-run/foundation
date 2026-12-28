@@ -1,11 +1,13 @@
 package convert
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
 	"path"
+	"reflect"
 	"slices"
 	"strings"
 
@@ -47,7 +49,7 @@ type (
 	// conditional is a field that is there when cond is true.
 	conditional struct {
 		cond  string
-		value expr
+		value any
 	}
 )
 
@@ -64,6 +66,12 @@ func write(b *strings.Builder, v any, indent int) {
 	switch v := v.(type) {
 	case expr:
 		b.WriteString(string(v))
+	case choice:
+		fmt.Fprintf(b, "[if %s {", optionRef(v.option))
+		write(b, v.then, indent)
+		b.WriteString("}, ")
+		write(b, v.els, indent)
+		b.WriteString("][0]")
 	case file:
 		fmt.Fprintf(b, "_ @embed(file=%s)", quote(string(v)))
 	case map[string]map[string]any: // the objects of a kind
@@ -113,12 +121,30 @@ func writeField(b *strings.Builder, k string, v any, indent int) {
 	case mandatory:
 		fmt.Fprintf(b, "// Only the site knows it, so it has no default.\n%s!: %s\n", quote(k), v.typ)
 	case conditional:
-		fmt.Fprintf(b, "if %s {\n%s: %s\n}\n", v.cond, quote(k), v.value)
+		writeIf(b, v.cond, k, v.value, indent)
+	case fieldChoice:
+		writeIf(b, optionRef(v.option), k, v.then, indent)
+		writeIf(b, "!"+optionRef(v.option), k, v.els, indent)
+	case described:
+		for line := range strings.Lines(strings.TrimSpace(v.description)) {
+			b.WriteString("// " + strings.TrimSpace(line) + "\n")
+		}
+		fmt.Fprintf(b, "%s?: %s\n", quote(k), v.typ)
 	default:
 		b.WriteString(quote(k) + ": ")
 		write(b, v, indent)
 		b.WriteString("\n")
 	}
+}
+
+// writeIf writes a field that is there when cond is true.
+func writeIf(b *strings.Builder, cond, k string, v any, indent int) {
+	if v == (absent{}) {
+		return
+	}
+	fmt.Fprintf(b, "if %s {\n", cond)
+	writeField(b, k, v, indent+1)
+	b.WriteString("}\n")
 }
 
 func writeDefault(b *strings.Builder, def any) {
@@ -138,27 +164,37 @@ func writeDefault(b *strings.Builder, def any) {
 // component, when they have one of their own.
 const crdsDir = "crds"
 
-// packageFiles returns the files of the CUE module, by path. The objects have
-// their parameters in place.
-func packageFiles(s Spec, objs objects, params []*parameter) (map[string][]byte, error) {
+// packageFiles returns the files of the CUE module, by path. The objects of the variants
+// have their parameters in place.
+func packageFiles(s Spec, vs []*variant, params []*parameter) (map[string][]byte, error) {
 	files := map[string][]byte{}
 	if s.SeparateCRDs {
 		const kind = "CustomResourceDefinition"
-		if len(objs[kind]) == 0 {
+		crds := vs[0].objs[kind]
+		if len(crds) == 0 {
 			return nil, errors.New("separateCRDs: upstream has no CRDs")
 		}
-		for name, o := range objs[kind] {
+		for name, o := range crds {
 			if hasExpr(o) {
 				return nil, fmt.Errorf("separateCRDs: a parameter changes the CRD %s, and only the other component has parameters", name)
 			}
 		}
-		if err := componentFiles(files, s, crdsDir, objects{kind: objs[kind]}, nil); err != nil {
+		if err := componentFiles(files, s, crdsDir, []*variant{{objs: objects{kind: crds}}}, nil); err != nil {
 			return nil, err
 		}
-		objs = maps.Clone(objs)
-		delete(objs, kind)
+		rest := make([]*variant, len(vs))
+		for i, v := range vs {
+			if !reflect.DeepEqual(v.objs[kind], crds) {
+				return nil, v.error(errors.New("separateCRDs: the CRDs change, and only the other component has options"))
+			}
+			w := *v
+			w.objs = maps.Clone(v.objs)
+			delete(w.objs, kind)
+			rest[i] = &w
+		}
+		vs = rest
 	}
-	if err := componentFiles(files, s, "", objs, params); err != nil {
+	if err := componentFiles(files, s, "", vs, params); err != nil {
 		return nil, err
 	}
 
@@ -183,35 +219,53 @@ custom: "holos.run/package@v0": upstream: {
 
 // componentFiles adds the files of one component, a CUE package in dir. An empty
 // dir is the package of the module's own path.
-func componentFiles(files map[string][]byte, s Spec, dir string, objs objects, params []*parameter) error {
+func componentFiles(files map[string][]byte, s Spec, dir string, vs []*variant, params []*parameter) error {
 	name, pkg := s.Name(), strings.ReplaceAll(s.Name(), "-", "_")
 	if dir != "" {
 		name, pkg = name+"-"+dir, dir
 	}
-	if err := checkFileNames(objs); err != nil {
-		return err
-	}
-
 	// The CRDs stay plain YAML, since the large ones become megabytes of CUE.
 	embeds := false
-	resources := map[string]any{}
-	for kind, name := range objs.all() {
-		if resources[kind] == nil {
-			resources[kind] = map[string]any{}
+	workloadConfig := map[string]any{}
+	trees := make([]branch, len(vs))
+	for i, v := range vs {
+		if err := checkFileNames(v.objs); err != nil {
+			return v.error(err)
 		}
-		var v any = objs[kind][name]
-		if kind == "CustomResourceDefinition" && !hasExpr(v) {
-			b, err := yaml.Marshal(v)
-			if err != nil {
-				return err
+		w, err := workloads(v.objs)
+		if err != nil {
+			return v.error(err)
+		}
+		fill(workloadConfig, w)
+		resources := map[string]any{}
+		for kind, name := range v.objs.all() {
+			if resources[kind] == nil {
+				resources[kind] = map[string]any{}
 			}
-			files[crdsDir+"/"+name+".yaml"] = b
-			embeds = true
-			// CUE embeds a file by its path from the directory of the package.
-			v = file(strings.TrimPrefix(crdsDir+"/"+name+".yaml", dir+"/"))
+			var o any = v.objs[kind][name]
+			if kind == "CustomResourceDefinition" && !hasExpr(o) {
+				b, err := yaml.Marshal(o)
+				if err != nil {
+					return err
+				}
+				crd := crdsDir + "/" + name + ".yaml"
+				if old, ok := files[crd]; ok && !bytes.Equal(old, b) {
+					return v.error(fmt.Errorf("the CRD %s changes, which a package cannot follow", name))
+				}
+				files[crd] = b
+				embeds = true
+				// CUE embeds a file by its path from the directory of the package.
+				o = file(strings.TrimPrefix(crd, dir+"/"))
+			}
+			resources[kind].(map[string]any)[name] = o
 		}
-		resources[kind].(map[string]any)[name] = v
+		trees[i] = branch{v.on, resources}
 	}
+	var options []string
+	if s.Helm != nil && dir == "" {
+		options = slices.Sorted(maps.Keys(s.Helm.Options))
+	}
+	resources := join(trees, options)
 
 	config := map[string]any{"name": optional{"string", name}}
 	values := map[string]any{}
@@ -237,15 +291,21 @@ func componentFiles(files map[string][]byte, s Spec, dir string, objs objects, p
 		set(configValues, p.path, optional{typ, p.def})
 		set(values, p.path, withDefault(ref, p.def))
 	}
-	w, err := workloads(objs)
-	if err != nil {
-		return err
-	}
 	if len(params) > 0 {
 		config["values"] = configValues
 	}
-	if len(w) > 0 {
-		config["workloads"] = w
+	if len(workloadConfig) > 0 {
+		config["workloads"] = workloadConfig
+	}
+	optionValues := ""
+	if len(options) > 0 {
+		on, about := map[string]any{}, map[string]any{}
+		for _, o := range options {
+			on[o] = withDefault("_config.options"+selector(o), false)
+			about[o] = described{"bool", s.Helm.Options[o].Description}
+		}
+		config["options"] = about
+		optionValues = "\t_options: " + source(on) + "\n"
 	}
 
 	body := fmt.Sprintf(`
@@ -257,9 +317,9 @@ func componentFiles(files map[string][]byte, s Spec, dir string, objs objects, p
 	_name: %s
 	_config: _
 	_values: %s
-	_resources: %s
+%s	_resources: %s
 }
-`, source(config), withDefault("_config.name", name), source(values), source(resources))
+`, source(config), withDefault("_config.name", name), source(values), optionValues, source(resources))
 
 	header := fmt.Sprintf("// Code generated by holospkg from %s; DO NOT EDIT.\n\n", s.Upstream.url())
 	if embeds {
@@ -269,6 +329,7 @@ func componentFiles(files map[string][]byte, s Spec, dir string, objs objects, p
 	if strings.Contains(body, "hex.Encode(sha256.") {
 		header += "\nimport (\n\t\"crypto/sha256\"\n\t\"encoding/hex\"\n\t\"encoding/json\"\n)\n"
 	}
+	var err error
 	if files[path.Join(dir, "resources.gen.cue")], err = format.Source([]byte(header+body), format.Simplify()); err != nil {
 		return fmt.Errorf("format %s: %w", path.Join(dir, "resources.gen.cue"), err)
 	}

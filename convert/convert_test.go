@@ -816,18 +816,25 @@ func TestSeparateCRDs(t *testing.T) {
 	}
 }
 
-// TestClusterCA is for the package that a person wrote. It has the interface of
-// the others.
-func TestClusterCA(t *testing.T) {
-	const dir = "../packages/cluster-ca"
+// checkComponentCopy checks the copy of convert/component.cue in a package that a person
+// wrote.
+func checkComponentCopy(t *testing.T, dir, name string) {
+	t.Helper()
 	b, err := os.ReadFile(dir + "/component.cue")
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := strings.Replace(componentCUE, "package component", "package cluster_ca", 1)
+	want := strings.Replace(componentCUE, "package component", "package "+name, 1)
 	if _, got, _ := strings.Cut(string(b), "\n\n"); got != want {
 		t.Errorf("%s/component.cue is not convert/component.cue: copy it again", dir)
 	}
+}
+
+// TestClusterCA is for the package that a person wrote. It has the interface of
+// the others.
+func TestClusterCA(t *testing.T) {
+	const dir = "../packages/cluster-ca"
+	checkComponentCopy(t, dir, "cluster_ca")
 
 	objs, err := renderPackage(t, dir, `annotations: a: "b"`)
 	if err != nil {
