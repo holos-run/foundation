@@ -258,6 +258,26 @@ custom: "holos.run/meta-package@v0": components: "packages.holos.run/demo@v0": t
 
 	write(t, dir, "meta.cue", strings.Replace(metaPackage, `name: "a"`, "{}", 1))
 	wantError(t, checkLocal(), "incomplete value")
+
+	// The components can be beside a config that has another shape.
+	const beside = `package meta
+
+import "packages.holos.run/demo"
+
+#MetaPackage: {
+	config: name: string
+	components: "demo": demo.#Component & {"config": config}
+	taskSets: {for Name, C in components {(Name): C.taskSet}}
+}
+
+#Example: name: "a"
+`
+	write(t, dir, "meta.cue", beside)
+	if err := checkLocal(); err != nil {
+		t.Errorf("components beside the config: %v", err)
+	}
+	write(t, dir, "meta.cue", strings.Replace(beside, "& {", "& {slice: true, ", 1))
+	wantError(t, checkLocal(), "demo: slice is not false by default")
 }
 
 // TestRunChecks makes sure that a package of holospkg is checked first.
