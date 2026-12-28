@@ -87,7 +87,8 @@ also refuses:
 
 The converter sees only what the chart does with one probe value. So don't make a
 parameter of a chart value that a template compares with something, such as a
-`Service` type. Fix it in the values instead.
+`Service` type. Fix it in the values instead. A package also doesn't run the checks
+of the chart, so give a parameter a `pattern` when the chart refuses some values.
 
 It renders charts with the Helm library in `go.mod`, so nothing else has to be
 installed. It leaves Helm hooks out, and names them in the pull request.

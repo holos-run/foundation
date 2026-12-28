@@ -222,6 +222,9 @@ func componentFiles(files map[string][]byte, s Spec, dir string, objs objects, p
 			// characters would need an escape.
 			typ = `=~#"^[^"\\\n]*$"#`
 		}
+		if p.pattern != "" {
+			typ += " & =~" + quote(p.pattern)
+		}
 		ref := "_config.values" + selector(p.path)
 		if p.required {
 			set(configValues, p.path, mandatory{typ})

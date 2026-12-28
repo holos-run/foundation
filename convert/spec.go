@@ -88,6 +88,10 @@ type Parameter struct {
 	// default, and does not render without the parameter. The value in Values is
 	// an example, which holospkg renders the package with.
 	Required bool `json:"required"`
+	// Pattern is a regular expression that a string has to match. The package
+	// does not run the checks of the chart, so a value that the chart refuses
+	// passes without one.
+	Pattern string `json:"pattern"`
 }
 
 // Name is the name of the package, the last element of its module path.

@@ -19,9 +19,12 @@ import (
 	// namespace. A patch of an object or a container that the package does not
 	// have stops the render. A new container needs an image.
 	patches: [string]: [string]: {...}
-	patches: Certificate?: [string]: spec?: privateKey?: {
-		algorithm?: "ECDSA"
-		size?:      384
+	patches: Certificate?: [string]: spec?: {
+		privateKey?: {
+			algorithm?: "ECDSA"
+			size?:      384
+			...
+		}
 		...
 	}
 

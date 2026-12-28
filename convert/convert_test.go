@@ -510,6 +510,17 @@ func TestCustomize(t *testing.T) {
 		t.Errorf("the patch changes %v", d)
 	}
 
+	// A patch of one object wins over the annotations of all.
+	got, err = renderPackage(t, dir, `annotations: wave: "1", patches: Service: "demo/demo": metadata: annotations: wave: "2"`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for kind, want := range map[string]string{"Service": "2", "Deployment": "1"} {
+		if w := get(t, got[kind]["demo/demo"], "metadata.annotations.wave"); w != want {
+			t.Errorf("%s has the wave %v, want %s", kind, w, want)
+		}
+	}
+
 	got, err = renderPackage(t, dir, `annotations: "argocd.argoproj.io/sync-wave": "-5"`)
 	if err != nil {
 		t.Fatal(err)
@@ -576,6 +587,13 @@ func TestCertificate(t *testing.T) {
 		}
 		_, err = renderPackage(t, dir, `patches: Certificate: demo: spec: privateKey: algorithm: "RSA"`)
 		wantError(t, err, "conflicting values")
+		objs, err := renderPackage(t, dir, `patches: Certificate: demo: spec: duration: "24h"`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := get(t, objs["Certificate"]["demo"], "spec.duration"); got != "24h" {
+			t.Errorf("the duration is %v, want 24h", got)
+		}
 	}
 
 	dir := demo(t, map[string]any{"certificate": map[string]any{"isCA": true}})
@@ -639,6 +657,22 @@ func TestRequired(t *testing.T) {
 	edit(t, dir, "host: {}", "host: {required: true}")
 	_, err = Run(context.Background(), Options{Dir: dir})
 	wantError(t, err, "give an example in the values")
+}
+
+func TestPattern(t *testing.T) {
+	dir := demo(t, nil, "host", "port")
+	edit(t, dir, "host: {}", `host: {pattern: '^[a-zA-Z0-9.\\-]+$'}`)
+	mustRun(t, dir)
+	if _, err := renderPackage(t, dir, `config: values: host: "a.example.com"`); err != nil {
+		t.Error(err)
+	}
+	if _, err := renderPackage(t, dir, `config: values: host: "a b"`); err == nil {
+		t.Errorf("a host that does not match the pattern: no error")
+	}
+
+	edit(t, dir, "port: {}", "port: {pattern: a}")
+	_, err := Run(context.Background(), Options{Dir: dir})
+	wantError(t, err, "it is not a string")
 }
 
 func TestSeparateCRDs(t *testing.T) {
