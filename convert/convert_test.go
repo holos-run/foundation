@@ -109,9 +109,20 @@ func archive(t *testing.T, dir string) []byte {
 	return buf.Bytes()
 }
 
+// testDigest stands in for the registry of an image.
+func testDigest(_ context.Context, image string) (string, error) {
+	return fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(image))), nil
+}
+
+// pinned returns the reference that a package has for an image.
+func pinned(image string) string {
+	digest, _ := testDigest(context.Background(), image)
+	return image + "@" + digest
+}
+
 func mustRun(t *testing.T, dir string) Result {
 	t.Helper()
-	r, err := Run(context.Background(), Options{Dir: dir})
+	r, err := Run(context.Background(), Options{ResolveImage: testDigest, Dir: dir})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -326,7 +337,7 @@ func TestRun(t *testing.T) {
 		"spec.template.spec.containers[0].args[0]":            "--url=http://b.example.com:9090/",
 		"spec.template.spec.containers[0].resources.requests": map[string]any{"memory": "1Gi"},
 		"spec.template.spec.containers[0].resources.limits":   map[string]any{"cpu": 2},
-		"spec.template.spec.containers[1].image":              "example.com/sidecar:1.0.0",
+		"spec.template.spec.containers[1].image":              pinned("example.com/sidecar:1.0.0"),
 		"spec.template.spec.containers[1].resources":          map[string]any{"requests": map[string]any{"cpu": "10m"}},
 	} {
 		if got := get(t, d, path); fmt.Sprint(got) != fmt.Sprint(want) {
@@ -360,7 +371,7 @@ func TestRunDigest(t *testing.T) {
 	}
 	digest := fmt.Sprintf("%x", sha256.Sum256(archive(t, "testdata/demo")))
 
-	_, err = Run(context.Background(), Options{Dir: dir, SHA256: strings.Repeat("0", 64)})
+	_, err = Run(context.Background(), Options{ResolveImage: testDigest, Dir: dir, SHA256: strings.Repeat("0", 64)})
 	wantError(t, err, "has SHA-256 "+digest)
 
 	// Another version needs its own digest, and the error names the right one.
@@ -368,10 +379,10 @@ func TestRunDigest(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, specFile), []byte(spec), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	_, err = Run(context.Background(), Options{Dir: dir, Version: "1.0.0"})
+	_, err = Run(context.Background(), Options{ResolveImage: testDigest, Dir: dir, Version: "1.0.0"})
 	wantError(t, err, "its SHA-256 is "+digest)
 
-	if _, err = Run(context.Background(), Options{Dir: dir, Version: "1.0.0", SHA256: digest}); err != nil {
+	if _, err = Run(context.Background(), Options{ResolveImage: testDigest, Dir: dir, Version: "1.0.0", SHA256: digest}); err != nil {
 		t.Fatal(err)
 	}
 	after, err := os.ReadFile(filepath.Join(dir, specFile))
@@ -417,7 +428,7 @@ func TestLicense(t *testing.T) {
 		if err := os.WriteFile(name, []byte(strings.Replace(string(spec), test.from, test.to, 1)), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		_, err := Run(context.Background(), Options{Dir: dir})
+		_, err := Run(context.Background(), Options{ResolveImage: testDigest, Dir: dir})
 		wantError(t, err, test.want)
 	}
 }
@@ -469,10 +480,10 @@ func TestCheckRefusesHandEdits(t *testing.T) {
 }
 
 func TestRefusesSecrets(t *testing.T) {
-	_, err := Run(context.Background(), Options{Dir: demo(t, map[string]any{"makeKey": true})})
+	_, err := Run(context.Background(), Options{ResolveImage: testDigest, Dir: demo(t, map[string]any{"makeKey": true})})
 	wantError(t, err, "ConfigMap key.data.key is not the same in two renders")
 
-	_, err = Run(context.Background(), Options{Dir: demo(t, map[string]any{"makeSecret": true})})
+	_, err = Run(context.Background(), Options{ResolveImage: testDigest, Dir: demo(t, map[string]any{"makeSecret": true})})
 	wantError(t, err, "Secret demo has content")
 }
 
@@ -485,7 +496,7 @@ func TestRefusesParameters(t *testing.T) {
 		// could see.
 		"logLevel": "Deployment demo/demo.spec.template.metadata.annotations.checksum/config gets a value that is not a parameter",
 	} {
-		_, err := Run(context.Background(), Options{Dir: demo(t, nil, param)})
+		_, err := Run(context.Background(), Options{ResolveImage: testDigest, Dir: demo(t, nil, param)})
 		wantError(t, err, want)
 	}
 }
@@ -507,7 +518,7 @@ func TestParameterInText(t *testing.T) {
 	}
 
 	// The template changes the value, so the package cannot follow it.
-	_, err = Run(context.Background(), Options{Dir: demo(t, nil, "region")})
+	_, err = Run(context.Background(), Options{ResolveImage: testDigest, Dir: demo(t, nil, "region")})
 	wantError(t, err, "ConfigMap demo/demo.data.lower gets a value that is not a parameter")
 }
 
@@ -670,7 +681,7 @@ func TestCertificate(t *testing.T) {
 			t.Fatal(err)
 		}
 		dir := demo(t, map[string]any{"certificate": map[string]any{"privateKey": key}})
-		_, err := Run(context.Background(), Options{Dir: dir})
+		_, err := Run(context.Background(), Options{ResolveImage: testDigest, Dir: dir})
 		if tc.want != "" {
 			wantError(t, err, tc.want)
 			continue
@@ -690,7 +701,7 @@ func TestCertificate(t *testing.T) {
 	}
 
 	dir := demo(t, map[string]any{"certificate": map[string]any{"isCA": true}})
-	_, err := Run(context.Background(), Options{Dir: dir})
+	_, err := Run(context.Background(), Options{ResolveImage: testDigest, Dir: dir})
 	wantError(t, err, "field is required but not present")
 }
 
@@ -706,7 +717,7 @@ func TestRunFixedURL(t *testing.T) {
 		if err := os.WriteFile(path, []byte(fixed), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		_, err = Run(context.Background(), Options{Dir: dir, Version: "2.0.0"})
+		_, err = Run(context.Background(), Options{ResolveImage: testDigest, Dir: dir, Version: "2.0.0"})
 		wantError(t, err, "has no {version}")
 	}
 }
@@ -748,7 +759,7 @@ func TestRequired(t *testing.T) {
 
 	dir = demo(t, nil, "host")
 	edit(t, dir, "host: {}", "host: {required: true}")
-	_, err = Run(context.Background(), Options{Dir: dir})
+	_, err = Run(context.Background(), Options{ResolveImage: testDigest, Dir: dir})
 	wantError(t, err, "give an example in the values")
 }
 
@@ -764,7 +775,7 @@ func TestPattern(t *testing.T) {
 	}
 
 	edit(t, dir, "port: {}", "port: {pattern: a}")
-	_, err := Run(context.Background(), Options{Dir: dir})
+	_, err := Run(context.Background(), Options{ResolveImage: testDigest, Dir: dir})
 	wantError(t, err, "it is not a string")
 }
 

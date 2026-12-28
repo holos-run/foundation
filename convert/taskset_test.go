@@ -83,13 +83,13 @@ func TestRefusesSameFileName(t *testing.T) {
 module:`
 	dir := demo(t, nil)
 	edit(t, dir, "module:", role)
-	_, err := Run(context.Background(), Options{Dir: dir})
+	_, err := Run(context.Background(), Options{ResolveImage: testDigest, Dir: dir})
 	wantError(t, err, "Role a/x and Role b/x need the same file name, role-x.yaml")
 
 	// The names of two files can differ and those of their tasks not.
 	dir = demo(t, nil)
 	edit(t, dir, "module:", strings.NewReplacer("{name: x, namespace: a}", "{name: x.y}", "{name: x, namespace: b}", "{name: x-y}").Replace(role))
-	_, err = Run(context.Background(), Options{Dir: dir})
+	_, err = Run(context.Background(), Options{ResolveImage: testDigest, Dir: dir})
 	wantError(t, err, `"resource-role-x-y"`)
 
 	// A person can write the same into a package without the converter.

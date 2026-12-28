@@ -9,7 +9,7 @@ package ztunnel
 	name?: string
 	workloads: "DaemonSet/ztunnel": {
 		containers: "istio-proxy": {
-			// Upstream: "docker.io/istio/ztunnel:1.30.10-distroless"
+			// Upstream: "docker.io/istio/ztunnel:1.30.10-distroless@sha256:8af931403cbbd650d8da34cea182c787ac9645a1a74ec83d36eb85b415174900"
 			image?: string
 			limits: [string]: string | number | null
 			// Upstream: {"cpu":"200m","memory":"512Mi"}
@@ -113,7 +113,7 @@ package ztunnel
 									resource: "limits.cpu"
 								}
 							}]
-							image: [if _config.workloads["DaemonSet/ztunnel"].containers["istio-proxy"].image != _|_ {_config.workloads["DaemonSet/ztunnel"].containers["istio-proxy"].image}, "docker.io/istio/ztunnel:1.30.10-distroless"][0]
+							image: [if _config.workloads["DaemonSet/ztunnel"].containers["istio-proxy"].image != _|_ {_config.workloads["DaemonSet/ztunnel"].containers["istio-proxy"].image}, "docker.io/istio/ztunnel:1.30.10-distroless@sha256:8af931403cbbd650d8da34cea182c787ac9645a1a74ec83d36eb85b415174900"][0]
 							name:  "istio-proxy"
 							ports: [{
 								containerPort: 15020

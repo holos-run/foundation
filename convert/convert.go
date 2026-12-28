@@ -26,6 +26,7 @@ import (
 	"cuelang.org/go/mod/modconfig"
 	"helm.sh/helm/v4/pkg/chart/v2/loader"
 	utiljson "k8s.io/apimachinery/pkg/util/json"
+	"sigs.k8s.io/yaml"
 )
 
 // Options says what to convert.
@@ -37,6 +38,9 @@ type Options struct {
 	// SHA256 is the digest of the upstream file. It may be empty when Version
 	// is the one in package.yaml.
 	SHA256 string
+	// ResolveImage returns the digest that the tag of an image has now. Nil means to
+	// ask the image's registry.
+	ResolveImage func(ctx context.Context, image string) (string, error)
 }
 
 // Result says what a conversion made.
@@ -49,11 +53,12 @@ type Result struct {
 	Patched    []string // the objects that package.yaml changes
 	Extra      []string // the objects that package.yaml adds
 	Hooks      []string // the Helm hooks, which the package leaves out
+	Images     []string // the images that upstream has no digest for, with the one of the package
 }
 
 // Run converts the upstream file and writes the package, once the package
-// renders the same objects as upstream. It leaves the package as it was when it
-// returns an error.
+// renders the same objects as upstream. It pins each image to the digest that its tag
+// has now. It leaves the package as it was when it returns an error.
 func Run(ctx context.Context, o Options) (Result, error) {
 	s, err := loadSpec(o.Dir)
 	if err != nil {
@@ -74,7 +79,20 @@ func Run(ctx context.Context, o Options) (Result, error) {
 	if o.SHA256 != "" {
 		s.Upstream.SHA256 = o.SHA256
 	}
-	r, files, err := convert(ctx, s)
+	resolve := o.ResolveImage
+	if resolve == nil {
+		resolve = resolveImage
+	}
+	r, files, err := convert(ctx, s, func(images []string) (digests, error) {
+		d := digests{}
+		for _, image := range images {
+			var err error
+			if d[image], err = resolve(ctx, image); err != nil {
+				return nil, err
+			}
+		}
+		return d, nil
+	})
 	if err != nil {
 		return r, err
 	}
@@ -102,17 +120,22 @@ func Run(ctx context.Context, o Options) (Result, error) {
 }
 
 // Check converts the package again, and refuses one whose generated files are
-// not what the converter writes.
+// not what the converter writes. It takes the digests of the images from the package,
+// so a tag that upstream moves later changes nothing.
 func Check(ctx context.Context, dir string) (Result, error) {
 	s, err := loadSpec(dir)
 	if err != nil {
 		return Result{}, err
 	}
-	r, want, err := convert(ctx, s)
-	if err != nil {
-		return r, err
-	}
 	got, err := generated(dir)
+	if err != nil {
+		return Result{}, err
+	}
+	r, want, err := convert(ctx, s, func([]string) (digests, error) {
+		var d digests
+		err := yaml.UnmarshalStrict(got[imagesFile], &d)
+		return d, err
+	})
 	if err != nil {
 		return r, err
 	}
@@ -130,9 +153,11 @@ func Check(ctx context.Context, dir string) (Result, error) {
 	return r, errors.Join(errs...)
 }
 
-// convert returns the generated files of the package, by path.
-func convert(ctx context.Context, s Spec) (Result, map[string][]byte, error) {
+// convert returns the generated files of the package, by path. digestsOf returns the
+// digests of images that upstream names by a tag alone.
+func convert(ctx context.Context, s Spec, digestsOf func(images []string) (digests, error)) (Result, map[string][]byte, error) {
 	r := Result{Name: s.Name(), Upstream: s.Upstream}
+	s.expandValues()
 	upstream, err := fetch(ctx, s.Upstream.url(), s.Upstream.SHA256)
 	if err != nil {
 		return r, nil, err
@@ -145,6 +170,24 @@ func convert(ctx context.Context, s Spec) (Result, map[string][]byte, error) {
 		return r, nil, err
 	}
 	if err := refuseSecrets(objs); err != nil {
+		return r, nil, err
+	}
+	var images digests // the ones that the package uses
+	if refs := unpinned(objs); len(refs) > 0 {
+		known, err := digestsOf(refs)
+		if err != nil {
+			return r, nil, err
+		}
+		images = digests{}
+		for _, ref := range refs {
+			if known[ref] != "" {
+				images[ref] = known[ref]
+				r.Images = append(r.Images, ref+"@"+known[ref])
+			}
+		}
+		pinImages(objs, images)
+	}
+	if err := checkImages(objs); err != nil {
 		return r, nil, err
 	}
 	r.Hooks = hooks
@@ -202,6 +245,7 @@ func convert(ctx context.Context, s Spec) (Result, map[string][]byte, error) {
 		if err := s.customize(wantProbes); err != nil {
 			return r, nil, err
 		}
+		pinImages(wantProbes, images)
 		if err := f.find(objs, wantProbes); err != nil {
 			return r, nil, err
 		}
@@ -216,6 +260,11 @@ func convert(ctx context.Context, s Spec) (Result, map[string][]byte, error) {
 		return r, nil, err
 	}
 	maps.Copy(files, licenses)
+	if len(images) > 0 {
+		if files[imagesFile], err = images.file(s.Upstream.url()); err != nil {
+			return r, nil, err
+		}
+	}
 
 	// Compare the package with upstream, first with the defaults and then with
 	// the probes in the parameters.
@@ -275,10 +324,11 @@ func IsConverted(dir string) bool {
 }
 
 // Render renders every component of the package in dir with its defaults, as a
-// site would, and refuses one that does not write one file for each object. A
-// required parameter has the example of package.yaml, or that of #Example in a
-// package that a person wrote. It is for any package, also one that a person wrote. The dependencies
-// of a meta-package come from the registry.
+// site would, and refuses one that does not write one file for each object, or that
+// names an image without a digest. A required parameter has the example of
+// package.yaml, or that of #Example in a package that a person wrote. It is for any
+// package, also one that a person wrote. The dependencies of a meta-package come from
+// the registry.
 func Render(dir string, registry modconfig.Registry) error {
 	pkg, err := loadPackage(dir, registry)
 	if err != nil {
@@ -439,7 +489,7 @@ func decodeObjects(b []byte) (objects, error) {
 }
 
 // generated returns the files in dir that only the converter writes: every CUE
-// file, the CRDs and the license files.
+// file, the images, the CRDs and the license files.
 func generated(dir string) (map[string][]byte, error) {
 	files := map[string][]byte{}
 	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
@@ -453,7 +503,7 @@ func generated(dir string) (map[string][]byte, error) {
 		name = filepath.ToSlash(name)
 		switch {
 		case strings.HasSuffix(name, ".cue"), strings.HasPrefix(name, "crds/"),
-			strings.HasPrefix(name, "upstream/"), name == "LICENSE", name == "NOTICE":
+			strings.HasPrefix(name, "upstream/"), name == "LICENSE", name == "NOTICE", name == imagesFile:
 		default:
 			return nil
 		}

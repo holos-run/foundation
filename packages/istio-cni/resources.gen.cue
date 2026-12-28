@@ -9,7 +9,7 @@ package istio_cni
 	name?: string
 	workloads: "DaemonSet/istio-cni-node": {
 		containers: "install-cni": {
-			// Upstream: "docker.io/istio/install-cni:1.30.10-distroless"
+			// Upstream: "docker.io/istio/install-cni:1.30.10-distroless@sha256:9280ea16a31ecfe3de88917bb4018fae03c136571f525bebfa2f564827ccc647"
 			image?: string
 			limits: [string]: string | number | null
 			// Upstream: {"cpu":"100m","memory":"100Mi"}
@@ -347,7 +347,7 @@ package istio_cni
 							envFrom: [{
 								configMapRef: name: "istio-cni-config"
 							}]
-							image: [if _config.workloads["DaemonSet/istio-cni-node"].containers["install-cni"].image != _|_ {_config.workloads["DaemonSet/istio-cni-node"].containers["install-cni"].image}, "docker.io/istio/install-cni:1.30.10-distroless"][0]
+							image: [if _config.workloads["DaemonSet/istio-cni-node"].containers["install-cni"].image != _|_ {_config.workloads["DaemonSet/istio-cni-node"].containers["install-cni"].image}, "docker.io/istio/install-cni:1.30.10-distroless@sha256:9280ea16a31ecfe3de88917bb4018fae03c136571f525bebfa2f564827ccc647"][0]
 							name:  "install-cni"
 							ports: [{
 								containerPort: 15014

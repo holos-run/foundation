@@ -103,6 +103,21 @@ changes the text of all its files once, also with `slice: true`.
 Two objects of one component can't need the same file name, such as the same `Role`
 in two namespaces. The render stops and names both.
 
+### Images
+
+A package names each image with its tag and its digest, such as
+`coredns/coredns:1.14.7@sha256:...`. That holds for a flag, and for a template in a
+`ConfigMap` that a program makes pods from, such as those of `istiod`. A container
+runtime goes by the digest, so the signature of the package also covers what is in the
+images. It is the digest of the index for all platforms.
+
+`images.gen.yaml` in a package lists the digests that upstream doesn't give. A site
+that sets an image itself, such as one in its own registry, gives the digest too.
+
+Istio's settings for the variant of a proxy, `imageType` and the annotation
+`sidecar.istio.io/proxyImageType`, do nothing with a digest. To run another proxy
+image, name the whole of it in the annotation `sidecar.istio.io/proxyImage`.
+
 ### Use a whole layer
 
 A meta-package pulls in several packages whose versions were tested together, and
@@ -162,8 +177,8 @@ go run ./cmd/holospkg convert -package packages/coredns -version 1.48.2 -sha256 
 ```
 
 Without a digest for a new version, it refuses and prints the one that it found.
-It writes the package only when the package gives the same objects as upstream. It
-also refuses:
+It writes the package only when the package gives the same objects as upstream, apart
+from the [digests of images](#images). It also refuses:
 
 - a chart that makes a key while it renders, or a `Secret` with content, since
   every customer would get the same one
@@ -177,6 +192,14 @@ parameter of a chart value that a template compares with something, such as a
 `Service` type. Fix it in the values instead. A package also doesn't run the checks
 of the chart, so give a parameter a `pattern` when the chart refuses some values.
 
+`convert` asks the registry of each image that upstream names by a tag alone for the
+digest of that tag, and puts it behind the tag. It does so every time, so a new version
+gets the digests of its own images. It refuses an image without a tag. That happens when
+a program puts the name together from parts, as istiod does. Then set the whole name in
+the values, where `{version}` stands for the upstream version, as
+[`packages/istiod/package.yaml`](packages/istiod/package.yaml) does. The converter can't
+see a name that is only in the code of a program, so look for one when you add a package.
+
 It renders charts with the Helm library in `go.mod`, so nothing else has to be
 installed. It leaves Helm hooks out, and names them in the pull request.
 
@@ -186,7 +209,8 @@ go run ./cmd/holospkg check -all
 ```
 
 `check` converts each package again and refuses a generated file that someone
-edited. Every pull request runs it.
+edited. Every pull request runs it. It takes the digests of images from the package and
+doesn't ask a registry, so a tag that upstream moves changes nothing.
 
 Several packages that have the same upstream version, such as Istio's four, can go
 in one run. Give the directories, and the digests in the same order, with commas
@@ -197,7 +221,8 @@ it. Such a package that has a required parameter also needs an `#Example`, a con
 that renders.
 
 `check` also refuses any package, a meta-package included, that does not write
-[one file for each object](#one-file-for-each-object) with its defaults.
+[one file for each object](#one-file-for-each-object) with its defaults, or that names
+an image without a digest.
 
 ### On GitHub
 

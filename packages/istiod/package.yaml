@@ -15,6 +15,17 @@ helm:
     profile: ambient
     # An autoscaler needs a metrics server.
     autoscaleEnabled: false
+    # istiod puts the image of a proxy together from a hub, a tag and a variant. That
+    # has no place for a digest, so name the whole images here.
+    image: docker.io/istio/pilot:{version}-distroless
+    global:
+      proxy:
+        image: docker.io/istio/proxyv2:{version}-distroless
+      proxy_init:
+        image: docker.io/istio/proxyv2:{version}-distroless
+      # Off by default, with a template all the same.
+      agentgateway:
+        image: docker.io/istio/agentgateway:{version}-distroless
     # As in istio-base.
     base:
       validationFailurePolicy: Fail

@@ -10,7 +10,7 @@ package cert_manager
 	workloads: {
 		"Deployment/cert-manager": {
 			containers: "cert-manager-controller": {
-				// Upstream: "quay.io/jetstack/cert-manager-controller:v1.20.5"
+				// Upstream: "quay.io/jetstack/cert-manager-controller:v1.20.5@sha256:62df7490e10bc668edc34d4083a5439b4b684073eb78ddadf58cf35e655d8298"
 				image?: string
 				limits: [string]:   string | number | null
 				requests: [string]: string | number | null
@@ -23,7 +23,7 @@ package cert_manager
 		}
 		"Deployment/cert-manager-cainjector": {
 			containers: "cert-manager-cainjector": {
-				// Upstream: "quay.io/jetstack/cert-manager-cainjector:v1.20.5"
+				// Upstream: "quay.io/jetstack/cert-manager-cainjector:v1.20.5@sha256:d08d2695ad3714ba42a04c07f3a15fef6e1accd02716a5ac66ba1fa8f99afca6"
 				image?: string
 				limits: [string]:   string | number | null
 				requests: [string]: string | number | null
@@ -36,7 +36,7 @@ package cert_manager
 		}
 		"Deployment/cert-manager-webhook": {
 			containers: "cert-manager-webhook": {
-				// Upstream: "quay.io/jetstack/cert-manager-webhook:v1.20.5"
+				// Upstream: "quay.io/jetstack/cert-manager-webhook:v1.20.5@sha256:85367b4b5a6662e5a05c0f2465815e2dd9e4eb1957a2123be2b20f9de5135252"
 				image?: string
 				limits: [string]:   string | number | null
 				requests: [string]: string | number | null
@@ -828,12 +828,12 @@ package cert_manager
 						}
 						spec: {
 							containers: [{
-								args: ["--v=2", "--cluster-resource-namespace=$(POD_NAMESPACE)", "--leader-election-namespace=kube-system", "--acme-http01-solver-image=quay.io/jetstack/cert-manager-acmesolver:v1.20.5", "--max-concurrent-challenges=60"]
+								args: ["--v=2", "--cluster-resource-namespace=$(POD_NAMESPACE)", "--leader-election-namespace=kube-system", "--acme-http01-solver-image=quay.io/jetstack/cert-manager-acmesolver:v1.20.5@sha256:ad8df9de893f0200eec00f288550ddd82b99f84aa4085b8dc0339758bb119fac", "--max-concurrent-challenges=60"]
 								env: [{
 									name: "POD_NAMESPACE"
 									valueFrom: fieldRef: fieldPath: "metadata.namespace"
 								}]
-								image:           [if _config.workloads["Deployment/cert-manager"].containers["cert-manager-controller"].image != _|_ {_config.workloads["Deployment/cert-manager"].containers["cert-manager-controller"].image}, "quay.io/jetstack/cert-manager-controller:v1.20.5"][0]
+								image:           [if _config.workloads["Deployment/cert-manager"].containers["cert-manager-controller"].image != _|_ {_config.workloads["Deployment/cert-manager"].containers["cert-manager-controller"].image}, "quay.io/jetstack/cert-manager-controller:v1.20.5@sha256:62df7490e10bc668edc34d4083a5439b4b684073eb78ddadf58cf35e655d8298"][0]
 								imagePullPolicy: "IfNotPresent"
 								livenessProbe: {
 									failureThreshold: 8
@@ -929,7 +929,7 @@ package cert_manager
 									name: "POD_NAMESPACE"
 									valueFrom: fieldRef: fieldPath: "metadata.namespace"
 								}]
-								image:           [if _config.workloads["Deployment/cert-manager-cainjector"].containers["cert-manager-cainjector"].image != _|_ {_config.workloads["Deployment/cert-manager-cainjector"].containers["cert-manager-cainjector"].image}, "quay.io/jetstack/cert-manager-cainjector:v1.20.5"][0]
+								image:           [if _config.workloads["Deployment/cert-manager-cainjector"].containers["cert-manager-cainjector"].image != _|_ {_config.workloads["Deployment/cert-manager-cainjector"].containers["cert-manager-cainjector"].image}, "quay.io/jetstack/cert-manager-cainjector:v1.20.5@sha256:d08d2695ad3714ba42a04c07f3a15fef6e1accd02716a5ac66ba1fa8f99afca6"][0]
 								imagePullPolicy: "IfNotPresent"
 								name:            "cert-manager-cainjector"
 								ports: [{
@@ -1009,7 +1009,7 @@ package cert_manager
 									name: "POD_NAMESPACE"
 									valueFrom: fieldRef: fieldPath: "metadata.namespace"
 								}]
-								image:           [if _config.workloads["Deployment/cert-manager-webhook"].containers["cert-manager-webhook"].image != _|_ {_config.workloads["Deployment/cert-manager-webhook"].containers["cert-manager-webhook"].image}, "quay.io/jetstack/cert-manager-webhook:v1.20.5"][0]
+								image:           [if _config.workloads["Deployment/cert-manager-webhook"].containers["cert-manager-webhook"].image != _|_ {_config.workloads["Deployment/cert-manager-webhook"].containers["cert-manager-webhook"].image}, "quay.io/jetstack/cert-manager-webhook:v1.20.5@sha256:85367b4b5a6662e5a05c0f2465815e2dd9e4eb1957a2123be2b20f9de5135252"][0]
 								imagePullPolicy: "IfNotPresent"
 								livenessProbe: {
 									failureThreshold: 3
