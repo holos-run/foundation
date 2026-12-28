@@ -25,9 +25,24 @@ const component = `package demo
 
 #Component: {
 	config: name: string | *"demo"
+	patches: {...}
+	slice: bool | *false
 	taskSet: {
 		kind: "TaskSet"
 		metadata: name: config.name
+		spec: tasks: {
+			resource: {
+				kind:   "Resources"
+				output: "namespace.yaml"
+				resources: Namespace: demo: {kind: "Namespace", metadata: name: "demo"}
+			}
+			artifact: {
+				kind: "Artifact"
+				inputs: ["namespace.yaml"]
+				artifact: path: "\(config.name)/namespace-demo.yaml"
+			}
+			if len(patches) > 0 {customize: kind: "Kustomize"}
+		}
 	}
 }
 `
@@ -134,6 +149,7 @@ func TestRunRefuses(t *testing.T) {
 		{"no license", "v0.1.0", "LICENSE", "", "a package needs its license"},
 		{"does not compile", "v0.1.0", "component.cue", component + "x: 1\nx: 2\n", "conflicting values"},
 		{"does not render", "v0.1.0", "component.cue", strings.Replace(component, ` | *"demo"`, "", 1), "incomplete value"},
+		{"another file name", "v0.1.0", "component.cue", strings.Replace(component, "/namespace-demo", "/resources", 1), "kubectl-slice names it demo/namespace-demo.yaml"},
 		{"another module", "v0.1.0", "cue.mod/module.cue", "module: \"packages.holos.run/other@v0\"\nlanguage: version: \"v0.17.1\"\n", "has the module packages.holos.run/other"},
 		{"another major version", "v1.0.0", "", "", "major version"},
 		{"half a version", "v0.1", "", "", "is not canonical"},
@@ -229,6 +245,15 @@ custom: "holos.run/meta-package@v0": components: "packages.holos.run/demo@v0": t
 	}
 	if _, err := Run(t.Context(), meta); err != nil {
 		t.Errorf("publish after the dependency: %v", err)
+	}
+
+	// A default of a meta-package must not start Kustomize.
+	write(t, dir, "meta.cue", strings.Replace(metaPackage, `=~"^a"`, `=~"^a", patches: Namespace: "x"`, 1))
+	wantError(t, checkLocal(), "the task customize is a Kustomize task")
+	// Nor may it slice, which shows only when a site adds a patch.
+	for _, slice := range []string{"true", "bool | *true"} {
+		write(t, dir, "meta.cue", strings.Replace(metaPackage, `=~"^a"`, `=~"^a", slice: `+slice, 1))
+		wantError(t, checkLocal(), "demo: slice is not false by default")
 	}
 
 	write(t, dir, "meta.cue", strings.Replace(metaPackage, `name: "a"`, "{}", 1))

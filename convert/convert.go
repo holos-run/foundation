@@ -275,9 +275,10 @@ func IsConverted(dir string) bool {
 }
 
 // Render renders every component of the package in dir with its defaults, as a
-// site would. A required parameter has the example of package.yaml, or in a
-// meta-package that of #Example. It is for any package, also one that a person
-// wrote. The dependencies of a meta-package come from the registry.
+// site would, and refuses one that does not write one file for each object. A
+// required parameter has the example of package.yaml, or in a meta-package that of
+// #Example. It is for any package, also one that a person wrote. The dependencies
+// of a meta-package come from the registry.
 func Render(dir string, registry modconfig.Registry) error {
 	pkg, err := loadPackage(dir, registry)
 	if err != nil {
@@ -300,8 +301,11 @@ func Render(dir string, registry modconfig.Registry) error {
 		return err
 	}
 	for _, c := range components {
-		if _, err := c.LookupPath(cue.ParsePath("taskSet")).MarshalJSON(); err != nil {
-			return cueError(err)
+		if err := checkSlice(c); err != nil {
+			return err
+		}
+		if _, err := resources(c); err != nil {
+			return err
 		}
 	}
 	return nil
@@ -312,38 +316,61 @@ func renderMetaPackage(meta, example cue.Value) error {
 	if example.Exists() {
 		meta = meta.FillPath(cue.ParsePath("config"), example)
 	}
+	components, err := meta.LookupPath(cue.ParsePath("config.components")).Fields()
+	if err != nil {
+		return cueError(err)
+	}
+	for components.Next() {
+		if err := checkSlice(components.Value()); err != nil {
+			return fmt.Errorf("%s: %w", components.Selector(), err)
+		}
+	}
 	b, err := meta.LookupPath(cue.ParsePath("taskSets")).MarshalJSON()
 	if err != nil {
 		return cueError(err)
 	}
-	var taskSets map[string]any
+	var taskSets map[string]json.RawMessage
 	if err := json.Unmarshal(b, &taskSets); err != nil {
 		return err
 	}
 	if len(taskSets) == 0 {
 		return errors.New("#MetaPackage has no taskSets")
 	}
-	return nil
+	var errs []error
+	for _, name := range slices.Sorted(maps.Keys(taskSets)) {
+		if _, err := taskSetObjects(taskSets[name]); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
 }
 
 // loadComponents returns the #Component of each CUE package of the module in dir.
-// The first is that of dir itself, and it gets the config.
+// The first is that of dir itself, and it gets the config. A package without a
+// #Component is an error, so that no component goes unchecked.
 func loadComponents(dir string, config map[string]any) ([]cue.Value, error) {
 	var components []cue.Value
-	for _, pkg := range []string{".", crdsDir} {
-		if files, _ := filepath.Glob(filepath.Join(dir, pkg, "*.cue")); pkg != "." && len(files) == 0 {
-			continue
+	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || !d.IsDir() {
+			return err
 		}
-		c, err := loadComponent(filepath.Join(dir, pkg))
+		if d.Name() == "cue.mod" {
+			return fs.SkipDir
+		}
+		if files, _ := filepath.Glob(filepath.Join(path, "*.cue")); path != dir && len(files) == 0 {
+			return nil
+		}
+		c, err := loadComponent(path)
 		if err != nil {
-			return nil, err
+			return err
 		}
-		if pkg == "." && config != nil {
+		if path == dir && config != nil {
 			c = c.FillPath(cue.ParsePath("config"), config)
 		}
 		components = append(components, c)
-	}
-	return components, nil
+		return nil
+	})
+	return components, err
 }
 
 // loadComponent returns the #Component of the CUE package in dir.
@@ -367,13 +394,13 @@ func loadPackage(dir string, registry modconfig.Registry) (cue.Value, error) {
 	return pkg, cueError(pkg.Validate())
 }
 
-// resources returns the objects that a component gives to its TaskSet.
+// resources returns the objects that a component writes.
 func resources(component cue.Value) (objects, error) {
-	b, err := component.LookupPath(cue.ParsePath("taskSet.spec.tasks.resources.resources")).MarshalJSON()
+	b, err := component.LookupPath(cue.ParsePath("taskSet")).MarshalJSON()
 	if err != nil {
 		return nil, cueError(err)
 	}
-	return decodeObjects(b)
+	return taskSetObjects(b)
 }
 
 // cueError returns every error that CUE found, with its place.

@@ -2,46 +2,46 @@ module: "packages.holos.run/network-istio@v0"
 language: version: "v0.17.1"
 source: kind:      "self"
 deps: {
-	"packages.holos.run/cert-manager@v0": v: "v0.1.0"
-	"packages.holos.run/cluster-ca@v0": v:   "v0.1.0"
-	"packages.holos.run/coredns@v0": v:      "v0.1.0"
-	"packages.holos.run/gateway-api@v0": v:  "v0.1.0"
-	"packages.holos.run/istio-base@v0": v:   "v0.1.0"
-	"packages.holos.run/istio-cni@v0": v:    "v0.1.0"
-	"packages.holos.run/istiod@v0": v:       "v0.1.0"
-	"packages.holos.run/ztunnel@v0": v:      "v0.1.0"
+	"packages.holos.run/cert-manager@v0": v: "v0.2.0"
+	"packages.holos.run/cluster-ca@v0": v:   "v0.2.0"
+	"packages.holos.run/coredns@v0": v:      "v0.2.0"
+	"packages.holos.run/gateway-api@v0": v:  "v0.2.0"
+	"packages.holos.run/istio-base@v0": v:   "v0.2.0"
+	"packages.holos.run/istio-cni@v0": v:    "v0.2.0"
+	"packages.holos.run/istiod@v0": v:       "v0.2.0"
+	"packages.holos.run/ztunnel@v0": v:      "v0.2.0"
 }
 custom: "holos.run/meta-package@v0": components: {
 	"packages.holos.run/cert-manager@v0": {
 		upstream: {min: "1.20.0", before: "2.0.0"}
-		tested: {version: "v0.1.0", digest: "sha256:ebea4789d9080a113522cf570fd684ba4b52dffc802112dcc535d42611ea76ca"}
+		tested: {version: "v0.2.0", digest: "sha256:19d871deec4970c3cbbb6f21e6c6d92b93803f78ad915d4ccb305a2ef3662976"}
 	}
 	"packages.holos.run/cluster-ca@v0": {
-		package: {min: "v0.1.0", before: "v1.0.0"}
-		tested: {version: "v0.1.0", digest: "sha256:1f2e8641fb98006fa63d15434608b471e480fc2fcb5e133c2de2484a76759682"}
+		package: {min: "v0.2.0", before: "v1.0.0"}
+		tested: {version: "v0.2.0", digest: "sha256:a32f921e29a0f46b9e3bc64edc03918120afc3bf963f0cdf0ddd612115b1b69b"}
 	}
 	"packages.holos.run/coredns@v0": {
 		upstream: {min: "1.48.0", before: "2.0.0"}
-		tested: {version: "v0.1.0", digest: "sha256:3837bb8fa043ac831ee40c7ecaf4b024ed4778500f901766446b7735692dccc8"}
+		tested: {version: "v0.2.0", digest: "sha256:33f7c9f94065023b96f016dc2626dbb171326293eb933fdc4e0a7f5460f55a43"}
 	}
 	"packages.holos.run/gateway-api@v0": {
 		upstream: {min: "1.5.0", before: "2.0.0"}
-		tested: {version: "v0.1.0", digest: "sha256:ec4027eada6980801d5d6494bd255ef3ba3813b6066c714e1b65355aca324a9c"}
+		tested: {version: "v0.2.0", digest: "sha256:c9fbe775848453a17280df8ab9f24631525d62ff23da8e35e80c66ed4c2139f7"}
 	}
 	"packages.holos.run/istio-base@v0": {
 		upstream: {min: "1.30.0", before: "1.31.0"}
-		tested: {version: "v0.1.0", digest: "sha256:5ec914c71ffdf21d87d7ebbc83c791715d410758f7473e3fc00b1044022cdc4c"}
+		tested: {version: "v0.2.0", digest: "sha256:d736d1f2bfd88b6165ff0bd4e02e22f7e2357d16f8abdc5fdfd62b4ada5867af"}
 	}
 	"packages.holos.run/istio-cni@v0": {
 		upstream: {min: "1.30.0", before: "1.31.0"}
-		tested: {version: "v0.1.0", digest: "sha256:3dd705e845319b1eb9989f57e9021d751f53dea14ab8aef1f8100a02b6b5ed49"}
+		tested: {version: "v0.2.0", digest: "sha256:e9e2b1e61fe69835a43ce63303d9426d179162d79d657de8e0f6af8e00f1f4eb"}
 	}
 	"packages.holos.run/istiod@v0": {
 		upstream: {min: "1.30.0", before: "1.31.0"}
-		tested: {version: "v0.1.0", digest: "sha256:29b95dc75a0661b85e228dffa3e278fd99cff048af35ee6a34586305a38e3f1c"}
+		tested: {version: "v0.2.0", digest: "sha256:8709ded05664a8c722b70934fd358f37f6a8ba68538d9e6b8c8d4feec3635998"}
 	}
 	"packages.holos.run/ztunnel@v0": {
 		upstream: {min: "1.30.0", before: "1.31.0"}
-		tested: {version: "v0.1.0", digest: "sha256:710d38b8aaa17cb23697b4216edb8057a8d3262c30d534c4df8ef3a85e63c4af"}
+		tested: {version: "v0.2.0", digest: "sha256:3faa5eb641b2b8307c8cd313291210f52db0b4a6f33c1daa36ce0d86bcbb92c5"}
 	}
 }
