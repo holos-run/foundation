@@ -1,0 +1,64 @@
+# The cluster's network, as a VXLAN overlay, and its replacement of kube-proxy.
+# Pods take no addresses from the network of the nodes.
+module: packages.holos.run/cilium@v0
+upstream:
+  url: https://helm.cilium.io/cilium-{version}.tgz
+  version: 1.18.18
+  sha256: 459247e367a8c7a643328715f96b40c0bad1606022147a22812c5a95f325ed6e
+  license:
+    url: https://raw.githubusercontent.com/cilium/cilium/v{version}/LICENSE
+    sha256: f096c31ac0fb2e66df5b7ec20049741ae15accd50c8cd4d100b4db6c9353f6aa
+helm:
+  release: cilium
+  namespace: kube-system
+  kubeVersion: v1.33.0
+  values:
+    routingMode: tunnel
+    tunnelProtocol: vxlan
+    tunnelPort: 8472
+    ipam:
+      mode: kubernetes
+    kubeProxyReplacement: true
+    k8sServiceHost: api.example.com
+    k8sServicePort: 6443
+    # What Istio's ambient mode needs:
+    # https://istio.io/latest/docs/ambient/install/platform-prerequisites/#cilium
+    cni:
+      exclusive: false
+    socketLB:
+      hostNamespaceOnly: true
+    bpf:
+      masquerade: false
+    # Istio is the only controller of Gateway API.
+    gatewayAPI:
+      enabled: false
+    hubble:
+      enabled: true
+      relay:
+        enabled: true
+      # The chart would make new keys each time it renders.
+      tls:
+        auto:
+          method: certmanager
+          # The issuer of the package cluster-ca.
+          certManagerIssuerRef:
+            group: cert-manager.io
+            kind: ClusterIssuer
+            name: cluster-ca
+  parameters:
+    # The chart and the agent refuse any other name.
+    cluster.name:
+      probe: holosprobe
+      pattern: ^[a-z0-9]([-a-z0-9]{0,30}[a-z0-9])?$
+    # The address where each node reaches the API server without kube-proxy.
+    k8sServiceHost:
+      required: true
+    k8sServicePort: {}
+    tunnelPort: {}
+# The chart has no value for the key's algorithm.
+patches:
+  Certificate:
+    kube-system/hubble-relay-client-certs:
+      spec: {privateKey: {algorithm: ECDSA, size: 384}}
+    kube-system/hubble-server-certs:
+      spec: {privateKey: {algorithm: ECDSA, size: 384}}
