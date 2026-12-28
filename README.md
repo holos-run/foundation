@@ -46,49 +46,8 @@ secrets, since a workflow on any branch could read those.
 | `QUAY_USERNAME` | the name of the Quay.io robot account that only releases use |
 | `QUAY_TOKEN` | the token of the robot account |
 
-### Restore the signing key
-
-GitHub never shows a secret again, so the maintainer keeps a backup in Apple
-Passwords: the entry `Holos Foundation cosign.key` of the group `holos.run`. It
-is the base64 text of an archive with the private key, its password and the
-public key, encrypted to the maintainer's GPG key, whose own entry there is
-`claude.lan GPG KEY A51E85C2B50A1AA2`. The backup cannot be opened without that
-key and its passphrase.
-
-Restore on a Linux machine with GnuPG, cosign 3 and `gh`, from the root of this
-repository. This prints the GPG key when the machine has it. When it does not,
-import it from its entry with `gpg --import` first:
-
-```shell
-gpg --list-secret-keys A51E85C2B50A1AA2
-```
-
-After `cat`, paste the text of the entry, then press Enter and Ctrl-D:
-
-```shell
-D=$(mktemp -d /dev/shm/restore.XXXXXX)
-cat > "$D/entry"
-```
-
-Unpack the archive, and compare the key with the public half:
-
-```shell
-base64 --decode "$D/entry" | gpg --decrypt | tar -C "$D" -x
-COSIGN_PASSWORD="$(cat "$D/password")" cosign public-key --key "$D/cosign.key" | cmp - signing-keys/holos-foundation.pub && echo "the key is the right one"
-```
-
-Only when it says that the key is the right one, set the two secrets:
-
-```shell
-gh secret set FOUNDATION_COSIGN_KEY --env release < "$D/cosign.key"
-gh secret set FOUNDATION_COSIGN_PASSWORD --env release < "$D/password"
-```
-
-Delete the files in every case:
-
-```shell
-rm -rf "$D"
-```
+GitHub never shows a secret again. Holos keeps an encrypted backup of the key
+offline.
 
 ## License
 
