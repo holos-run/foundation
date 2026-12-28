@@ -1,0 +1,17 @@
+name: Test that a workflow opens a pull request
+"on":
+  push:
+    branches: [test-open-pr]
+permissions:
+  contents: write
+  pull-requests: write
+jobs:
+  open:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - run: |
+          if gh api "repos/$GH_REPO/git/refs" -f ref=refs/tags/test-token/v0.0.1 -f sha="$GITHUB_SHA"; then echo "the workflow CAN make a tag"; else echo "the workflow cannot make a tag"; fi
+      - run: gh pr create --head test-open-pr --base main --title "Test, do not merge" --body "A test that a workflow can open a pull request. It is closed right away."
