@@ -13,11 +13,13 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"cuelang.org/go/cue"
 	"cuelang.org/go/cue/cuecontext"
+	"github.com/patrickdappollonio/kubectl-slice/slice"
 	"go.yaml.in/yaml/v3"
 	"sigs.k8s.io/kustomize/api/krusty"
 	"sigs.k8s.io/kustomize/kyaml/filesys"
@@ -116,9 +118,32 @@ func mustRun(t *testing.T, dir string) Result {
 	return r
 }
 
-// render renders the package in dir as holos does, with fields of #Component
-// written in CUE.
+// renderPackage renders the package in dir as holos does, with fields of
+// #Component written in CUE.
 func renderPackage(t *testing.T, dir, fields string) (objects, error) {
+	t.Helper()
+	files, err := renderFiles(t, dir, fields)
+	if err != nil {
+		return nil, err
+	}
+	objs := objects{}
+	for name, b := range files {
+		found, err := parseObjects(b)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		for kind, name := range found.all() {
+			if err := objs.add(found[kind][name]); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	return objs, nil
+}
+
+// renderFiles runs the tasks of the package in dir as holos does, and returns the
+// artifacts by path.
+func renderFiles(t *testing.T, dir, fields string) (map[string][]byte, error) {
 	t.Helper()
 	component, err := loadComponent(dir)
 	if err != nil {
@@ -130,57 +155,112 @@ func renderPackage(t *testing.T, dir, fields string) (objects, error) {
 		return nil, cueError(err)
 	}
 	var spec struct {
-		Tasks struct {
-			Resources struct{ Resources json.RawMessage }
-			Customize *struct {
-				Kustomize struct{ Kustomization json.RawMessage }
-			}
-			Artifact struct{ Inputs []string }
+		Tasks map[string]struct {
+			Kind      string
+			Inputs    []string
+			Output    string
+			Resources json.RawMessage
+			Kustomize struct{ Kustomization json.RawMessage }
+			Command   struct{ Args []string }
+			Artifact  struct{ Path string }
 		}
 	}
 	if err := json.Unmarshal(b, &spec); err != nil {
 		t.Fatal(err)
 	}
-	objs, err := decodeObjects(spec.Tasks.Resources.Resources)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if spec.Tasks.Customize == nil {
-		if got := spec.Tasks.Artifact.Inputs; len(got) != 1 || got[0] != "resources.yaml" {
-			t.Fatalf("the artifact is made of %v", got)
-		}
-		return objs, nil
-	}
-	if got := spec.Tasks.Artifact.Inputs; len(got) != 1 || got[0] != "customized.yaml" {
-		t.Fatalf("the artifact is made of %v", got)
-	}
 
-	var manifest bytes.Buffer
-	for kind, name := range objs.all() {
-		o, err := json.Marshal(objs[kind][name])
+	store := filesys.MakeFsInMemory()
+	write := func(name string, b []byte) {
+		t.Helper()
+		if err := store.WriteFile(name, b); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, task := range spec.Tasks {
+		if task.Kind != "Resources" {
+			continue
+		}
+		objs, err := decodeObjects(task.Resources)
 		if err != nil {
 			t.Fatal(err)
 		}
-		fmt.Fprintf(&manifest, "---\n%s\n", o)
+		for kind, name := range objs.all() {
+			o, err := json.Marshal(objs[kind][name])
+			if err != nil {
+				t.Fatal(err)
+			}
+			write(task.Output, o)
+		}
 	}
-	kfs := filesys.MakeFsInMemory()
-	for name, b := range map[string][]byte{
-		"resources.yaml":     manifest.Bytes(),
-		"kustomization.yaml": spec.Tasks.Customize.Kustomize.Kustomization,
-	} {
-		if err := kfs.WriteFile(name, b); err != nil {
+	if task, ok := spec.Tasks["customize"]; ok {
+		write("kustomization.yaml", task.Kustomize.Kustomization)
+		m, err := krusty.MakeKustomizer(krusty.MakeDefaultOptions()).Run(store, ".")
+		if err != nil {
+			return nil, err
+		}
+		out, err := m.AsYaml()
+		if err != nil {
+			t.Fatal(err)
+		}
+		write(task.Output, out)
+	}
+	if task, ok := spec.Tasks["slice"]; ok {
+		tmp := t.TempDir()
+		want := []string{"holos", "kubectl-slice", "--quiet", "-f", "/build/" + task.Inputs[0], "-o", "/build/" + task.Output}
+		if !slices.Equal(task.Command.Args, want) {
+			t.Fatalf("the command is %q, want %q", task.Command.Args, want)
+		}
+		in, err := store.ReadFile(task.Inputs[0])
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(tmp, "in.yaml"), in, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		s, err := slice.New(slice.Options{
+			InputFile: filepath.Join(tmp, "in.yaml"), OutputDirectory: filepath.Join(tmp, "out"),
+			GoTemplate: slice.DefaultTemplateName, Quiet: true,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := s.Execute(); err != nil {
+			t.Fatal(err)
+		}
+		entries, err := os.ReadDir(filepath.Join(tmp, "out"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, e := range entries {
+			b, err := os.ReadFile(filepath.Join(tmp, "out", e.Name()))
+			if err != nil {
+				t.Fatal(err)
+			}
+			write(task.Output+"/"+e.Name(), b)
+		}
+	}
+
+	files := map[string][]byte{}
+	for name, task := range spec.Tasks {
+		if task.Kind != "Artifact" {
+			continue
+		}
+		if len(task.Inputs) != 1 {
+			t.Fatalf("the task %s has the inputs %q", name, task.Inputs)
+		}
+		err := store.Walk(task.Inputs[0], func(path string, info fs.FileInfo, err error) error {
+			if err != nil || info.IsDir() {
+				return err
+			}
+			b, err := store.ReadFile(path)
+			files[task.Artifact.Path+strings.TrimPrefix(path, "/"+task.Inputs[0])] = b
+			return err
+		})
+		if err != nil {
 			t.Fatal(err)
 		}
 	}
-	m, err := krusty.MakeKustomizer(krusty.MakeDefaultOptions()).Run(kfs, ".")
-	if err != nil {
-		return nil, err
-	}
-	out, err := m.AsYaml()
-	if err != nil {
-		t.Fatal(err)
-	}
-	return parseObjects(out)
+	return files, nil
 }
 
 func wantError(t *testing.T, err error, want string) {
@@ -531,8 +611,21 @@ func TestCustomize(t *testing.T) {
 		}
 	}
 
-	_, err = renderPackage(t, dir, `patches: Deployment: "demo/gone": metadata: labels: a: "b"`)
-	wantError(t, err, "the package has no Deployment demo/gone")
+	// annotationsFor wins over annotations, and needs no Kustomize.
+	got, err = renderPackage(t, dir, `annotations: wave: "1", annotationsFor: Service: "demo/demo": wave: "2"`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for kind, want := range map[string]string{"Service": "2", "Deployment": "1"} {
+		if w := get(t, got[kind]["demo/demo"], "metadata.annotations.wave"); w != want {
+			t.Errorf("%s has the wave %v, want %s", kind, w, want)
+		}
+	}
+
+	for _, field := range []string{"patches", "annotationsFor"} {
+		_, err = renderPackage(t, dir, field+`: Deployment: "demo/gone": a: "b"`)
+		wantError(t, err, field+": the package has no Deployment demo/gone")
+	}
 	_, err = renderPackage(t, dir, `patches: Deployment: "demo/demo": spec: template: spec: containers: [{name: "gone"}]`)
 	wantError(t, err, "Deployment demo/demo has no container gone")
 }
@@ -648,7 +741,7 @@ func TestRequired(t *testing.T) {
 		t.Errorf("render: %v", err)
 	}
 	_, err := renderPackage(t, dir, `{}`)
-	wantError(t, err, "_values.host: ")
+	wantError(t, err, ".values.host: ")
 	if _, err := renderPackage(t, dir, `config: values: host: "a.example.com"`); err != nil {
 		t.Error(err)
 	}

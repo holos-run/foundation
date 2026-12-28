@@ -37,8 +37,12 @@ components: "coredns": coredns.#Component & {
   rule, by the names of the workload and the container. A request or limit of
   `null` leaves it out.
 - `annotations` go on every object that does not set them itself.
-- `patches` are strategic merge patches for what no parameter does, by kind and
-  then by `namespace/name`, or by `name` for an object that has no namespace.
+- `annotationsFor` go on one object, by kind and then by `namespace/name`, or by
+  `name` for an object that has no namespace. They win over all others.
+- `patches` are strategic merge patches for what no parameter does, by kind and name
+  as in `annotationsFor`.
+- `slice` and `buildContext` are for the files of a component with patches, as
+  described [below](#one-file-for-each-object).
 
 A required parameter has no default, since only the site knows the value. Without
 it, the render stops and names it. Cilium's `k8sServiceHost` is one.
@@ -60,6 +64,44 @@ components: "cert-manager": cert_manager.#Component
 
 A cert-manager `Certificate` must name an ECDSA P-384 key. Any other algorithm, or
 none, stops the render.
+
+### One file for each object
+
+A package writes one file for each object, with the name that
+[`kubectl-slice`](https://github.com/patrickdappollonio/kubectl-slice) gives it:
+`<component>/<kind>-<name>.yaml`, such as `coredns/deployment-coredns.yaml`. So the
+file names of a pull request say which objects changed. The package does this
+itself, and it runs neither Kustomize nor `kubectl-slice` unless the site asks for it:
+
+| The site sets | Tasks for the objects | Files |
+| --- | --- | --- |
+| no `patches` | one `Resources` and one `Artifact` task for each object | one for each object |
+| `patches` | the same `Resources` tasks, one `Kustomize` task, one `Artifact` task | `<component>/resources.yaml` |
+| `patches` and `slice: true` | the same, with `holos kubectl-slice` after Kustomize | one for each object, with the same names |
+
+`slice: true` also needs the `buildContext`, which holos gives to each component of a
+site in a tag:
+
+```cue
+import (
+	"encoding/json"
+	"packages.holos.run/coredns"
+)
+
+_buildContext: string @tag(holos_build_context)
+
+components: "coredns": coredns.#Component & {
+	patches: Deployment: "kube-system/coredns": spec: template: spec: hostNetwork: true
+	slice:        true
+	buildContext: json.Unmarshal(_buildContext)
+}
+```
+
+Kustomize writes YAML with another indentation. So the first patch of a component
+changes the text of all its files once, also with `slice: true`.
+
+Two objects of one component can't need the same file name, such as the same `Role`
+in two namespaces. The render stops and names both.
 
 ### Use a whole layer
 
@@ -85,7 +127,9 @@ _foundation: foundation_shoal.#MetaPackage & {
 // _foundation.taskSets.cilium is the TaskSet of Cilium, and so on.
 ```
 
-A component there takes the `config`, `annotations` and `patches` of its package.
+A component there takes every field of its package, such as `config`,
+`annotationsFor`, `patches` and `slice`. For `slice`, give the `buildContext` to
+`#MetaPackage` once, beside `config`.
 CUE merges components by name, so a platform has one CoreDNS although both network
 packages ask for it. Settings that conflict stop the render. What a meta-package
 sets is a default, so a site can always set another value.
@@ -151,6 +195,9 @@ between them.
 `packages/cluster-ca` has no upstream, and a person wrote it. `check` only renders
 it.
 
+`check` also refuses any package, a meta-package included, that does not write
+[one file for each object](#one-file-for-each-object) with its defaults.
+
 ### On GitHub
 
 The workflow [`convert`](.github/workflows/convert.yml) runs the same command and
@@ -198,6 +245,10 @@ To test a candidate, publish it to a registry of your own, as described
 copy of [holos-run/shoal](https://github.com/holos-run/shoal) that uses it, and give
 the result to `test/cluster.sh` there. Release a meta-package only after that test
 passes, and after the packages that it pulls in.
+
+Set a default with a parameter, `annotations` or `annotationsFor`, and never with
+`patches`: a patch starts Kustomize for every site, and the component comes out as one
+file. `holospkg check` refuses it.
 
 `network-cilium` and `network-istio` both set the wave of a shared component. Change
 such a default in both, and release each as a new minor version: with two different

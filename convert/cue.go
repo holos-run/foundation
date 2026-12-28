@@ -188,6 +188,9 @@ func componentFiles(files map[string][]byte, s Spec, dir string, objs objects, p
 	if dir != "" {
 		name, pkg = name+"-"+dir, dir
 	}
+	if err := checkFileNames(objs); err != nil {
+		return err
+	}
 
 	// The CRDs stay plain YAML, since the large ones become megabytes of CUE.
 	embeds := false
