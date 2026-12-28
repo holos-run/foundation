@@ -44,7 +44,8 @@ package is and how a release is signed.
 - **A meta-package sets defaults and no fixed values**, and it leaves out what only a
   site knows. Write a `tested` version only after `test/cluster.sh` of
   holos-run/shoal passed with it.
-- **Test with `go test ./...` and `go run ./cmd/holospkg check -all`.** A change of
+- **Test with `go test ./...` and `go run ./cmd/holospkg check -all`,** with
+  `CUE_REGISTRY` as in README.md. A change of
   the converter or of its Helm or CUE version can change every package: convert
   them all again in the same pull request.
 - **A package made from upstream has upstream's license.** The converter sees to it.

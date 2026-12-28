@@ -78,7 +78,7 @@ import "packages.holos.run/foundation-shoal:foundation_shoal"
 _foundation: foundation_shoal.#MetaPackage & {
 	config: components: {
 		cilium: config: values: k8sServiceHost: "api.example.com"
-		coredns: patches: Deployment: "kube-system/coredns": spec: replicas: 3
+		coredns: config: workloads: "Deployment/coredns": replicas: 3
 	}
 }
 
@@ -137,6 +137,7 @@ It renders charts with the Helm library in `go.mod`, so nothing else has to be
 installed. It leaves Helm hooks out, and names them in the pull request.
 
 ```shell
+export CUE_REGISTRY=packages.holos.run=quay.io/holos-run
 go run ./cmd/holospkg check -all
 ```
 
@@ -149,28 +150,6 @@ between them.
 
 `packages/cluster-ca` has no upstream, and a person wrote it. `check` only renders
 it.
-
-## Change a meta-package
-
-A person also writes a meta-package. Its `cue.mod/module.cue` says what it supports
-in a `custom` block, which CUE ignores and `holos module check` reads:
-
-- `deps` has the lowest version of each package that it accepts.
-- `upstream`, or `package` for one that has no upstream, is the range of versions
-  that it supports. A version outside it fails the check of a site.
-- `tested` has the version and the digest that ran together. Any other version in
-  the range is a warning in a site.
-
-`holospkg check` renders a meta-package with its `#Example`, which sets what only a
-site knows. It takes a package from this repository when the content has the tested
-digest, and otherwise from the registry in `CUE_REGISTRY`. So one pull request can
-change a package and the meta-package that needs it, before either is released.
-
-To test a candidate, publish it to a registry of your own, as described
-[below](#release-a-package), which also prints the digest for `tested`. Then render a
-copy of [holos-run/shoal](https://github.com/holos-run/shoal) that uses it, and give
-the result to `test/cluster.sh` there. Release a meta-package only after that test
-passes, and after the packages that it pulls in.
 
 ### On GitHub
 
@@ -197,6 +176,32 @@ The converter also writes the license files of the package:
 | `LICENSE`, `NOTICE` | the license of this repository, and what the package is made from |
 | `upstream/LICENSE` | the license of the upstream project |
 | `upstream/NOTICE` | its notice, when `package.yaml` names one |
+
+## Change a meta-package
+
+A person also writes a meta-package. Its `cue.mod/module.cue` says what it supports
+in a `custom` block, which CUE ignores and `holos module check` reads:
+
+- `deps` has the lowest version of each package that it accepts.
+- `upstream`, or `package` for one that has no upstream, is the range of versions
+  that it supports. A version outside it fails the check of a site.
+- `tested` has the version and the digest that ran together. Any other version in
+  the range is a warning in a site.
+
+`holospkg check` renders a meta-package with its `#Example`, which sets what only a
+site knows. It takes a package from this repository when the content has the tested
+digest, and otherwise from the registry in `CUE_REGISTRY`. So one pull request can
+change a package and the meta-package that needs it, before either is released.
+
+To test a candidate, publish it to a registry of your own, as described
+[below](#release-a-package), which also prints the digest for `tested`. Then render a
+copy of [holos-run/shoal](https://github.com/holos-run/shoal) that uses it, and give
+the result to `test/cluster.sh` there. Release a meta-package only after that test
+passes, and after the packages that it pulls in.
+
+`network-cilium` and `network-istio` both set the wave of a shared component. Change
+such a default in both, and release each as a new minor version: with two different
+defaults, CUE picks none and the render stops.
 
 ## Verify a package
 

@@ -1,12 +1,12 @@
 module: "packages.holos.run/network-cilium@v0"
 language: version: "v0.17.1"
-source: kind: "self"
+source: kind:      "self"
 deps: {
 	"packages.holos.run/cert-manager@v0": v: "v0.1.0"
-	"packages.holos.run/cilium@v0": v: "v0.1.0"
-	"packages.holos.run/cluster-ca@v0": v: "v0.1.0"
-	"packages.holos.run/coredns@v0": v: "v0.1.0"
-	"packages.holos.run/gateway-api@v0": v: "v0.1.0"
+	"packages.holos.run/cilium@v0": v:       "v0.1.0"
+	"packages.holos.run/cluster-ca@v0": v:   "v0.1.0"
+	"packages.holos.run/coredns@v0": v:      "v0.1.0"
+	"packages.holos.run/gateway-api@v0": v:  "v0.1.0"
 }
 custom: "holos.run/meta-package@v0": components: {
 	"packages.holos.run/cert-manager@v0": {

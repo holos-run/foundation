@@ -1,18 +1,18 @@
 module: "packages.holos.run/foundation-shoal@v0"
 language: version: "v0.17.1"
-source: kind: "self"
+source: kind:      "self"
 deps: {
-	"packages.holos.run/cert-manager@v0": v: "v0.1.0"
-	"packages.holos.run/cilium@v0": v: "v0.1.0"
-	"packages.holos.run/cluster-ca@v0": v: "v0.1.0"
-	"packages.holos.run/coredns@v0": v: "v0.1.0"
-	"packages.holos.run/gateway-api@v0": v: "v0.1.0"
-	"packages.holos.run/istio-base@v0": v: "v0.1.0"
-	"packages.holos.run/istio-cni@v0": v: "v0.1.0"
-	"packages.holos.run/istiod@v0": v: "v0.1.0"
+	"packages.holos.run/cert-manager@v0": v:   "v0.1.0"
+	"packages.holos.run/cilium@v0": v:         "v0.1.0"
+	"packages.holos.run/cluster-ca@v0": v:     "v0.1.0"
+	"packages.holos.run/coredns@v0": v:        "v0.1.0"
+	"packages.holos.run/gateway-api@v0": v:    "v0.1.0"
+	"packages.holos.run/istio-base@v0": v:     "v0.1.0"
+	"packages.holos.run/istio-cni@v0": v:      "v0.1.0"
+	"packages.holos.run/istiod@v0": v:         "v0.1.0"
 	"packages.holos.run/network-cilium@v0": v: "v0.1.0"
-	"packages.holos.run/network-istio@v0": v: "v0.1.0"
-	"packages.holos.run/ztunnel@v0": v: "v0.1.0"
+	"packages.holos.run/network-istio@v0": v:  "v0.1.0"
+	"packages.holos.run/ztunnel@v0": v:        "v0.1.0"
 }
 custom: "holos.run/meta-package@v0": components: {
 	"packages.holos.run/cert-manager@v0": tested: {version: "v0.1.0", digest: "sha256:ebea4789d9080a113522cf570fd684ba4b52dffc802112dcc535d42611ea76ca"}
@@ -25,11 +25,11 @@ custom: "holos.run/meta-package@v0": components: {
 	"packages.holos.run/istiod@v0": tested: {version: "v0.1.0", digest: "sha256:29b95dc75a0661b85e228dffa3e278fd99cff048af35ee6a34586305a38e3f1c"}
 	"packages.holos.run/network-cilium@v0": {
 		package: {min: "v0.1.0", before: "v0.2.0"}
-		tested: {version: "v0.1.0", digest: "sha256:b99a4e2103f42f64d9228689a657dc46851758862d0766a43b9991fdbf4fd1f3"}
+		tested: {version: "v0.1.0", digest: "sha256:1a1f9a569d24b0769804cc104692a76ddde5a4b8cef46ae5aeb9ddcb8e4f21ab"}
 	}
 	"packages.holos.run/network-istio@v0": {
 		package: {min: "v0.1.0", before: "v0.2.0"}
-		tested: {version: "v0.1.0", digest: "sha256:0cdc829f060c740143cdb3cf4f479a4609c7e978188226aba93f4f32d3a41cac"}
+		tested: {version: "v0.1.0", digest: "sha256:7faa5ebaefd3aa5bb9821dd056fe90d9132984651a0c206fb13790dd3754df57"}
 	}
 	"packages.holos.run/ztunnel@v0": tested: {version: "v0.1.0", digest: "sha256:710d38b8aaa17cb23697b4216edb8057a8d3262c30d534c4df8ef3a85e63c4af"}
 }
