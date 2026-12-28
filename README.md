@@ -262,7 +262,8 @@ in a `custom` block, which CUE ignores and `holos module check` reads:
   the range is a warning in a site.
 
 `holospkg check` renders a meta-package with its `#Example`, which sets what only a
-site knows. It takes a package from this repository when the content has the tested
+site knows. It looks for the components in `config.components`, or in `components`
+beside a `config` that has another shape. It takes a package from this repository when the content has the tested
 digest, and otherwise from the registry in `CUE_REGISTRY`. So one pull request can
 change a package and the meta-package that needs it, before either is released.
 

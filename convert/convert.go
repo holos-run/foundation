@@ -361,12 +361,17 @@ func Render(dir string, registry modconfig.Registry) error {
 	return nil
 }
 
-// renderMetaPackage renders the TaskSet of each component of a meta-package.
+// renderMetaPackage renders the TaskSet of each component of a meta-package. The
+// components are in its config, or beside it when the config has another shape.
 func renderMetaPackage(meta, example cue.Value) error {
 	if example.Exists() {
 		meta = meta.FillPath(cue.ParsePath("config"), example)
 	}
-	components, err := meta.LookupPath(cue.ParsePath("config.components")).Fields()
+	at := meta.LookupPath(cue.ParsePath("config.components"))
+	if !at.Exists() {
+		at = meta.LookupPath(cue.ParsePath("components"))
+	}
+	components, err := at.Fields()
 	if err != nil {
 		return cueError(err)
 	}
