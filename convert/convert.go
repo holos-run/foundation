@@ -1,0 +1,316 @@
+// Package convert makes the CUE module of a Holos package from an upstream
+// Helm chart or manifest.
+//
+// The functions take plain data. They read no flags and no environment
+// variables, and only PullRequest knows GitHub, so that a command, a job or a
+// workflow engine can call them.
+package convert
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"maps"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"cuelang.org/go/cue"
+	"cuelang.org/go/cue/cuecontext"
+	cueerrors "cuelang.org/go/cue/errors"
+	"cuelang.org/go/cue/load"
+	"helm.sh/helm/v4/pkg/chart/v2/loader"
+	utiljson "k8s.io/apimachinery/pkg/util/json"
+)
+
+// Options says what to convert.
+type Options struct {
+	// Dir is the directory of the package, which has a package.yaml.
+	Dir string
+	// Version is the upstream version. Empty means the one in package.yaml.
+	Version string
+	// SHA256 is the digest of the upstream file. It may be empty when Version
+	// is the one in package.yaml.
+	SHA256 string
+}
+
+// Result says what a conversion made.
+type Result struct {
+	Name       string // of the package
+	Upstream   Upstream
+	Objects    int
+	Parameters []string // the chart values that a site can set
+	Patched    []string // the objects that package.yaml changes
+	Extra      []string // the objects that package.yaml adds
+	Hooks      []string // the Helm hooks, which the package leaves out
+}
+
+// Run converts the upstream file and writes the package, once the package
+// renders the same objects as upstream. It leaves the package as it was when it
+// returns an error.
+func Run(ctx context.Context, o Options) (Result, error) {
+	s, err := loadSpec(o.Dir)
+	if err != nil {
+		return Result{}, err
+	}
+	if o.Version != "" && o.Version != s.Upstream.Version {
+		s.Upstream.Version, s.Upstream.SHA256 = o.Version, ""
+	}
+	if o.SHA256 != "" {
+		s.Upstream.SHA256 = o.SHA256
+	}
+	r, files, err := convert(ctx, s)
+	if err != nil {
+		return r, err
+	}
+	specPath := filepath.Join(o.Dir, specFile)
+	b, err := os.ReadFile(specPath)
+	if err != nil {
+		return r, err
+	}
+	if files[specFile], err = pin(b, s.Upstream.Version, s.Upstream.SHA256); err != nil {
+		return r, fmt.Errorf("%s: %w", specPath, err)
+	}
+
+	old, err := generated(o.Dir)
+	if err != nil {
+		return r, err
+	}
+	for name := range old {
+		if files[name] == nil {
+			if err := os.Remove(filepath.Join(o.Dir, name)); err != nil {
+				return r, err
+			}
+		}
+	}
+	return r, writeFiles(o.Dir, files)
+}
+
+// Check converts the package again, and refuses one whose generated files are
+// not what the converter writes.
+func Check(ctx context.Context, dir string) (Result, error) {
+	s, err := loadSpec(dir)
+	if err != nil {
+		return Result{}, err
+	}
+	r, want, err := convert(ctx, s)
+	if err != nil {
+		return r, err
+	}
+	got, err := generated(dir)
+	if err != nil {
+		return r, err
+	}
+	var errs []error
+	for _, name := range slices.Sorted(maps.Keys(want)) {
+		if !bytes.Equal(want[name], got[name]) {
+			errs = append(errs, fmt.Errorf("%s is not what holospkg convert writes", filepath.Join(dir, name)))
+		}
+	}
+	for _, name := range slices.Sorted(maps.Keys(got)) {
+		if want[name] == nil {
+			errs = append(errs, fmt.Errorf("%s is not a file of the package", filepath.Join(dir, name)))
+		}
+	}
+	return r, errors.Join(errs...)
+}
+
+// convert returns the generated files of the package, by path.
+func convert(ctx context.Context, s Spec) (Result, map[string][]byte, error) {
+	r := Result{Name: s.Name(), Upstream: s.Upstream}
+	upstream, err := fetch(ctx, s.Upstream)
+	if err != nil {
+		return r, nil, err
+	}
+	objs, hooks, err := renderUpstream(ctx, s.Helm, upstream)
+	if err != nil {
+		return r, nil, err
+	}
+	if err := s.customize(objs); err != nil {
+		return r, nil, err
+	}
+	r.Hooks = hooks
+	r.Objects = objs.len()
+	for kind, byName := range s.Patches {
+		for name := range byName {
+			r.Patched = append(r.Patched, kind+" "+name)
+		}
+	}
+	slices.Sort(r.Patched)
+	for _, x := range s.Extra {
+		one := objects{}
+		if err := one.add(x); err != nil {
+			return r, nil, err
+		}
+		for kind, name := range one.all() {
+			r.Extra = append(r.Extra, kind+" "+name)
+		}
+	}
+	want, err := objs.clone()
+	if err != nil {
+		return r, nil, err
+	}
+
+	f := finder{}
+	probes := map[string]any{} // the values of the parameters that are the probes
+	var wantProbes objects
+	if s.Helm != nil && len(s.Helm.Parameters) > 0 {
+		chart, err := loader.LoadArchive(bytes.NewReader(upstream))
+		if err != nil {
+			return r, nil, err
+		}
+		if f.params, err = newParameters(s.Helm, chart.Values); err != nil {
+			return r, nil, err
+		}
+		values, err := normalize(s.Helm.Values)
+		if err != nil {
+			return r, nil, err
+		}
+		for _, p := range f.params {
+			r.Parameters = append(r.Parameters, p.path)
+			set(values, p.path, p.probe)
+			set(probes, p.path, p.probe)
+		}
+		if wantProbes, _, err = render(ctx, s.Helm, upstream, values); err != nil {
+			return r, nil, fmt.Errorf("render with the probes: %w", err)
+		}
+		if err := s.customize(wantProbes); err != nil {
+			return r, nil, err
+		}
+		if err := f.find(objs, wantProbes); err != nil {
+			return r, nil, err
+		}
+	}
+
+	files, err := packageFiles(s, objs, f.params)
+	if err != nil {
+		return r, nil, err
+	}
+
+	// Compare the package with upstream, first with the defaults and then with
+	// the probes in the parameters.
+	dir, err := os.MkdirTemp("", "holospkg-")
+	if err != nil {
+		return r, nil, err
+	}
+	defer os.RemoveAll(dir)
+	if err := writeFiles(dir, files); err != nil {
+		return r, nil, err
+	}
+	if err := compare(dir, nil, want, nil); err != nil {
+		return r, nil, err
+	}
+	if wantProbes != nil {
+		if err := compare(dir, map[string]any{"values": probes}, wantProbes, f.checksums); err != nil {
+			return r, nil, fmt.Errorf("with the probes: %w", err)
+		}
+	}
+	return r, files, nil
+}
+
+// compare fails when the package in dir does not give the wanted objects.
+func compare(dir string, config map[string]any, want objects, checksums map[string]string) error {
+	component, err := loadComponent(dir)
+	if err != nil {
+		return err
+	}
+	got, err := resources(component.FillPath(cue.ParsePath("config"), config))
+	if err != nil {
+		return err
+	}
+	d := diff(want, got, checksums)
+	if len(d) == 0 {
+		return nil
+	}
+	n := len(d)
+	return fmt.Errorf("the package differs from upstream in %d places:\n  %s", n, strings.Join(d[:min(n, 20)], "\n  "))
+}
+
+// loadComponent returns the #Component of the package in dir.
+func loadComponent(dir string) (cue.Value, error) {
+	inst := load.Instances([]string{"."}, &load.Config{Dir: dir})[0]
+	if inst.Err != nil {
+		return cue.Value{}, cueError(inst.Err)
+	}
+	v := cuecontext.New().BuildInstance(inst).LookupPath(cue.ParsePath("#Component"))
+	return v, cueError(v.Err())
+}
+
+// resources returns the objects that a component gives to its TaskSet.
+func resources(component cue.Value) (objects, error) {
+	b, err := component.LookupPath(cue.ParsePath("taskSet.spec.tasks.resources.resources")).MarshalJSON()
+	if err != nil {
+		return nil, cueError(err)
+	}
+	return decodeObjects(b)
+}
+
+// cueError returns every error that CUE found, with its place.
+func cueError(err error) error {
+	if err == nil {
+		return nil
+	}
+	return errors.New(strings.TrimSpace(cueerrors.Details(err, nil)))
+}
+
+func (objs objects) clone() (objects, error) {
+	b, err := json.Marshal(objs)
+	if err != nil {
+		return nil, err
+	}
+	return decodeObjects(b)
+}
+
+func decodeObjects(b []byte) (objects, error) {
+	var m map[string]any
+	if err := utiljson.Unmarshal(b, &m); err != nil {
+		return nil, err
+	}
+	objs := objects{}
+	for kind, byName := range m {
+		objs[kind] = map[string]map[string]any{}
+		for name, o := range byName.(map[string]any) {
+			objs[kind][name] = o.(map[string]any)
+		}
+	}
+	return objs, nil
+}
+
+// generated returns the files in dir that only the converter writes: every CUE
+// file, and the CRDs.
+func generated(dir string) (map[string][]byte, error) {
+	files := map[string][]byte{}
+	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		name, err := filepath.Rel(dir, path)
+		if err != nil {
+			return err
+		}
+		name = filepath.ToSlash(name)
+		if !strings.HasSuffix(name, ".cue") && !strings.HasPrefix(name, "crds/") {
+			return nil
+		}
+		files[name], err = os.ReadFile(path)
+		return err
+	})
+	return files, err
+}
+
+func writeFiles(dir string, files map[string][]byte) error {
+	for _, name := range slices.Sorted(maps.Keys(files)) {
+		path := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			return err
+		}
+		if err := os.WriteFile(path, files[name], 0o644); err != nil {
+			return err
+		}
+	}
+	return nil
+}

@@ -1,0 +1,11 @@
+# The log level is {{ .Values.logLevel }}.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: demo
+  namespace: {{ .Release.Namespace }}
+data:
+  port: {{ .Values.port | quote }}
+  config: |
+    listen {{ .Values.port }}
+    quote "this" \(and this)

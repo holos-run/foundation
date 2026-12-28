@@ -8,9 +8,18 @@ The converter that makes a signed CUE module package from an upstream Helm chart
 or manifest, and the packages of the Holos foundation. `README.md` says what a
 package is and how a release is signed.
 
+- `cmd/holospkg/`: the command, which only reads flags and calls `convert/`.
+- `convert/`: the converter, as functions that know no flags. Only
+  `pullrequest.go` knows GitHub. `component.cue` goes into every package.
+- `packages/<package>/`: a package. A person writes `package.yaml`, and
+  `holospkg convert` writes the rest. Don't edit a generated file: change
+  `package.yaml` or the converter, and convert again.
 - `signing-keys/`: the public key that releases are checked with. A change here
   goes together with the copy on holos.run.
 - `.github/workflows/dco.yml`: the shared DCO check, which `main` requires.
+- `.github/workflows/test.yml`: the Go tests, and `holospkg check -all`.
+- `.github/workflows/convert.yml`: converts one package on demand and opens a
+  pull request.
 
 ## Rules
 
@@ -22,6 +31,9 @@ package is and how a release is signed.
   workflow asks only for the permissions that it needs.
 - **Jobs run on GitHub's runners**, never on a runner of our own, since anybody
   can open a pull request here.
+- **Test with `go test ./...` and `go run ./cmd/holospkg check -all`.** A change of
+  the converter or of its Helm or CUE version can change every package: convert
+  them all again in the same pull request.
 - **A release tag is `<package>/vX.Y.Z`**, on a commit of `main`. It is permanent.
 
 ## Commits and pull requests

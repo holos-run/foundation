@@ -1,0 +1,135 @@
+package convert
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"strings"
+	"time"
+
+	"go.yaml.in/yaml/v3"
+	"helm.sh/helm/v4/pkg/action"
+	"helm.sh/helm/v4/pkg/chart/common"
+	"helm.sh/helm/v4/pkg/chart/v2/loader"
+	release "helm.sh/helm/v4/pkg/release/v1"
+)
+
+// maxUpstream limits the size of an upstream file.
+const maxUpstream = 64 << 20
+
+// fetch downloads the upstream file and refuses one that does not have the
+// digest that the package names.
+func fetch(ctx context.Context, u Upstream) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.url(), nil)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("get %s: %s", u.url(), resp.Status)
+	}
+	b, err := io.ReadAll(io.LimitReader(resp.Body, maxUpstream+1))
+	if err != nil {
+		return nil, fmt.Errorf("get %s: %w", u.url(), err)
+	}
+	if len(b) > maxUpstream {
+		return nil, fmt.Errorf("get %s: larger than %d bytes", u.url(), maxUpstream)
+	}
+	got := fmt.Sprintf("%x", sha256.Sum256(b))
+	if u.SHA256 == "" {
+		return nil, fmt.Errorf("no digest given for %s: its SHA-256 is %s, so check it and give it", u.url(), got)
+	}
+	if got != strings.ToLower(u.SHA256) {
+		return nil, fmt.Errorf("%s has SHA-256 %s, want %s", u.url(), got, u.SHA256)
+	}
+	return b, nil
+}
+
+// render returns the objects of the upstream file, and the names of the Helm
+// hooks, which are not among the objects.
+func render(ctx context.Context, h *Helm, upstream []byte, values map[string]any) (objects, []string, error) {
+	if h == nil {
+		objs, err := parseObjects(upstream)
+		return objs, nil, err
+	}
+	// Load the chart each time, since a template can change the values.
+	chart, err := loader.LoadArchive(bytes.NewReader(upstream))
+	if err != nil {
+		return nil, nil, err
+	}
+	// Read the values from YAML, as helm does, so that a template sees the
+	// same types.
+	b, err := yaml.Marshal(values)
+	if err != nil {
+		return nil, nil, err
+	}
+	vals, err := loader.LoadValues(bytes.NewReader(b))
+	if err != nil {
+		return nil, nil, err
+	}
+
+	// These are the settings of helm template --include-crds.
+	install := action.NewInstall(action.NewConfiguration())
+	install.DryRunStrategy = action.DryRunClient
+	install.ReleaseName = h.Release
+	install.Namespace = h.Namespace
+	install.Replace = true
+	install.IncludeCRDs = true
+	if install.KubeVersion, err = common.ParseKubeVersion(h.KubeVersion); err != nil {
+		return nil, nil, fmt.Errorf("kubeVersion %q: %w", h.KubeVersion, err)
+	}
+	r, err := install.RunWithContext(ctx, chart, vals)
+	if err != nil {
+		return nil, nil, fmt.Errorf("helm: %w", err)
+	}
+	rel, ok := r.(*release.Release)
+	if !ok {
+		return nil, nil, fmt.Errorf("helm: unexpected release type %T", r)
+	}
+	var hooks []string
+	for _, hook := range rel.Hooks {
+		hooks = append(hooks, hook.Kind+" "+hook.Name)
+	}
+	objs, err := parseObjects([]byte(rel.Manifest))
+	return objs, hooks, err
+}
+
+// renderUpstream renders the upstream file with the values of the package. It
+// refuses a render that would give every customer the same secret: one that
+// differs from run to run, as a chart that makes keys does, or a Secret with
+// content.
+func renderUpstream(ctx context.Context, h *Helm, upstream []byte) (objects, []string, error) {
+	var values map[string]any
+	if h != nil {
+		values = h.Values
+	}
+	objs, hooks, err := render(ctx, h, upstream, values)
+	if err != nil {
+		return nil, nil, err
+	}
+	again, _, err := render(ctx, h, upstream, values)
+	if err != nil {
+		return nil, nil, err
+	}
+	var errs []error
+	for kind, name := range objs.all() {
+		o := objs[kind][name]
+		if kind == "Secret" && (o["data"] != nil || o["stringData"] != nil) {
+			errs = append(errs, fmt.Errorf("Secret %s has content, which would be the same for every customer", name))
+		}
+	}
+	for _, d := range diff(objs, again, nil) {
+		errs = append(errs, fmt.Errorf("%s is not the same in two renders, as when a chart makes a key", d))
+	}
+	return objs, hooks, errors.Join(errs...)
+}
