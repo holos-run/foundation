@@ -10,11 +10,12 @@
 #
 # It needs cosign 3.1.7 or later, and it is a script and not Go so that nothing
 # else runs beside the key. $REGISTRY is another place to look, such as a mirror.
+# $PUBLIC_KEY is the public key of packages that are not of this repository.
 set -euo pipefail
 
 registry=${REGISTRY:-quay.io/holos-run}
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-public_key=$here/../signing-keys/holos-foundation.pub
+public_key=${PUBLIC_KEY:-$here/../signing-keys/holos-foundation.pub}
 
 die() { echo "$0: $*" >&2; exit 1; }
 
