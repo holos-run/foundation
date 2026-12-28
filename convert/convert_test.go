@@ -1,0 +1,582 @@
+package convert
+
+import (
+	"archive/tar"
+	"bytes"
+	"compress/gzip"
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"fmt"
+	"io/fs"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"cuelang.org/go/cue"
+	"cuelang.org/go/cue/cuecontext"
+	"go.yaml.in/yaml/v3"
+	"sigs.k8s.io/kustomize/api/krusty"
+	"sigs.k8s.io/kustomize/kyaml/filesys"
+)
+
+// demo makes a package of the chart testdata/demo, with an upstream server
+// that has it. The arguments are the values and the parameters.
+func demo(t *testing.T, values map[string]any, params ...string) string {
+	t.Helper()
+	chart := archive(t, "testdata/demo")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/demo-1.0.0.tgz" {
+			http.NotFound(w, r)
+			return
+		}
+		w.Write(chart)
+	}))
+	t.Cleanup(srv.Close)
+
+	parameters := map[string]any{}
+	for _, p := range params {
+		parameters[p] = map[string]any{}
+	}
+	b, err := yaml.Marshal(map[string]any{
+		"module": "packages.holos.run/demo-app@v0",
+		"upstream": map[string]any{
+			"url":     srv.URL + "/demo-{version}.tgz",
+			"version": "1.0.0",
+			"sha256":  fmt.Sprintf("%x", sha256.Sum256(chart)),
+		},
+		"helm": map[string]any{
+			"release": "demo", "namespace": "demo", "kubeVersion": "v1.33.0",
+			"values": values, "parameters": parameters,
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, specFile), b, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
+func archive(t *testing.T, dir string) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	gz := gzip.NewWriter(&buf)
+	tw := tar.NewWriter(gz)
+	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		b, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		name, err := filepath.Rel(filepath.Dir(dir), path)
+		if err != nil {
+			return err
+		}
+		if err := tw.WriteHeader(&tar.Header{Name: filepath.ToSlash(name), Mode: 0o644, Size: int64(len(b))}); err != nil {
+			return err
+		}
+		_, err = tw.Write(b)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := tw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := gz.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
+}
+
+func mustRun(t *testing.T, dir string) Result {
+	t.Helper()
+	r, err := Run(context.Background(), Options{Dir: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r
+}
+
+// render renders the package in dir as holos does, with fields of #Component
+// written in CUE.
+func renderPackage(t *testing.T, dir, fields string) (objects, error) {
+	t.Helper()
+	component, err := loadComponent(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v := component.Unify(component.Context().CompileString(fields))
+	b, err := v.LookupPath(cue.ParsePath("taskSet.spec")).MarshalJSON()
+	if err != nil {
+		return nil, cueError(err)
+	}
+	var spec struct {
+		Tasks struct {
+			Resources struct{ Resources json.RawMessage }
+			Customize *struct {
+				Kustomize struct{ Kustomization json.RawMessage }
+			}
+			Artifact struct{ Inputs []string }
+		}
+	}
+	if err := json.Unmarshal(b, &spec); err != nil {
+		t.Fatal(err)
+	}
+	objs, err := decodeObjects(spec.Tasks.Resources.Resources)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if spec.Tasks.Customize == nil {
+		if got := spec.Tasks.Artifact.Inputs; len(got) != 1 || got[0] != "resources.yaml" {
+			t.Fatalf("the artifact is made of %v", got)
+		}
+		return objs, nil
+	}
+	if got := spec.Tasks.Artifact.Inputs; len(got) != 1 || got[0] != "customized.yaml" {
+		t.Fatalf("the artifact is made of %v", got)
+	}
+
+	var manifest bytes.Buffer
+	for kind, name := range objs.all() {
+		o, err := json.Marshal(objs[kind][name])
+		if err != nil {
+			t.Fatal(err)
+		}
+		fmt.Fprintf(&manifest, "---\n%s\n", o)
+	}
+	kfs := filesys.MakeFsInMemory()
+	for name, b := range map[string][]byte{
+		"resources.yaml":     manifest.Bytes(),
+		"kustomization.yaml": spec.Tasks.Customize.Kustomize.Kustomization,
+	} {
+		if err := kfs.WriteFile(name, b); err != nil {
+			t.Fatal(err)
+		}
+	}
+	m, err := krusty.MakeKustomizer(krusty.MakeDefaultOptions()).Run(kfs, ".")
+	if err != nil {
+		return nil, err
+	}
+	out, err := m.AsYaml()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return parseObjects(out)
+}
+
+func wantError(t *testing.T, err error, want string) {
+	t.Helper()
+	if err == nil {
+		t.Fatalf("no error, want one with %q", want)
+	}
+	if !strings.Contains(err.Error(), want) {
+		t.Fatalf("got error %q, want one with %q", err, want)
+	}
+}
+
+func get(t *testing.T, o map[string]any, path string) any {
+	t.Helper()
+	v := cuecontext.New().Encode(o).LookupPath(cue.ParsePath(path))
+	if !v.Exists() {
+		return nil
+	}
+	var out any
+	if err := v.Decode(&out); err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+func TestRun(t *testing.T) {
+	dir := demo(t, nil, "host", "port")
+	r := mustRun(t, dir)
+	if r.Name != "demo-app" || r.Objects != 5 {
+		t.Errorf("got %d objects in %s, want 5 in demo-app", r.Objects, r.Name)
+	}
+	if len(r.Hooks) != 1 || r.Hooks[0] != "Job demo-hook" {
+		t.Errorf("got hooks %v, want Job demo-hook", r.Hooks)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "crds/demos.example.com.yaml")); err != nil {
+		t.Errorf("the CRD is not a file: %v", err)
+	}
+	if _, err := Check(context.Background(), dir); err != nil {
+		t.Errorf("check after convert: %v", err)
+	}
+
+	// Two packages above this one can set a default and a value.
+	objs, err := renderPackage(t, dir, `config: {
+		values: {host: *"a.example.com" | string, port: 9090}
+		values: host: "b.example.com"
+		workloads: "Deployment/demo": {
+			replicas: *3 | int
+			nodeSelector: disk: "ssd"
+			containers: {
+				demo: {image: "mirror.example.com/demo:1", requests: {cpu: null, memory: "1Gi"}, limits: cpu: 2}
+				sidecar: requests: cpu: "10m"
+			}
+		}
+	}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := objs["Deployment"]["demo/demo"]
+	for path, want := range map[string]any{
+		"spec.replicas":                                       3,
+		"spec.template.spec.nodeSelector.disk":                "ssd",
+		"spec.template.spec.containers[0].image":              "mirror.example.com/demo:1",
+		"spec.template.spec.containers[0].args[0]":            "--url=http://b.example.com:9090/",
+		"spec.template.spec.containers[0].resources.requests": map[string]any{"memory": "1Gi"},
+		"spec.template.spec.containers[0].resources.limits":   map[string]any{"cpu": 2},
+		"spec.template.spec.containers[1].image":              "example.com/sidecar:1.0.0",
+		"spec.template.spec.containers[1].resources":          map[string]any{"requests": map[string]any{"cpu": "10m"}},
+	} {
+		if got := get(t, d, path); fmt.Sprint(got) != fmt.Sprint(want) {
+			t.Errorf("%s is %v, want %v", path, got, want)
+		}
+	}
+	if got := get(t, objs["ConfigMap"]["demo/demo"], "data.config"); got != "listen 9090\nquote \"this\" \\(and this)\n" {
+		t.Errorf("the ConfigMap has %q", got)
+	}
+	if got := get(t, objs["Service"]["demo/demo"], "spec.ports[0].port"); fmt.Sprint(got) != "9090" {
+		t.Errorf("the port is %v, want 9090", got)
+	}
+
+	for _, bad := range []string{
+		`config: values: prot: 1`,
+		`config: values: port: "9090"`,
+		`config: workloads: "Deployment/demo": containers: dmeo: image: "x"`,
+	} {
+		if _, err := renderPackage(t, dir, bad); err == nil {
+			t.Errorf("%s: no error", bad)
+		}
+	}
+}
+
+func TestRunDigest(t *testing.T) {
+	dir := demo(t, nil)
+	mustRun(t, dir)
+	before, err := os.ReadFile(filepath.Join(dir, specFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	digest := fmt.Sprintf("%x", sha256.Sum256(archive(t, "testdata/demo")))
+
+	_, err = Run(context.Background(), Options{Dir: dir, SHA256: strings.Repeat("0", 64)})
+	wantError(t, err, "has SHA-256 "+digest)
+
+	// Another version needs its own digest, and the error names the right one.
+	spec := strings.Replace(string(before), "version: 1.0.0", "version: 0.9.0", 1)
+	if err := os.WriteFile(filepath.Join(dir, specFile), []byte(spec), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, err = Run(context.Background(), Options{Dir: dir, Version: "1.0.0"})
+	wantError(t, err, "its SHA-256 is "+digest)
+
+	if _, err = Run(context.Background(), Options{Dir: dir, Version: "1.0.0", SHA256: digest}); err != nil {
+		t.Fatal(err)
+	}
+	after, err := os.ReadFile(filepath.Join(dir, specFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(before, after) {
+		t.Errorf("package.yaml is now:\n%s\nwant:\n%s", after, before)
+	}
+}
+
+func TestPin(t *testing.T) {
+	in := "upstream:\n  # A comment.\n  url: x\n\n  version: 1.0.0\n  sha256: aa\nhelm:\n  values: {version: 1.0.0}\n"
+	want := "upstream:\n  # A comment.\n  url: x\n\n  version: \"1.30\"\n  sha256: bb\nhelm:\n  values: {version: 1.0.0}\n"
+	for in, want := range map[string]string{
+		in: want,
+		"upstream:\n  version: 1.0.0 # why\n  sha256:\n": "upstream:\n  version: \"1.30\" # why\n  sha256: bb\n",
+		"upstream:\n  version: 1.0.0\n  url: x\n":        "upstream:\n  version: \"1.30\"\n  sha256: bb\n  url: x\n",
+	} {
+		got, err := pin([]byte(in), "1.30", "bb")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(got) != want {
+			t.Errorf("got:\n%s\nwant:\n%s", got, want)
+		}
+	}
+	_, err := pin([]byte("upstream: {version: 1.0.0, sha256: aa}\n"), "1.30", "bb")
+	wantError(t, err, "upstream is on one line")
+}
+
+func TestCheckRefusesHandEdits(t *testing.T) {
+	dir := demo(t, nil)
+	mustRun(t, dir)
+	for _, name := range []string{"resources.gen.cue", "component.gen.cue", "cue.mod/module.cue", "crds/demos.example.com.yaml"} {
+		path := filepath.Join(dir, name)
+		b, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, append(b, '\n'), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		_, err = Check(context.Background(), dir)
+		wantError(t, err, name+" is not what holospkg convert writes")
+		if err := os.WriteFile(path, b, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if err := os.WriteFile(filepath.Join(dir, "extra.cue"), []byte("package demo_app\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, err := Check(context.Background(), dir)
+	wantError(t, err, "extra.cue is not a file of the package")
+}
+
+func TestRefusesSecrets(t *testing.T) {
+	_, err := Run(context.Background(), Options{Dir: demo(t, map[string]any{"makeKey": true})})
+	wantError(t, err, "ConfigMap key.data.key is not the same in two renders")
+
+	_, err = Run(context.Background(), Options{Dir: demo(t, map[string]any{"makeSecret": true})})
+	wantError(t, err, "Secret demo has content")
+}
+
+func TestRefusesParameters(t *testing.T) {
+	for param, want := range map[string]string{
+		"serviceType": "Service demo/demo.spec.ports gets another length",
+		"extraPort":   "only a string or an integer",
+		"makeCoffee":  "neither the package nor the chart has a value",
+		// It changes the checksum of the ConfigMap, but nothing that a site
+		// could see.
+		"logLevel": "Deployment demo/demo.spec.template.metadata.annotations.checksum/config gets a value that is not a parameter",
+	} {
+		_, err := Run(context.Background(), Options{Dir: demo(t, nil, param)})
+		wantError(t, err, want)
+	}
+}
+
+func TestParameterInText(t *testing.T) {
+	dir := demo(t, map[string]any{"name": "a"}, "name", "size")
+	mustRun(t, dir)
+	objs, err := renderPackage(t, dir, `config: values: {name: "b", size: 2097152}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data := objs["ConfigMap"]["demo/demo"]["data"].(map[string]any)
+	if data["json"] != `{"name": "b"}` || data["size"] != "2097152" {
+		t.Errorf("got %v", data)
+	}
+	// It would end the JSON string.
+	if _, err := renderPackage(t, dir, `config: values: name: "b\"c"`); err == nil {
+		t.Errorf("a quote in the name: no error")
+	}
+
+	// The template changes the value, so the package cannot follow it.
+	_, err = Run(context.Background(), Options{Dir: demo(t, nil, "region")})
+	wantError(t, err, "ConfigMap demo/demo.data.lower gets a value that is not a parameter")
+}
+
+// TestValuesAsHelm writes values as a person does, and not as a program quotes
+// them.
+func TestValuesAsHelm(t *testing.T) {
+	dir := demo(t, map[string]any{"feature": true})
+	path := filepath.Join(dir, specFile)
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b = bytes.Replace(b, []byte("feature: true"), []byte("feature: off\n        date: 2012-10-17"), 1)
+	if err := os.WriteFile(path, b, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	mustRun(t, dir)
+	objs, err := renderPackage(t, dir, `{}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data := objs["ConfigMap"]["demo/demo"]["data"].(map[string]any)
+	if data["feature"] != false || data["date"] != "2012-10-17" {
+		t.Errorf("got %v", data)
+	}
+}
+
+func TestCronJob(t *testing.T) {
+	dir := demo(t, map[string]any{"cronJob": true})
+	mustRun(t, dir)
+	patch := `patches: CronJob: demo: spec: jobTemplate: spec: template: spec: containers: [{name: "%s", env: [{name: "A", value: "b"}]}]`
+	if _, err := renderPackage(t, dir, fmt.Sprintf(patch, "job")); err != nil {
+		t.Error(err)
+	}
+	_, err := renderPackage(t, dir, fmt.Sprintf(patch, "gone"))
+	wantError(t, err, "CronJob demo has no container gone")
+}
+
+func TestChecksum(t *testing.T) {
+	dir := demo(t, nil, "host", "port")
+	mustRun(t, dir)
+	checksum := func(config string) string {
+		t.Helper()
+		objs, err := renderPackage(t, dir, config)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s, _ := get(t, objs["Deployment"]["demo/demo"], `spec.template.metadata.annotations."checksum/config"`).(string)
+		if !isChecksum(s) {
+			t.Fatalf("%s: the checksum is %q", config, s)
+		}
+		return s
+	}
+	def := checksum(`{}`)
+	a, b := checksum(`config: values: port: 1`), checksum(`config: values: port: 2`)
+	if a == def || b == def || a == b {
+		t.Errorf("the port changes the ConfigMap and not the checksum: %s, %s, %s", def, a, b)
+	}
+	// The host is not in the ConfigMap, so the pods need no restart for it.
+	if got := checksum(`config: values: {host: "x", port: 8080}`); got != def {
+		t.Errorf("the host changes the checksum")
+	}
+}
+
+func TestCustomize(t *testing.T) {
+	dir := demo(t, nil)
+	mustRun(t, dir)
+	plain, err := renderPackage(t, dir, `{}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := renderPackage(t, dir, `patches: Deployment: "demo/demo": spec: template: spec: containers: [
+		{name: "demo", env: [{name: "EXTRA", value: "x"}]},
+	]`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d := diff(plain, got, nil); len(d) != 1 || d[0] != "Deployment demo/demo.spec.template.spec.containers[0].env" {
+		t.Errorf("the patch changes %v", d)
+	}
+
+	got, err = renderPackage(t, dir, `annotations: "argocd.argoproj.io/sync-wave": "-5"`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for kind, name := range got.all() {
+		if w := get(t, got[kind][name], `metadata.annotations."argocd.argoproj.io/sync-wave"`); w != "-5" {
+			t.Errorf("%s %s has the sync wave %v", kind, name, w)
+		}
+	}
+
+	_, err = renderPackage(t, dir, `patches: Deployment: "demo/gone": metadata: labels: a: "b"`)
+	wantError(t, err, "the package has no Deployment demo/gone")
+	_, err = renderPackage(t, dir, `patches: Deployment: "demo/demo": spec: template: spec: containers: [{name: "gone"}]`)
+	wantError(t, err, "Deployment demo/demo has no container gone")
+}
+
+// TestCustomizeOne patches one of two components, as a site does.
+func TestCustomizeOne(t *testing.T) {
+	dir := demo(t, nil)
+	mustRun(t, dir)
+	component, err := loadComponent(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	site := component.Context().CompileString(`
+		components: [string]: _
+		components: a: patches: ServiceAccount: "demo/demo": metadata: labels: a: "b"
+	`)
+	site = site.FillPath(cue.ParsePath("components.a"), component).FillPath(cue.ParsePath("components.b"), component)
+	tasks := func(v cue.Value, path string) string {
+		b, err := v.LookupPath(cue.ParsePath(path + "taskSet")).MarshalJSON()
+		if err != nil {
+			t.Fatal(cueError(err))
+		}
+		return string(b)
+	}
+	if got := tasks(site, "components.a."); !strings.Contains(got, "customized.yaml") {
+		t.Errorf("a is not patched: %s", got)
+	}
+	if tasks(site, "components.b.") != tasks(component, "") {
+		t.Errorf("a patch of a changes b")
+	}
+}
+
+func TestCertificate(t *testing.T) {
+	for _, tc := range []struct{ key, want string }{
+		{`{algorithm: ECDSA, size: 384}`, ""},
+		{`{algorithm: ECDSA, size: 256}`, "conflicting values"},
+		{`{algorithm: RSA, size: 4096}`, "conflicting values"},
+		{`{rotationPolicy: Always}`, "algorithm: field is required but not present"},
+	} {
+		var key map[string]any
+		if err := yaml.Unmarshal([]byte(tc.key), &key); err != nil {
+			t.Fatal(err)
+		}
+		dir := demo(t, map[string]any{"certificate": map[string]any{"privateKey": key}})
+		_, err := Run(context.Background(), Options{Dir: dir})
+		if tc.want != "" {
+			wantError(t, err, tc.want)
+			continue
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = renderPackage(t, dir, `patches: Certificate: demo: spec: privateKey: algorithm: "RSA"`)
+		wantError(t, err, "conflicting values")
+	}
+
+	dir := demo(t, map[string]any{"certificate": map[string]any{"isCA": true}})
+	_, err := Run(context.Background(), Options{Dir: dir})
+	wantError(t, err, "field is required but not present")
+}
+
+func TestRunFixedURL(t *testing.T) {
+	dir := demo(t, nil)
+	path := filepath.Join(dir, specFile)
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, bytes.Replace(b, []byte("{version}"), []byte("1.0.0"), 1), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, err = Run(context.Background(), Options{Dir: dir, Version: "2.0.0"})
+	wantError(t, err, "has no {version}")
+}
+
+func TestPatchesAndExtra(t *testing.T) {
+	dir := demo(t, nil)
+	f, err := os.OpenFile(filepath.Join(dir, specFile), os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Fprint(f, `
+patches:
+  Service:
+    demo/demo: {spec: {type: NodePort}}
+extra:
+  - {apiVersion: v1, kind: Namespace, metadata: {name: demo}}
+`)
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	r := mustRun(t, dir)
+	if fmt.Sprint(r.Patched, r.Extra) != "[Service demo/demo] [Namespace demo]" {
+		t.Errorf("got patched %v and extra %v", r.Patched, r.Extra)
+	}
+	objs, err := renderPackage(t, dir, `{}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := get(t, objs["Service"]["demo/demo"], "spec.type"); got != "NodePort" {
+		t.Errorf("the type is %v, want NodePort", got)
+	}
+	if objs["Namespace"]["demo"] == nil {
+		t.Errorf("there is no Namespace")
+	}
+}

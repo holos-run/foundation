@@ -1,0 +1,6 @@
+# The CRDs of Gateway API, from the standard channel.
+module: packages.holos.run/gateway-api@v0
+upstream:
+  url: https://github.com/kubernetes-sigs/gateway-api/releases/download/v{version}/standard-install.yaml
+  version: 1.5.1
+  sha256: 751002b3b91a87f7ae3bd2517c79a47a8d7ed6702901808a1cf9bd97d284f9b8

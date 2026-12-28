@@ -1,0 +1,100 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: demo
+  namespace: {{ .Release.Namespace }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: demo
+  namespace: {{ .Release.Namespace }}
+spec:
+  type: {{ .Values.serviceType }}
+  ports:
+    - port: {{ .Values.port }}
+    {{- if ne .Values.serviceType "ClusterIP" }}
+    - port: 9999
+    {{- end }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: demo
+  namespace: {{ .Release.Namespace }}
+spec:
+  replicas: 1
+  template:
+    metadata:
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/config.yaml") . | sha256sum }}
+    spec:
+      containers:
+        - name: demo
+          image: example.com/demo:1.0.0
+          args: ["--url=http://{{ .Values.host }}:{{ .Values.port }}/"]
+          resources:
+            requests:
+              cpu: 100m
+              memory: 64Mi
+        - name: sidecar
+          image: example.com/sidecar:1.0.0
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: demos.example.com
+spec:
+  group: example.com
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: demo-hook
+  annotations:
+    helm.sh/hook: post-install
+{{- if .Values.makeKey }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: key
+data:
+  key: {{ genPrivateKey "ecdsa" | quote }}
+{{- end }}
+{{- if .Values.cronJob }}
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: demo
+spec:
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          tolerations:
+          containers:
+            - name: job
+              image: example.com/job:1.0.0
+              resources: {limits: {}}
+{{- end }}
+{{- if .Values.makeSecret }}
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: demo
+stringData:
+  password: hunter2
+{{- end }}
+{{- with .Values.certificate }}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: demo
+spec:
+  secretName: demo
+  {{- toYaml . | nindent 2 }}
+{{- end }}
