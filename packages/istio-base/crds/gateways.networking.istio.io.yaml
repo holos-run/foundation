@@ -7,8 +7,8 @@ metadata:
     app.kubernetes.io/instance: istio-base
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/part-of: istio
-    app.kubernetes.io/version: 1.30.10
-    helm.sh/chart: base-1.30.10
+    app.kubernetes.io/version: 1.31.6
+    helm.sh/chart: base-1.31.6
   name: gateways.networking.istio.io
 spec:
   group: networking.istio.io
@@ -119,6 +119,12 @@ spec:
                           description: If set to true, the load balancer will send
                             a 301 redirect for all http connections, asking the clients
                             to use HTTPS.
+                          type: boolean
+                        insecureSkipVerify:
+                          description: 'Optional: If set to true, the proxy will try
+                            to validate the certificate, but even if the validation
+                            fails, it will allow the connection through.'
+                          nullable: true
                           type: boolean
                         maxProtocolVersion:
                           description: |-
@@ -395,6 +401,12 @@ spec:
                             a 301 redirect for all http connections, asking the clients
                             to use HTTPS.
                           type: boolean
+                        insecureSkipVerify:
+                          description: 'Optional: If set to true, the proxy will try
+                            to validate the certificate, but even if the validation
+                            fails, it will allow the connection through.'
+                          nullable: true
+                          type: boolean
                         maxProtocolVersion:
                           description: |-
                             Optional: Maximum TLS protocol version.
@@ -669,6 +681,12 @@ spec:
                           description: If set to true, the load balancer will send
                             a 301 redirect for all http connections, asking the clients
                             to use HTTPS.
+                          type: boolean
+                        insecureSkipVerify:
+                          description: 'Optional: If set to true, the proxy will try
+                            to validate the certificate, but even if the validation
+                            fails, it will allow the connection through.'
+                          nullable: true
                           type: boolean
                         maxProtocolVersion:
                           description: |-

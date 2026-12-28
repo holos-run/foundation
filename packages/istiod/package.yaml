@@ -2,8 +2,8 @@
 module: packages.holos.run/istiod@v0
 upstream:
   url: https://blob.istio.io/istio-release/charts/istiod-{version}.tgz
-  version: 1.30.10
-  sha256: 30613909cb0b387c2396b28f2af73d6b8b63c7470ccdc298d81ef45b4faac1e6
+  version: 1.31.6
+  sha256: edcccc4801e8aa83a1a671aaf5abf9d3ebba1272b8700511020efd8327faea0d
   license:
     url: https://raw.githubusercontent.com/istio/istio/{version}/LICENSE
     sha256: 9fa6e54dafda853bb3cdc01486b677a55102f0d488282a85ba6e426d9125f8c5
