@@ -1,5 +1,5 @@
 The Holos foundation
 Copyright 2026 Holos Distributes, Inc.
 
-Holos made this package from https://github.com/coredns/helm/releases/download/coredns-1.48.2/coredns-1.48.2.tgz
+Holos made this package from https://github.com/coredns/helm/releases/download/coredns-1.50.10/coredns-1.50.10.tgz
 and changed it. The license of that file is in upstream/LICENSE.
