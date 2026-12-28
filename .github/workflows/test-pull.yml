@@ -33,5 +33,11 @@ jobs:
           QUAY_USERNAME: ${{ secrets.QUAY_USERNAME }}
           QUAY_TOKEN: ${{ secrets.QUAY_TOKEN }}
         run: |
+          case "$QUAY_USERNAME" in holos-run+*) echo "a robot of the organization";; *) echo "NOT a robot of the organization";; esac
+          for r in packages.holos.run/test-pull test-pull; do
+            curl -s -u "$QUAY_USERNAME:$QUAY_TOKEN" "https://quay.io/v2/auth?service=quay.io&scope=repository:holos-run/$r:pull,push" > "$RUNNER_TEMP/t.json"
+            jq -r 'if .token then "granted: " + (.token|split(".")[1]|gsub("-";"+")|gsub("_";"/")|@base64d|fromjson|.access|tojson) else "refused: " + tojson end' "$RUNNER_TEMP/t.json"
+          done
+          rm -f "$RUNNER_TEMP/t.json"
           docker login quay.io --username "$QUAY_USERNAME" --password-stdin <<<"$QUAY_TOKEN"
           cd test-pull && cue vet ./... && cue mod publish "${GITHUB_REF_NAME#test-pull/}"
