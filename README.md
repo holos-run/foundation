@@ -241,7 +241,24 @@ site knows. It takes a package from this repository when the content has the tes
 digest, and otherwise from the registry in `CUE_REGISTRY`. So one pull request can
 change a package and the meta-package that needs it, before either is released.
 
-To test a candidate, publish it to a registry of your own, as described
+To raise packages that are released, such as Istio's four, let `holos` test them and
+write the versions and digests. Use the `holos` that the README of
+[holos-run/shoal](https://github.com/holos-run/shoal) installs, and a clone of that
+repository beside this one:
+
+```shell
+cd packages/network-istio
+holos module outdated
+holos module update --site ../../../shoal istio-base istiod istio-cni ztunnel
+```
+
+`update` renders a copy of Shoal with the packages and with the meta-package as it is
+in your clone, and runs `test/cluster.sh` there, in about five minutes. Only when the
+test passed, it changes `cue.mod/module.cue`, and nothing else. It never changes a
+range. When it warns that a version is outside one, widen the range by hand, or the
+release fails. `holos module why coredns` lists the ranges that a package has.
+
+To test a candidate that is not released, publish it to a registry of your own, as described
 [below](#release-a-package), which also prints the digest for `tested`. Then render a
 copy of [holos-run/shoal](https://github.com/holos-run/shoal) that uses it, and give
 the result to `test/cluster.sh` there. Release a meta-package only after that test
