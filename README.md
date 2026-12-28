@@ -193,7 +193,8 @@ in one run. Give the directories, and the digests in the same order, with commas
 between them.
 
 `packages/cluster-ca` has no upstream, and a person wrote it. `check` only renders
-it.
+it. Such a package that has a required parameter also needs an `#Example`, a config
+that renders.
 
 `check` also refuses any package, a meta-package included, that does not write
 [one file for each object](#one-file-for-each-object) with its defaults.
