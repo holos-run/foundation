@@ -47,6 +47,9 @@ package is and how a release is signed.
   parameters, `annotations` and `annotationsFor`, never with `patches`. Only a site
   sets `patches` and `slice`. `holospkg check` and `publish` refuse any other package:
   fix the package, not the check. See "One file for each object" in README.md.
+- **A package names each image with its digest,** in flags and in the texts of a
+  `ConfigMap` too. `holospkg convert` adds the digests, and `check` and `publish` refuse
+  an image without one. See "Images" in README.md.
 - **A meta-package sets defaults and no fixed values**, and it leaves out what only a
   site knows. Write a `tested` version only after `test/cluster.sh` of
   holos-run/shoal passed with it.

@@ -64,12 +64,36 @@ func (u Upstream) expand(url string) string {
 
 func (u Upstream) url() string { return u.expand(u.URL) }
 
+// expandValues puts the upstream version in the Helm values.
+func (s Spec) expandValues() {
+	if s.Helm != nil {
+		s.Upstream.expandIn(s.Helm.Values)
+	}
+}
+
+func (u Upstream) expandIn(v any) any {
+	switch v := v.(type) {
+	case map[string]any:
+		for k, x := range v {
+			v[k] = u.expandIn(x)
+		}
+	case []any:
+		for i, x := range v {
+			v[i] = u.expandIn(x)
+		}
+	case string:
+		return u.expand(v)
+	}
+	return v
+}
+
 // Helm has the arguments of helm template.
 type Helm struct {
-	Release     string         `json:"release"`
-	Namespace   string         `json:"namespace"`
-	KubeVersion string         `json:"kubeVersion"`
-	Values      map[string]any `json:"values"`
+	Release     string `json:"release"`
+	Namespace   string `json:"namespace"`
+	KubeVersion string `json:"kubeVersion"`
+	// Values may hold {version} in a string, which stands for the upstream version.
+	Values map[string]any `json:"values"`
 	// Parameters are the chart values that a site can set, by their path in
 	// the values, such as service.clusterIP.
 	Parameters map[string]Parameter `json:"parameters"`

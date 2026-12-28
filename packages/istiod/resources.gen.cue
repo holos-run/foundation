@@ -9,7 +9,7 @@ package istiod
 	name?: string
 	workloads: "Deployment/istiod": {
 		containers: discovery: {
-			// Upstream: "docker.io/istio/pilot:1.30.10-distroless"
+			// Upstream: "docker.io/istio/pilot:1.30.10-distroless@sha256:1e7f12a3dd039f0a479ab2fa4dbf5594d7a9a64bfc5c825aafd5be11f835cd2a"
 			image?: string
 			limits: [string]: string | number | null
 			// Upstream: {"cpu":"500m","memory":"2048Mi"}
@@ -1236,7 +1236,7 @@ package istiod
 						    spec:
 						      initContainers:
 						        - name: grpc-bootstrap-init
-						          image: busybox:1.28
+						          image: busybox:1.28@sha256:141c253bc4c3fd0a201d32dc1f493bcf3fff003b6df416dea4f41046e0f37d47
 						          volumeMounts:
 						            - mountPath: /var/lib/grpc/data/
 						              name: grpc-io-proxyless-bootstrap
@@ -2775,6 +2775,9 @@ package istiod
 						    "securityContext": {}
 						  },
 						  "global": {
+						    "agentgateway": {
+						      "image": "docker.io/istio/agentgateway:1.30.10-distroless@sha256:979597f229b3435a8865d2557d5a90574feca241966eee76ca11f8859ef2a216"
+						    },
 						    "caAddress": "",
 						    "caName": "",
 						    "certSigners": [],
@@ -2822,7 +2825,7 @@ package istiod
 						      "excludeIPRanges": "",
 						      "excludeInboundPorts": "",
 						      "excludeOutboundPorts": "",
-						      "image": "proxyv2",
+						      "image": "docker.io/istio/proxyv2:1.30.10-distroless@sha256:f9ade478f627cc9e6ca56dfef0644a19354f8a73eff105cec1953df5f45239b1",
 						      "includeIPRanges": "*",
 						      "includeInboundPorts": "*",
 						      "includeOutboundPorts": "",
@@ -2852,7 +2855,7 @@ package istiod
 						    },
 						    "proxy_init": {
 						      "forceApplyIptables": false,
-						      "image": "proxyv2"
+						      "image": "docker.io/istio/proxyv2:1.30.10-distroless@sha256:f9ade478f627cc9e6ca56dfef0644a19354f8a73eff105cec1953df5f45239b1"
 						    },
 						    "remotePilotAddress": "",
 						    "resourceScope": "all",
@@ -2969,6 +2972,9 @@ package istiod
 						    "securityContext": {}
 						  },
 						  "global": {
+						    "agentgateway": {
+						      "image": "docker.io/istio/agentgateway:1.30.10-distroless@sha256:979597f229b3435a8865d2557d5a90574feca241966eee76ca11f8859ef2a216"
+						    },
 						    "caAddress": "",
 						    "caName": "",
 						    "certSigners": [],
@@ -3016,7 +3022,7 @@ package istiod
 						      "excludeIPRanges": "",
 						      "excludeInboundPorts": "",
 						      "excludeOutboundPorts": "",
-						      "image": "proxyv2",
+						      "image": "docker.io/istio/proxyv2:1.30.10-distroless@sha256:f9ade478f627cc9e6ca56dfef0644a19354f8a73eff105cec1953df5f45239b1",
 						      "includeIPRanges": "*",
 						      "includeInboundPorts": "*",
 						      "includeOutboundPorts": "",
@@ -3046,7 +3052,7 @@ package istiod
 						    },
 						    "proxy_init": {
 						      "forceApplyIptables": false,
-						      "image": "proxyv2"
+						      "image": "docker.io/istio/proxyv2:1.30.10-distroless@sha256:f9ade478f627cc9e6ca56dfef0644a19354f8a73eff105cec1953df5f45239b1"
 						    },
 						    "remotePilotAddress": "",
 						    "resourceScope": "all",
@@ -3079,7 +3085,7 @@ package istiod
 						    }
 						  },
 						  "hub": "",
-						  "image": "pilot",
+						  "image": "docker.io/istio/pilot:1.30.10-distroless@sha256:1e7f12a3dd039f0a479ab2fa4dbf5594d7a9a64bfc5c825aafd5be11f835cd2a",
 						  "initContainers": [],
 						  "ipFamilies": [],
 						  "ipFamilyPolicy": "",
@@ -3190,6 +3196,18 @@ package istiod
 						  "base": {
 						    "validationFailurePolicy": "Fail"
 						  },
+						  "global": {
+						    "agentgateway": {
+						      "image": "docker.io/istio/agentgateway:1.30.10-distroless@sha256:979597f229b3435a8865d2557d5a90574feca241966eee76ca11f8859ef2a216"
+						    },
+						    "proxy": {
+						      "image": "docker.io/istio/proxyv2:1.30.10-distroless@sha256:f9ade478f627cc9e6ca56dfef0644a19354f8a73eff105cec1953df5f45239b1"
+						    },
+						    "proxy_init": {
+						      "image": "docker.io/istio/proxyv2:1.30.10-distroless@sha256:f9ade478f627cc9e6ca56dfef0644a19354f8a73eff105cec1953df5f45239b1"
+						    }
+						  },
+						  "image": "docker.io/istio/pilot:1.30.10-distroless@sha256:1e7f12a3dd039f0a479ab2fa4dbf5594d7a9a64bfc5c825aafd5be11f835cd2a",
 						  "profile": "ambient"
 						}
 						"""
@@ -3320,7 +3338,7 @@ package istiod
 								name:  "PLATFORM"
 								value: ""
 							}]
-							image: [if _config.workloads["Deployment/istiod"].containers["discovery"].image != _|_ {_config.workloads["Deployment/istiod"].containers["discovery"].image}, "docker.io/istio/pilot:1.30.10-distroless"][0]
+							image: [if _config.workloads["Deployment/istiod"].containers["discovery"].image != _|_ {_config.workloads["Deployment/istiod"].containers["discovery"].image}, "docker.io/istio/pilot:1.30.10-distroless@sha256:1e7f12a3dd039f0a479ab2fa4dbf5594d7a9a64bfc5c825aafd5be11f835cd2a"][0]
 							name:  "discovery"
 							ports: [{
 								containerPort: 8080

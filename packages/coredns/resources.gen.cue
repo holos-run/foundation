@@ -13,7 +13,7 @@ package coredns
 	}
 	workloads: "Deployment/coredns": {
 		containers: coredns: {
-			// Upstream: "coredns/coredns:1.14.7"
+			// Upstream: "coredns/coredns:1.14.7@sha256:7efd3c635b03efd68c4e8398fc45f0d993d0e9ab016f72c1cefb0fd6d01aa286"
 			image?: string
 			// Upstream: {"cpu":"100m","memory":"128Mi"}
 			limits: {[string]: string | number | null}
@@ -166,7 +166,7 @@ package coredns
 					spec: {
 						containers: [{
 							args:            ["-conf", "/etc/coredns/Corefile"]
-							image:           [if _config.workloads["Deployment/coredns"].containers["coredns"].image != _|_ {_config.workloads["Deployment/coredns"].containers["coredns"].image}, "coredns/coredns:1.14.7"][0]
+							image:           [if _config.workloads["Deployment/coredns"].containers["coredns"].image != _|_ {_config.workloads["Deployment/coredns"].containers["coredns"].image}, "coredns/coredns:1.14.7@sha256:7efd3c635b03efd68c4e8398fc45f0d993d0e9ab016f72c1cefb0fd6d01aa286"][0]
 							imagePullPolicy: "IfNotPresent"
 							livenessProbe: {
 								failureThreshold: 5

@@ -61,7 +61,7 @@ func checkSlice(component cue.Value) error {
 
 // taskSetObjects returns the objects of a TaskSet in JSON. It refuses a TaskSet
 // that does not write one file for each object, as kubectl-slice names them, or
-// that needs any other task to do so.
+// that needs any other task to do so. It also refuses an image without a digest.
 func taskSetObjects(taskSet []byte) (objects, error) {
 	var ts struct {
 		Metadata struct{ Name string }
@@ -157,6 +157,9 @@ func taskSetObjects(taskSet []byte) (objects, error) {
 	}
 	if len(errs) > 0 {
 		return nil, fmt.Errorf("the TaskSet %s: %w\n%s", ts.Metadata.Name, errors.Join(errs...), fixTaskSet)
+	}
+	if err := checkImages(objs); err != nil {
+		return nil, fmt.Errorf("the TaskSet %s: %w", ts.Metadata.Name, err)
 	}
 	return objs, nil
 }

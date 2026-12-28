@@ -22,7 +22,7 @@ func (r Result) report() string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Convert `%s` from upstream %s.\n\n", r.Name, r.Upstream.Version)
 	fmt.Fprintf(&b, "- Upstream: %s\n- SHA-256: `%s`\n", r.Upstream.url(), r.Upstream.SHA256)
-	fmt.Fprintf(&b, "- Objects: %d. With the defaults, the package gives the same ones as upstream.\n", r.Objects)
+	fmt.Fprintf(&b, "- Objects: %d. With the defaults, the package gives the same ones as upstream, apart from the digests of images.\n", r.Objects)
 	for _, l := range []struct {
 		title string
 		items []string
@@ -31,6 +31,7 @@ func (r Result) report() string {
 		{"Chart values that a site must set", r.Required},
 		{"Objects that `package.yaml` changes", r.Patched},
 		{"Objects that `package.yaml` adds", r.Extra},
+		{"Images that upstream names by a tag alone, with the digest that the package adds", r.Images},
 		{"Helm hooks that the package leaves out", r.Hooks},
 	} {
 		if len(l.items) > 0 {
