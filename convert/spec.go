@@ -32,6 +32,10 @@ type Spec struct {
 	Patches map[string]map[string]map[string]any `json:"patches"`
 	// Extra has objects that upstream leaves to the user, such as a Namespace.
 	Extra []map[string]any `json:"extra"`
+	// SeparateCRDs puts the CustomResourceDefinitions in a component of their
+	// own, the CUE package crds of the module, so that a site can deploy them
+	// before the rest. Its name is <package>-crds.
+	SeparateCRDs bool `json:"separateCRDs"`
 }
 
 // Upstream is the file that a package is made from.
@@ -80,6 +84,10 @@ type Parameter struct {
 	// The converter renders the chart with it to find the places where the
 	// parameter lands. Empty means a word or a number that the converter makes.
 	Probe any `json:"probe"`
+	// Required means that only the site knows the value. The package then has no
+	// default, and does not render without the parameter. The value in Values is
+	// an example, which holospkg renders the package with.
+	Required bool `json:"required"`
 }
 
 // Name is the name of the package, the last element of its module path.
@@ -116,6 +124,23 @@ func loadSpec(dir string) (Spec, error) {
 		}
 	}
 	return s, nil
+}
+
+// examples returns the config that the package does not render without: the
+// required parameters, with the values that package.yaml has for them.
+func (s Spec) examples() map[string]any {
+	values := map[string]any{}
+	if s.Helm != nil {
+		for path, p := range s.Helm.Parameters {
+			if p.Required {
+				set(values, path, lookup(s.Helm.Values, path))
+			}
+		}
+	}
+	if len(values) == 0 {
+		return nil
+	}
+	return map[string]any{"values": values}
 }
 
 // pin returns the package.yaml in b with another upstream version and digest.

@@ -20,7 +20,9 @@ type parameter struct {
 	def   any    // the value of the package, or else of the chart
 	probe any
 	ref   string // CUE expression for the value in the package
-	hits  int
+	// required means that the package has no default. def is then an example.
+	required bool
+	hits     int
 	// embedded means that the parameter is a part of a longer text.
 	embedded bool
 	// inConfigMap means that the parameter changes a ConfigMap, and so the
@@ -38,7 +40,11 @@ func newParameters(h *Helm, defaults map[string]any) ([]*parameter, error) {
 		if def == nil {
 			def = lookup(defaults, path)
 		}
-		p := &parameter{path: path, def: def, probe: h.Parameters[path].Probe, ref: "_values" + selector(path)}
+		p := &parameter{path: path, def: def, probe: h.Parameters[path].Probe, ref: "_values" + selector(path),
+			required: h.Parameters[path].Required}
+		if p.required && lookup(h.Values, path) == nil {
+			return nil, fmt.Errorf("parameter %s: it is required, so give an example in the values", path)
+		}
 		switch def.(type) {
 		case string:
 			// The capital shows a template that changes the case.

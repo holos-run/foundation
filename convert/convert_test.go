@@ -600,6 +600,111 @@ func TestRunFixedURL(t *testing.T) {
 	}
 }
 
+// edit replaces text in the package.yaml in dir.
+func edit(t *testing.T, dir, old, new string) {
+	t.Helper()
+	name := filepath.Join(dir, specFile)
+	b, err := os.ReadFile(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(b), old) {
+		t.Fatalf("no %q in:\n%s", old, b)
+	}
+	if err := os.WriteFile(name, []byte(strings.Replace(string(b), old, new, 1)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestRequired(t *testing.T) {
+	dir := demo(t, map[string]any{"host": "example.com"}, "host", "port")
+	edit(t, dir, "host: {}", "host: {required: true}")
+	r := mustRun(t, dir)
+	if fmt.Sprint(r.Parameters, r.Required) != "[host port] [host]" {
+		t.Errorf("got the parameters %v and required %v", r.Parameters, r.Required)
+	}
+	if _, err := Check(context.Background(), dir); err != nil {
+		t.Errorf("check: %v", err)
+	}
+	if err := Render(dir); err != nil {
+		t.Errorf("render: %v", err)
+	}
+	_, err := renderPackage(t, dir, `{}`)
+	wantError(t, err, "_values.host: ")
+	if _, err := renderPackage(t, dir, `config: values: host: "a.example.com"`); err != nil {
+		t.Error(err)
+	}
+
+	dir = demo(t, nil, "host")
+	edit(t, dir, "host: {}", "host: {required: true}")
+	_, err = Run(context.Background(), Options{Dir: dir})
+	wantError(t, err, "give an example in the values")
+}
+
+func TestSeparateCRDs(t *testing.T) {
+	dir := demo(t, nil, "host")
+	edit(t, dir, "module:", "separateCRDs: true\nmodule:")
+	if r := mustRun(t, dir); r.Objects != 5 {
+		t.Errorf("got %d objects, want 5", r.Objects)
+	}
+	if _, err := Check(context.Background(), dir); err != nil {
+		t.Errorf("check: %v", err)
+	}
+	if err := Render(dir); err != nil {
+		t.Errorf("render: %v", err)
+	}
+	for _, test := range []struct{ dir, fields, name, objects string }{
+		{".", `config: values: host: "x"`, "demo-app", "ConfigMap demo/demo, Deployment demo/demo, Service demo/demo, ServiceAccount demo/demo"},
+		{"crds", `annotations: a: "b"`, "demo-app-crds", "CustomResourceDefinition demos.example.com"},
+	} {
+		c, err := loadComponent(filepath.Join(dir, test.dir))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if name, _ := c.LookupPath(cue.ParsePath("taskSet.metadata.name")).String(); name != test.name {
+			t.Errorf("%s has the name %q, want %q", test.dir, name, test.name)
+		}
+		objs, err := renderPackage(t, filepath.Join(dir, test.dir), test.fields)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for kind, name := range objs.all() {
+			got = append(got, kind+" "+name)
+		}
+		if strings.Join(got, ", ") != test.objects {
+			t.Errorf("%s has %v, want %s", test.dir, got, test.objects)
+		}
+	}
+}
+
+// TestClusterCA is for the package that a person wrote. It has the interface of
+// the others.
+func TestClusterCA(t *testing.T) {
+	const dir = "../packages/cluster-ca"
+	b, err := os.ReadFile(dir + "/component.cue")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := strings.Replace(componentCUE, "package component", "package cluster_ca", 1)
+	if _, got, _ := strings.Cut(string(b), "\n\n"); got != want {
+		t.Errorf("%s/component.cue is not convert/component.cue: copy it again", dir)
+	}
+
+	objs, err := renderPackage(t, dir, `annotations: a: "b"`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := get(t, objs["Certificate"]["cert-manager/cluster-ca"], "spec.privateKey")
+	if fmt.Sprint(key) != "map[algorithm:ECDSA rotationPolicy:Never size:384]" {
+		t.Errorf("the key is %v", key)
+	}
+	for _, bad := range []string{`algorithm: "RSA"`, `size: 256`} {
+		_, err := renderPackage(t, dir, "config: privateKey: "+bad)
+		wantError(t, err, "conflicting values")
+	}
+}
+
 func TestPatchesAndExtra(t *testing.T) {
 	dir := demo(t, nil)
 	f, err := os.OpenFile(filepath.Join(dir, specFile), os.O_APPEND|os.O_WRONLY, 0)
