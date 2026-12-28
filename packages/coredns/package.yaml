@@ -11,7 +11,7 @@ upstream:
 helm:
   release: coredns
   namespace: kube-system
-  kubeVersion: v1.33.0
+  kubeVersion: v1.37.0
   values:
     fullnameOverride: coredns
     k8sAppLabelOverride: kube-dns

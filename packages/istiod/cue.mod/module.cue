@@ -2,7 +2,7 @@ module: "packages.holos.run/istiod@v0"
 language: version: "v0.17.1"
 source: kind:      "self"
 custom: "holos.run/package@v0": upstream: {
-	sha256:  "edcccc4801e8aa83a1a671aaf5abf9d3ebba1272b8700511020efd8327faea0d"
-	url:     "https://blob.istio.io/istio-release/charts/istiod-1.31.6.tgz"
-	version: "1.31.6"
+	sha256:  "a9dac4cecc539a40783b896ddca99f91de4293215a18ecab29aa09c64381c3c5"
+	url:     "https://blob.istio.io/istio-release/charts/istiod-1.32.2.tgz"
+	version: "1.32.2"
 }

@@ -29,6 +29,7 @@ func (r Result) report() string {
 	}{
 		{"Chart values that a site can set", r.Parameters},
 		{"Chart values that a site must set", r.Required},
+		{"Options that a site can turn on, each compared with upstream too, alone and with the others", r.Options},
 		{"Objects that `package.yaml` changes", r.Patched},
 		{"Objects that `package.yaml` adds", r.Extra},
 		{"Images that upstream names by a tag alone, with the digest that the package adds", r.Images},

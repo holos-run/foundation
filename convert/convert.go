@@ -50,6 +50,7 @@ type Result struct {
 	Objects    int
 	Parameters []string // the chart values that a site can set
 	Required   []string // those of them that a site must set
+	Options    []string // the options that a site can turn on
 	Patched    []string // the objects that package.yaml changes
 	Extra      []string // the objects that package.yaml adds
 	Hooks      []string // the Helm hooks, which the package leaves out
@@ -162,36 +163,56 @@ func convert(ctx context.Context, s Spec, digestsOf func(images []string) (diges
 	if err != nil {
 		return r, nil, err
 	}
-	objs, hooks, err := renderUpstream(ctx, s.Helm, upstream)
+	vs, err := s.variants()
 	if err != nil {
 		return r, nil, err
 	}
-	if err := s.customize(objs); err != nil {
-		return r, nil, err
+	refs := map[string]bool{} // the images without a digest
+	for _, v := range vs {
+		var hooks []string
+		if v.objs, hooks, err = renderUpstream(ctx, v.helm, upstream); err != nil {
+			return r, nil, v.error(err)
+		}
+		if err := s.customize(v.objs); err != nil {
+			return r, nil, v.error(err)
+		}
+		if err := refuseSecrets(v.objs); err != nil {
+			return r, nil, v.error(err)
+		}
+		for _, ref := range unpinned(v.objs) {
+			refs[ref] = true
+		}
+		r.Hooks = append(r.Hooks, hooks...)
+		if v == vs[0] {
+			r.Objects = v.objs.len()
+		}
 	}
-	if err := refuseSecrets(objs); err != nil {
-		return r, nil, err
-	}
+	// Those of all combinations of the options.
+	slices.Sort(r.Hooks)
+	r.Hooks = slices.Compact(r.Hooks)
 	var images digests // the ones that the package uses
-	if refs := unpinned(objs); len(refs) > 0 {
-		known, err := digestsOf(refs)
+	if len(refs) > 0 {
+		known, err := digestsOf(slices.Sorted(maps.Keys(refs)))
 		if err != nil {
 			return r, nil, err
 		}
 		images = digests{}
-		for _, ref := range refs {
+		for _, ref := range slices.Sorted(maps.Keys(refs)) {
 			if known[ref] != "" {
 				images[ref] = known[ref]
 				r.Images = append(r.Images, ref+"@"+known[ref])
 			}
 		}
-		pinImages(objs, images)
 	}
-	if err := checkImages(objs); err != nil {
-		return r, nil, err
+	for _, v := range vs {
+		pinImages(v.objs, images)
+		if err := checkImages(v.objs); err != nil {
+			return r, nil, v.error(err)
+		}
+		if v.want, err = v.objs.clone(); err != nil {
+			return r, nil, err
+		}
 	}
-	r.Hooks = hooks
-	r.Objects = objs.len()
 	for kind, byName := range s.Patches {
 		for name := range byName {
 			r.Patched = append(r.Patched, kind+" "+name)
@@ -207,14 +228,15 @@ func convert(ctx context.Context, s Spec, digestsOf func(images []string) (diges
 			r.Extra = append(r.Extra, kind+" "+name)
 		}
 	}
-	want, err := objs.clone()
-	if err != nil {
+	if s.Helm != nil {
+		r.Options = slices.Sorted(maps.Keys(s.Helm.Options))
+	}
+	if err := checkOptions(vs, r.Options); err != nil {
 		return r, nil, err
 	}
 
-	f := finder{}
+	var params []*parameter
 	probes := map[string]any{} // the values of the parameters that are the probes
-	var wantProbes objects
 	if s.Helm != nil && len(s.Helm.Parameters) > 0 {
 		chart, err := loader.LoadArchive(bytes.NewReader(upstream))
 		if err != nil {
@@ -224,34 +246,43 @@ func convert(ctx context.Context, s Spec, digestsOf func(images []string) (diges
 		if err != nil {
 			return r, nil, err
 		}
-		if f.params, err = newParameters(s.Helm, defaults); err != nil {
+		if params, err = newParameters(s.Helm, defaults); err != nil {
 			return r, nil, err
 		}
-		values, err := normalize(s.Helm.Values)
-		if err != nil {
-			return r, nil, err
-		}
-		for _, p := range f.params {
+		for _, p := range params {
 			r.Parameters = append(r.Parameters, p.path)
 			if p.required {
 				r.Required = append(r.Required, p.path)
 			}
-			set(values, p.path, p.probe)
 			set(probes, p.path, p.probe)
 		}
-		if wantProbes, _, err = render(ctx, s.Helm, upstream, values); err != nil {
-			return r, nil, fmt.Errorf("render with the probes: %w", err)
+		for _, v := range vs {
+			values, err := normalize(v.helm.Values)
+			if err != nil {
+				return r, nil, err
+			}
+			for _, p := range params {
+				set(values, p.path, p.probe)
+			}
+			if v.probes, _, err = render(ctx, v.helm, upstream, values); err != nil {
+				return r, nil, v.error(fmt.Errorf("render with the probes: %w", err))
+			}
+			if err := s.customize(v.probes); err != nil {
+				return r, nil, v.error(err)
+			}
+			pinImages(v.probes, images)
+			f := finder{params: params}
+			if err := f.find(v.objs, v.probes); err != nil {
+				return r, nil, v.error(err)
+			}
+			v.checksums = f.checksums
 		}
-		if err := s.customize(wantProbes); err != nil {
-			return r, nil, err
-		}
-		pinImages(wantProbes, images)
-		if err := f.find(objs, wantProbes); err != nil {
+		if err := checkParameters(params); err != nil {
 			return r, nil, err
 		}
 	}
 
-	files, err := packageFiles(s, objs, f.params)
+	files, err := packageFiles(s, vs, params)
 	if err != nil {
 		return r, nil, err
 	}
@@ -266,8 +297,8 @@ func convert(ctx context.Context, s Spec, digestsOf func(images []string) (diges
 		}
 	}
 
-	// Compare the package with upstream, first with the defaults and then with
-	// the probes in the parameters.
+	// Compare the package with upstream for each combination of the options, first with
+	// the defaults and then with the probes in the parameters.
 	dir, err := os.MkdirTemp("", "holospkg-")
 	if err != nil {
 		return r, nil, err
@@ -276,12 +307,14 @@ func convert(ctx context.Context, s Spec, digestsOf func(images []string) (diges
 	if err := writeFiles(dir, files); err != nil {
 		return r, nil, err
 	}
-	if err := compare(dir, s.examples(), want, nil); err != nil {
-		return r, nil, err
-	}
-	if wantProbes != nil {
-		if err := compare(dir, map[string]any{"values": probes}, wantProbes, f.checksums); err != nil {
-			return r, nil, fmt.Errorf("with the probes: %w", err)
+	for _, v := range vs {
+		if err := compare(dir, v.config(s.examples()), v.want, nil); err != nil {
+			return r, nil, v.error(err)
+		}
+		if v.probes != nil {
+			if err := compare(dir, v.config(map[string]any{"values": probes}), v.probes, v.checksums); err != nil {
+				return r, nil, v.error(fmt.Errorf("with the probes: %w", err))
+			}
 		}
 	}
 	return r, files, nil

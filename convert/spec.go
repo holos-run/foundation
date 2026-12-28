@@ -68,6 +68,9 @@ func (u Upstream) url() string { return u.expand(u.URL) }
 func (s Spec) expandValues() {
 	if s.Helm != nil {
 		s.Upstream.expandIn(s.Helm.Values)
+		for _, o := range s.Helm.Options {
+			s.Upstream.expandIn(o.Values)
+		}
 	}
 }
 
@@ -97,6 +100,8 @@ type Helm struct {
 	// Parameters are the chart values that a site can set, by their path in
 	// the values, such as service.clusterIP.
 	Parameters map[string]Parameter `json:"parameters"`
+	// Options are sets of values that a site can turn on, by a name of our own.
+	Options map[string]Option `json:"options"`
 }
 
 // Parameter is a chart value that a site can set. The package puts it where the

@@ -118,6 +118,30 @@ Istio's settings for the variant of a proxy, `imageType` and the annotation
 `sidecar.istio.io/proxyImageType`, do nothing with a digest. To run another proxy
 image, name the whole of it in the annotation `sidecar.istio.io/proxyImage`.
 
+### Options
+
+Some packages have options, which a site turns on with a bool. An option sets several
+chart values that belong together, and it can change what no parameter can, such as the
+containers of a pod. All are off by default. Cilium has two:
+
+| Option | What it is for |
+| --- | --- |
+| `talos` | Talos Linux, which mounts the cgroups itself and refuses the kernel capability `SYS_MODULE`, which Cilium asks for |
+| `l2Announcements` | a network that takes no routes from the cluster: Cilium answers ARP for the addresses of `LoadBalancer` Services |
+
+```cue
+import "packages.holos.run/cilium"
+
+components: "cilium": cilium.#Component & {
+	config: options: {talos: true, l2Announcements: true}
+	config: values: {
+		// KubePrism, the API server's address on each Talos node.
+		k8sServiceHost: "localhost"
+		k8sServicePort: 7445
+	}
+}
+```
+
 ### Use a whole layer
 
 A meta-package pulls in several packages whose versions were tested together, and
@@ -125,7 +149,7 @@ gives back the `taskSets` of all components, by name:
 
 | Meta-package | Components |
 | --- | --- |
-| `network-cilium` | `cilium`, `coredns`, `gateway-api`, `cert-manager-crds`, `cert-manager`, `cluster-ca` |
+| `network-cilium` | `cilium`, `cilium-resources`, `coredns`, `gateway-api`, `cert-manager-crds`, `cert-manager`, `cluster-ca` |
 | `network-istio` | `istio-base`, `istiod`, `istio-cni`, `ztunnel`, and the same ones without `cilium` |
 | `foundation-shoal` | everything in both |
 
@@ -149,6 +173,28 @@ CUE merges components by name, so a platform has one CoreDNS although both netwo
 packages ask for it. Settings that conflict stop the render. What a meta-package
 sets is a default, so a site can always set another value.
 
+`cilium-resources` has what a cluster needs from Cilium after Cilium runs. A person wrote
+it, in [`packages/network-cilium/resources`](packages/network-cilium/resources):
+
+- `ambientHostProbes` is on by default. It lets the probes of the kubelet reach the pods
+  of Istio's ambient mesh in a namespace whose `NetworkPolicy` refuses other traffic.
+- `loadBalancerIPPools` has the addresses that `LoadBalancer` Services get, by the name of
+  the pool.
+- `l2AnnouncementPolicies` says which nodes announce them, and on which interfaces. It
+  needs Cilium's option `l2Announcements`.
+
+```cue
+_foundation: foundation_shoal.#MetaPackage & {
+	config: components: {
+		cilium: config: options: l2Announcements: true
+		"cilium-resources": config: {
+			loadBalancerIPPools: ingress: blocks: [{start: "192.0.2.10", stop: "192.0.2.19"}]
+			l2AnnouncementPolicies: ingress: interfaces: ["^eth0$"]
+		}
+	}
+}
+```
+
 Holos does not order the installation. The meta-packages put the sync waves of
 Argo CD on the objects, from -40 to -10, for one `Application` that has the whole
 layer:
@@ -157,8 +203,12 @@ layer:
 | --- | --- |
 | -40 | the CRDs of Gateway API and cert-manager, and `istio-base` |
 | -30 | Cilium and CoreDNS |
-| -20 | cert-manager |
+| -20 | cert-manager and `cilium-resources` |
 | -10 | `cluster-ca`, Hubble's relay and certificates, and the rest of Istio |
+
+Cilium registers the types of `cilium-resources` when it starts. So these objects come in a
+later wave, and they have the sync option `SkipDryRunOnMissingResource=true`, since Argo CD
+could not plan the sync without it.
 
 This was tested on a new cluster with the sync option `ServerSideApply=true`, and
 with Argo CD on another cluster, since a new one has no network for it yet.
@@ -192,6 +242,11 @@ parameter of a chart value that a template compares with something, such as a
 `Service` type. Fix it in the values instead. A package also doesn't run the checks
 of the chart, so give a parameter a `pattern` when the chart refuses some values.
 
+For such a value, `package.yaml` can have an [option](#options), with a `description` and the
+`values` that it sets. The converter renders the chart with every combination of the
+options, and it writes the package only when the package gives the same objects as upstream
+in each of them. An option can't set a parameter, and one that changes nothing is refused.
+
 `convert` asks the registry of each image that upstream names by a tag alone for the
 digest of that tag, and puts it behind the tag. It does so every time, so a new version
 gets the digests of its own images. It refuses an image without a tag. That happens when
@@ -217,7 +272,8 @@ in one run. Give the directories, and the digests in the same order, with commas
 between them.
 
 `packages/cluster-ca` has no upstream, and a person wrote it. `check` only renders
-it. Such a package that has a required parameter also needs an `#Example`, a config
+it. The same holds for `packages/network-cilium/resources`, which is a part of
+`network-cilium` and has no module of its own. Such a package that has a required parameter also needs an `#Example`, a config
 that renders.
 
 `check` also refuses any package, a meta-package included, that does not write

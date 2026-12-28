@@ -3,15 +3,15 @@
 module: packages.holos.run/cilium@v0
 upstream:
   url: https://helm.cilium.io/cilium-{version}.tgz
-  version: 1.18.18
-  sha256: 459247e367a8c7a643328715f96b40c0bad1606022147a22812c5a95f325ed6e
+  version: 1.20.6
+  sha256: f7039072dc5b78e038aa6327deb37f6e74f9a0a659b9a2113e9616aab750d46a
   license:
     url: https://raw.githubusercontent.com/cilium/cilium/v{version}/LICENSE
     sha256: f096c31ac0fb2e66df5b7ec20049741ae15accd50c8cd4d100b4db6c9353f6aa
 helm:
   release: cilium
   namespace: kube-system
-  kubeVersion: v1.33.0
+  kubeVersion: v1.37.0
   values:
     routingMode: tunnel
     tunnelProtocol: vxlan
@@ -55,6 +55,37 @@ helm:
       required: true
     k8sServicePort: {}
     tunnelPort: {}
+  options:
+    talos:
+      description: |
+        The cluster runs Talos Linux, which mounts cgroup2 itself and refuses the
+        capability SYS_MODULE. Talos also serves the API server on each node: for that
+        address, set k8sServiceHost to localhost and k8sServicePort to 7445.
+      # https://docs.siderolabs.com/kubernetes-guides/cni/deploying-cilium
+      values:
+        cgroup:
+          autoMount:
+            enabled: false
+          hostRoot: /sys/fs/cgroup
+        securityContext:
+          capabilities:
+            # The chart's own lists without SYS_MODULE, and without SYSLOG, which
+            # Talos's guide leaves out too.
+            ciliumAgent: [CHOWN, KILL, NET_ADMIN, NET_RAW, IPC_LOCK, SYS_ADMIN, SYS_RESOURCE, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
+            cleanCiliumState: [NET_ADMIN, SYS_ADMIN, SYS_RESOURCE]
+    l2Announcements:
+      description: |
+        Cilium answers ARP for the addresses of Services, as a CiliumL2AnnouncementPolicy
+        says. The component cilium-resources of the package network-cilium has the policy
+        and the address pools.
+      values:
+        l2announcements:
+          enabled: true
+        # A node renews a lease through the API server for each Service that it
+        # announces, and the chart's limit of 10 and 20 is too low for that.
+        k8sClientRateLimit:
+          qps: 20
+          burst: 40
 # The chart has no value for the key's algorithm.
 patches:
   Certificate:

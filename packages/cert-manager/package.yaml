@@ -10,7 +10,7 @@ upstream:
 helm:
   release: cert-manager
   namespace: cert-manager
-  kubeVersion: v1.33.0
+  kubeVersion: v1.37.0
   values:
     crds:
       enabled: true

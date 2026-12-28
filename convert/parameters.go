@@ -156,12 +156,18 @@ func (f *finder) find(objs, probe objects) error {
 			f.fail(kind+" "+name, "appears")
 		}
 	}
-	for _, p := range f.params {
+	return errors.Join(f.errs...)
+}
+
+// checkParameters refuses a parameter that changes nothing in any variant.
+func checkParameters(params []*parameter) error {
+	var errs []error
+	for _, p := range params {
 		if p.hits == 0 {
-			f.errs = append(f.errs, fmt.Errorf("parameter %s changes nothing", p.path))
+			errs = append(errs, fmt.Errorf("parameter %s changes nothing", p.path))
 		}
 	}
-	return errors.Join(f.errs...)
+	return errors.Join(errs...)
 }
 
 func (f *finder) fail(at, what string) {
