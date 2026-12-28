@@ -1,0 +1,22 @@
+# The cluster's DNS. It takes the names and labels of the CoreDNS that kubeadm
+# installs, so that it can stand in for that one.
+module: packages.holos.run/coredns@v0
+upstream:
+  url: https://github.com/coredns/helm/releases/download/coredns-{version}/coredns-{version}.tgz
+  version: 1.48.2
+  sha256: 7543caa3d30ef91660bf4373384ef657e09fdb42133d4163b0792613c808a464
+helm:
+  release: coredns
+  namespace: kube-system
+  kubeVersion: v1.33.0
+  values:
+    fullnameOverride: coredns
+    k8sAppLabelOverride: kube-dns
+    priorityClassName: system-cluster-critical
+    service:
+      name: kube-dns
+      clusterIP: 10.96.0.10
+  parameters:
+    # The address that the kubelet gives to pods as their name server.
+    service.clusterIP:
+      probe: 10.1.2.3
