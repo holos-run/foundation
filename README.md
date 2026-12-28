@@ -326,8 +326,8 @@ go run ./cmd/holospkg publish -package packages/coredns -version v0.1.0
 release/cosign.sh sign packages.holos.run/coredns v0.1.0 <digest>
 ```
 
-The script reads the public key from `signing-keys/`, so put yours there for the
-test, and the private key and its password in `COSIGN_KEY` and `COSIGN_PASSWORD`.
+Give the script the file with your public key in `PUBLIC_KEY`, and the private key
+and its password in `COSIGN_KEY` and `COSIGN_PASSWORD`.
 
 ### The environment `release`
 
