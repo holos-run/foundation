@@ -26,7 +26,8 @@ package is and how a release is signed.
 - `signing-keys/`: the public key that releases are checked with. A change here
   goes together with the copy on holos.run.
 - `.github/workflows/dco.yml`: the shared DCO check, which `main` requires.
-- `.github/workflows/test.yml`: the Go tests, and `holospkg check -all`.
+- `test/`: tests of a package on a kind cluster, for one that Shoal does not test.
+- `.github/workflows/test.yml`: the Go tests, `holospkg check -all`, and `test/`.
 - `.github/workflows/convert.yml`: converts packages on demand and opens a pull
   request.
 - `.github/workflows/release.yml`: publishes and signs a package for a tag.
