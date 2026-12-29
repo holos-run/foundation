@@ -42,6 +42,8 @@ var (
 	// The name can be anything that ends in image. A value that a template makes has
 	// no match.
 	imageSetting = regexp.MustCompile(`(?i:image)["']?(?:=|:[ \t]*)["']?(` + referencePattern + `)`)
+	// What a setting such as --minsnapshotsonimage=250 has, which names no image.
+	number = regexp.MustCompile(`^[0-9]+$`)
 	// A reference with a registry and a tag, anywhere in a text. The first group keeps
 	// out the URLs.
 	imageReference = regexp.MustCompile(`(?:^|[^\w./:@-])((?:[\w-]+\.)+[\w-]+(?::\d+)?/[\w./-]*\w:\w(?:[\w.-]*\w)?(?:` + digestPattern + `)?)`)
@@ -72,10 +74,13 @@ func mapImagesIn(v any, replace func(string) string) any {
 			v[i] = mapImagesIn(x, replace)
 		}
 	case string:
-		for _, re := range []*regexp.Regexp{imageSetting, imageReference} {
-			v = replaceGroup(re, v, replace)
-		}
-		return v
+		v = replaceGroup(imageSetting, v, func(ref string) string {
+			if number.MatchString(ref) {
+				return ref
+			}
+			return replace(ref)
+		})
+		return replaceGroup(imageReference, v, replace)
 	}
 	return v
 }

@@ -29,6 +29,7 @@ func TestMapImages(t *testing.T) {
 		`image: "{{ .ProxyImage }}"`:                                  "",
 		"image: {{ .Values.global.proxy.image | quote }}":             "",
 		"image:\n  imageType: distroless":                             "",
+		"--minsnapshotsonimage=250":                                   "",
 		"imagePullPolicy: Always":                                     "",
 		`"image": ""`:                                                 "",
 		"see https://example.com/a:b and spiffe://cluster.local/ns:a": "",

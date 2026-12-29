@@ -142,6 +142,45 @@ components: "cilium": cilium.#Component & {
 }
 ```
 
+### Volumes from Ceph
+
+`ceph-csi-rbd` gives a cluster volumes from a Ceph cluster that exists already. It has the
+CSI driver for RBD, and the StorageClass `ceph-rbd`, which is the default one.
+
+```cue
+import "packages.holos.run/ceph-csi-rbd:ceph_csi_rbd"
+
+components: "ceph-csi-rbd": ceph_csi_rbd.#Component & {
+	config: values: {
+		// The addresses of the monitors, with commas between them.
+		monitors: "192.0.2.1:6789,192.0.2.2:6789,192.0.2.3:6789"
+		storageClass: {
+			clusterID: "00000000-0000-0000-0000-000000000000" // what ceph fsid prints
+			pool:      "example-rbd"
+		}
+	}
+}
+```
+
+- **The driver makes no pool and no user in Ceph.** Make both first. The user needs the
+  capabilities `mon 'profile rbd'`, `osd 'profile rbd pool=<pool>'` and
+  `mgr 'profile rbd pool=<pool>'`, so it reaches the images of that pool alone.
+- **The user's key comes from the site**, in the Secret `csi-rbd-secret` of the namespace
+  `ceph-csi-rbd`. It has the keys `userID`, the name without `client.`, and `userKey`.
+- **The processors decide the version.** The image of ceph-csi 3.18 and later needs
+  x86-64-v3, which has AVX2. This package stays on 3.17.
+- **The namespace allows privileged pods**, since the driver mounts volumes on the nodes.
+  Nothing else belongs there.
+- **Kubernetes cannot change the pool of a StorageClass.** To use another pool, delete the
+  StorageClass and apply the new one. The volumes that exist stay in their pool, so let
+  the user reach both pools for as long as there are any.
+- The driver takes port 8080 on each node for its metrics. Set another one with
+  `config: values: nodeplugin: httpMetrics: containerPort`.
+- To make another class the default one, set
+  `annotationsFor: StorageClass: "ceph-rbd": "storageclass.kubernetes.io/is-default-class": "false"`.
+- It has no snapshots. The container that makes them is left out, since it needs the types
+  of the snapshot controller.
+
 ### Use a whole layer
 
 A meta-package pulls in several packages whose versions were tested together, and
@@ -246,6 +285,10 @@ For such a value, `package.yaml` can have an [option](#options), with a `descrip
 `values` that it sets. The converter renders the chart with every combination of the
 options, and it writes the package only when the package gives the same objects as upstream
 in each of them. An option can't set a parameter, and one that changes nothing is refused.
+
+Neither can remove a container that the chart always has. For that, `patches` in
+`package.yaml` takes a list of `{name: <name>, $patch: delete}`, as
+[`packages/ceph-csi-rbd/package.yaml`](packages/ceph-csi-rbd/package.yaml) does.
 
 `convert` asks the registry of each image that upstream names by a tag alone for the
 digest of that tag, and puts it behind the tag. It does so every time, so a new version

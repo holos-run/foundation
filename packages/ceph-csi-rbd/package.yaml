@@ -1,0 +1,78 @@
+# Volumes from a Ceph cluster that exists already: the CSI driver for RBD, and the
+# default StorageClass. The driver makes no pool and no user in Ceph.
+#
+# A site puts the user and its key in the Secret ceph-csi-rbd/csi-rbd-secret, with the
+# keys userID, which is the name without "client.", and userKey.
+module: packages.holos.run/ceph-csi-rbd@v0
+upstream:
+  url: https://ceph.github.io/csi-charts/rbd/ceph-csi-rbd-{version}.tgz
+  # The image of 3.18 and later needs a processor with x86-64-v3, which has AVX2.
+  version: 3.17.2
+  sha256: 91ad992a6bc787c8b8e65b1119048f09624812ec22e50193ab1a46560d745b6f
+  license:
+    url: https://raw.githubusercontent.com/ceph/ceph-csi/v{version}/LICENSE
+    sha256: 0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594
+helm:
+  release: ceph-csi-rbd
+  namespace: ceph-csi-rbd
+  kubeVersion: v1.37.0
+  values:
+    # Not a value of the chart. The ConfigMap below uses it.
+    monitors: 192.0.2.1:6789,192.0.2.2:6789,192.0.2.3:6789
+    storageClass:
+      create: true
+      name: ceph-rbd
+      annotations:
+        storageclass.kubernetes.io/is-default-class: "true"
+      clusterID: 00000000-0000-0000-0000-000000000000
+      pool: example-rbd
+      # What the kernel's RBD client can map. The chart has layering alone.
+      imageFeatures: layering,exclusive-lock,object-map,fast-diff
+    # The chart's own ConfigMap has the monitors as a list, which can't be a parameter.
+    # The driver joins the list with commas, so one text with commas is the same.
+    externallyManagedConfigmap: true
+    extraDeploy:
+      - apiVersion: v1
+        kind: ConfigMap
+        metadata:
+          name: ceph-csi-config
+          namespace: ceph-csi-rbd
+        data:
+          config.json: '[{"clusterID":"{{ .Values.storageClass.clusterID }}","monitors":["{{ .Values.monitors }}"]}]'
+          cluster-mapping.json: "[]"
+  parameters:
+    # The monitors of the Ceph cluster, as <address>:<port> with commas between them.
+    monitors:
+      required: true
+      probe: 198.51.100.1:6789,198.51.100.2:6789
+      pattern: ^[^,\s]+:[0-9]+(,[^,\s]+:[0-9]+)*$
+    # The fsid of the Ceph cluster.
+    storageClass.clusterID:
+      required: true
+      probe: 11111111-2222-3333-4444-555555555555
+      pattern: ^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$
+    storageClass.pool:
+      required: true
+      pattern: ^\S+$
+    # The driver's pod on each node uses the network of the node, so no other pod there can
+    # take this port.
+    nodeplugin.httpMetrics.containerPort: {}
+# The snapshotter needs the types of the snapshot controller, which this package does not
+# have. Without them, it logs an error every few seconds.
+patches:
+  Deployment:
+    ceph-csi-rbd/ceph-csi-rbd-provisioner:
+      spec:
+        template:
+          spec:
+            containers:
+              - name: csi-snapshotter
+                $patch: delete
+extra:
+  - apiVersion: v1
+    kind: Namespace
+    metadata:
+      name: ceph-csi-rbd
+      labels:
+        # The driver mounts volumes on the node, so its pods are privileged.
+        pod-security.kubernetes.io/enforce: privileged

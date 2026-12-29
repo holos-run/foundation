@@ -109,6 +109,12 @@ func (s Spec) customize(objs objects) error {
 			if err != nil {
 				return err
 			}
+			if err := remove(o, p); err != nil {
+				return fmt.Errorf("patches: %s %s: %w", kind, name, err)
+			}
+			if hasDirective(p) {
+				return fmt.Errorf("patches: %s %s: a $patch is where it does nothing: only an item of a list that upstream has can be deleted", kind, name)
+			}
 			merge(o, p)
 		}
 	}
@@ -134,6 +140,69 @@ func normalize(o map[string]any) (map[string]any, error) {
 		return nil, err
 	}
 	return parseObject(b)
+}
+
+// remove takes out of the lists in o what the patch deletes, and takes that out of the
+// patch. As in a strategic merge patch, a list has {name: <name>, $patch: delete}, such as
+// for a container that no chart value turns off.
+func remove(o, patch map[string]any) error {
+	for _, k := range slices.Sorted(maps.Keys(patch)) {
+		switch v := patch[k].(type) {
+		case map[string]any:
+			if next, ok := o[k].(map[string]any); ok {
+				if err := remove(next, v); err != nil {
+					return err
+				}
+			}
+		case []any:
+			names := map[string]bool{}
+			for _, x := range v {
+				if m, _ := x.(map[string]any); m["$patch"] == "delete" {
+					name, _ := m["name"].(string)
+					if name == "" {
+						return fmt.Errorf("%s: $patch: delete needs the name of the item", k)
+					}
+					names[name] = true
+				}
+			}
+			if len(names) == 0 {
+				continue
+			}
+			if len(names) != len(v) {
+				return fmt.Errorf("%s: a list with $patch: delete has nothing else, and each name once", k)
+			}
+			list, _ := o[k].([]any)
+			kept := slices.DeleteFunc(slices.Clone(list), func(x any) bool {
+				m, _ := x.(map[string]any)
+				name, _ := m["name"].(string)
+				return names[name]
+			})
+			if len(list)-len(kept) != len(names) {
+				return fmt.Errorf("%s: upstream does not have every item that $patch: delete names", k)
+			}
+			o[k] = kept
+			delete(patch, k)
+		}
+	}
+	return nil
+}
+
+// hasDirective says whether a $patch is left, which merge would write into the object.
+func hasDirective(v any) bool {
+	switch v := v.(type) {
+	case map[string]any:
+		if _, ok := v["$patch"]; ok {
+			return true
+		}
+		for _, x := range v {
+			if hasDirective(x) {
+				return true
+			}
+		}
+	case []any:
+		return slices.ContainsFunc(v, hasDirective)
+	}
+	return false
 }
 
 func merge(dst, src map[string]any) {
