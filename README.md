@@ -47,8 +47,9 @@ components: "coredns": coredns.#Component & {
 A required parameter has no default, since only the site knows the value. Without
 it, the render stops and names it. Cilium's `k8sServiceHost` is one.
 
-A package has one component, except `cert-manager` and `external-secrets`. Their CRDs are
-a component of their own, so that a site can deploy them first. Both have the same fields:
+A package has one component, except `cert-manager`, `external-secrets` and `argo-cd`. Their
+CRDs are a component of their own, so that a site can deploy them first. All have the same
+fields:
 
 ```cue
 import (
@@ -212,6 +213,60 @@ components: "external-secrets": external_secrets.#Component
   `ExternalSecret` or a store. The Secrets that exist stay. The webhook has one replica, and
   a site can set more.
 
+### A cluster that follows a Git repository
+
+`argo-cd` has [Argo CD](https://argo-cd.readthedocs.io), and `argo-cd-apps` tells it what to apply:
+one `Application` for each layer of the cluster, and the `Application` `root`, which has the
+others and itself. So a merge changes the cluster, Argo CD included.
+
+```cue
+import (
+	argo_cd_crds "packages.holos.run/argo-cd/crds"
+	"packages.holos.run/argo-cd:argo_cd"
+	"packages.holos.run/argo-cd-apps:argo_cd_apps"
+)
+
+let Keep = {"argocd.argoproj.io/sync-options": "Prune=false,Delete=false"}
+
+components: "argo-cd-crds": argo_cd_crds.#Component
+components: "argo-cd": argo_cd.#Component & {annotations: Keep}
+components: "argo-cd-apps": argo_cd_apps.#Component & {
+	config: {
+		repoURL: "git@github.com:example/site.git"
+		// The names of the components, which are directories in deploy/.
+		applications: networking: components: ["cilium", "coredns"]
+		applications: management: {
+			components: ["argo-cd-crds", "argo-cd"]
+			prune: true
+		}
+	}
+}
+```
+
+- **A person applies the first time.** Apply the components server-side as the field manager
+  `argocd-controller`, then the `AppProject` and the `Application` `root`. Argo CD takes over
+  what is there, and no pod restarts: it only adds its annotation
+  `argocd.argoproj.io/tracking-id`.
+- **A change by hand is put back** in every layer, when it is to a field that Git sets.
+- **A sync that never gets healthy ends after 30 minutes.** Until then Argo CD applies no other
+  commit of that layer. `argocd app terminate-op` ends it at once. Argo CD does not try a
+  commit again whose sync ended that way: `argocd app sync` does, and so does the next commit.
+- **Argo CD deletes nothing that Git no longer has, unless the layer has `prune: true`.** Even
+  then it keeps an object with the sync option `Prune=false`. Set that on Argo CD itself, as above,
+  on namespaces, and on what holds data. The CRDs of Argo CD have it already.
+- **Deleting an `Application` leaves its objects**, also when a person asks to delete them too. To
+  remove a layer, take it out of the config, since `root` makes an `Application` again that Git
+  still has. After the merge, delete the `Application` and then its objects by hand.
+- **To move a component out of a layer with `prune: true`,** first turn `prune` off, in a merge of
+  its own. Otherwise Argo CD can delete the objects before the other layer has them.
+- **A private repository needs a key** in a `Secret` with the label
+  `argocd.argoproj.io/secret-type: repository`. The site does not commit it.
+- `ignoreDifferences` has the fields that a sync leaves alone, such as the data of a `Secret` that
+  a person fills.
+- Put components whose [sync waves](#use-a-whole-layer) belong together in one `Application`.
+- It comes without Dex and without notifications. Until a site sets up sign-in, the way in is
+  `kubectl port-forward` and the user `admin`.
+
 ### Use a whole layer
 
 A meta-package pulls in several packages whose versions were tested together, and
@@ -331,6 +386,8 @@ see a name that is only in the code of a program, so look for one when you add a
 
 It renders charts with the Helm library in `go.mod`, so nothing else has to be
 installed. It leaves Helm hooks out, and names them in the pull request.
+[`packages/argo-cd/package.yaml`](packages/argo-cd/package.yaml) shows how to keep one that a chart
+needs, as a hook of Argo CD.
 
 ```shell
 export CUE_REGISTRY=packages.holos.run=quay.io/holos-run
@@ -357,6 +414,10 @@ an image without a digest.
 [`test/external-secrets.sh`](test/external-secrets.sh) installs `external-secrets` from your clone
 on a new kind cluster, makes a Secret with a generated password, and removes the cluster. It takes
 about two minutes, and every pull request runs it.
+
+[`test/argo-cd.sh`](test/argo-cd.sh) does the same for `argo-cd` and `argo-cd-apps`. It applies a
+small site by hand, lets Argo CD take it over from a Git server, and tries each promise
+[above](#a-cluster-that-follows-a-git-repository), in about three minutes.
 
 ### On GitHub
 

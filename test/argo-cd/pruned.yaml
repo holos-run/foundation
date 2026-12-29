@@ -1,0 +1,7 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: pruned
+  namespace: demo
+data:
+  value: one
