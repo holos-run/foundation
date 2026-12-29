@@ -249,13 +249,16 @@ components: "argo-cd-apps": argo_cd_apps.#Component & {
   `argocd.argoproj.io/tracking-id`.
 - **A change by hand is put back** in every layer, when it is to a field that Git sets.
 - **A sync that never gets healthy ends after 30 minutes.** Until then Argo CD applies no other
-  commit of that layer. `argocd app terminate-op` ends it at once. Then Argo CD waits for the next
-  commit.
+  commit of that layer. `argocd app terminate-op` ends it at once. Argo CD does not try a
+  commit again whose sync ended that way: `argocd app sync` does, and so does the next commit.
 - **Argo CD deletes nothing that Git no longer has, unless the layer has `prune: true`.** Even
   then it keeps an object with the sync option `Prune=false`. Set that on Argo CD itself, as above,
   on namespaces, and on what holds data. The CRDs of Argo CD have it already.
 - **Deleting an `Application` leaves its objects**, also when a person asks to delete them too. To
-  remove a layer, delete its `Application` and then its objects by hand.
+  remove a layer, take it out of the config, since `root` makes an `Application` again that Git
+  still has. After the merge, delete the `Application` and then its objects by hand.
+- **To move a component out of a layer with `prune: true`,** first turn `prune` off, in a merge of
+  its own. Otherwise Argo CD can delete the objects before the other layer has them.
 - **A private repository needs a key** in a `Secret` with the label
   `argocd.argoproj.io/secret-type: repository`. The site does not commit it.
 - `ignoreDifferences` has the fields that a sync leaves alone, such as the data of a `Secret` that
