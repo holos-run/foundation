@@ -881,3 +881,37 @@ extra:
 		t.Errorf("there is no Namespace")
 	}
 }
+
+// TestPatchDeletes takes a container out of a Deployment.
+func TestPatchDeletes(t *testing.T) {
+	const sidecar = "{name: sidecar, $patch: delete}"
+	dir := demo(t, nil)
+	f, err := os.OpenFile(filepath.Join(dir, specFile), os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Fprintf(f, "\npatches:\n  Deployment:\n    demo/demo: {spec: {template: {spec: {containers: [%s]}}}}\n", sidecar)
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	mustRun(t, dir)
+	objs, err := renderPackage(t, dir, `{}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	containers := get(t, objs["Deployment"]["demo/demo"], "spec.template.spec.containers").([]any)
+	if len(containers) != 1 || containers[0].(map[string]any)["name"] != "demo" {
+		t.Errorf("got the containers %v, want demo alone", containers)
+	}
+
+	old := sidecar
+	for _, test := range []struct{ list, want string }{
+		{"{name: gone, $patch: delete}", "upstream does not have every item"},
+		{sidecar + ", {name: demo}", "has nothing else"},
+	} {
+		edit(t, dir, "["+old+"]", "["+test.list+"]")
+		old = test.list
+		_, err := Run(context.Background(), Options{Dir: dir, ResolveImage: testDigest})
+		wantError(t, err, test.want)
+	}
+}
