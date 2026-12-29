@@ -53,6 +53,10 @@ helm:
       pattern: ^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$
     storageClass.pool:
       required: true
+      pattern: ^\S+$
+    # The driver's pod on each node uses the network of the node, so no other pod there can
+    # take this port.
+    nodeplugin.httpMetrics.containerPort: {}
 # The snapshotter needs the types of the snapshot controller, which this package does not
 # have. Without them, it logs an error every few seconds.
 patches:

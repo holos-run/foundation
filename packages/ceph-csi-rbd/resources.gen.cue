@@ -10,11 +10,15 @@ package ceph_csi_rbd
 	values: {
 		// Only the site knows it, so it has no default.
 		monitors!: =~#"^[^"\\\n]*$"# & =~"^[^,\\s]+:[0-9]+(,[^,\\s]+:[0-9]+)*$"
+		nodeplugin: httpMetrics: {
+			// Upstream: 8080
+			containerPort?: int
+		}
 		storageClass: {
 			// Only the site knows it, so it has no default.
 			clusterID!: =~#"^[^"\\\n]*$"# & =~"^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$"
 			// Only the site knows it, so it has no default.
-			pool!: string
+			pool!: string & =~"^\\S+$"
 		}
 	}
 	workloads: {
@@ -94,6 +98,7 @@ package ceph_csi_rbd
 	_config: _
 	_values: {
 		monitors: _config.values.monitors
+		nodeplugin: httpMetrics: containerPort: [if _config.values.nodeplugin.httpMetrics.containerPort != _|_ {_config.values.nodeplugin.httpMetrics.containerPort}, 8080][0]
 		storageClass: {
 			clusterID: _config.values.storageClass.clusterID
 			pool:      _config.values.storageClass.pool
@@ -501,7 +506,7 @@ package ceph_csi_rbd
 								name:      "registration-dir"
 							}]
 						}, {
-							args: ["--type=liveness", "--endpoint=$(CSI_ENDPOINT)", "--metricsport=8080", "--metricspath=/metrics", "--polltime=60s", "--timeout=3s"]
+							args: ["--type=liveness", "--endpoint=$(CSI_ENDPOINT)", "--metricsport=\(_values.nodeplugin.httpMetrics.containerPort)", "--metricspath=/metrics", "--polltime=60s", "--timeout=3s"]
 							env: [{
 								name:  "CSI_ENDPOINT"
 								value: "unix:///csi/csi.sock"
@@ -513,7 +518,7 @@ package ceph_csi_rbd
 							imagePullPolicy: "IfNotPresent"
 							name:            "liveness-prometheus"
 							ports: [{
-								containerPort: 8080
+								containerPort: _values.nodeplugin.httpMetrics.containerPort
 								name:          "metrics"
 								protocol:      "TCP"
 							}]
@@ -924,7 +929,7 @@ package ceph_csi_rbd
 					ports: [{
 						name:       "http-metrics"
 						port:       8080
-						targetPort: 8080
+						targetPort: _values.nodeplugin.httpMetrics.containerPort
 					}]
 					selector: {
 						app:       "ceph-csi-rbd"

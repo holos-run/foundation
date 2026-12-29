@@ -162,8 +162,9 @@ components: "ceph-csi-rbd": ceph_csi_rbd.#Component & {
 }
 ```
 
-- **The driver makes no pool and no user in Ceph.** Make both first, with a user whose
-  capabilities are `profile rbd` for that pool alone.
+- **The driver makes no pool and no user in Ceph.** Make both first. The user needs the
+  capabilities `mon 'profile rbd'`, `osd 'profile rbd pool=<pool>'` and
+  `mgr 'profile rbd pool=<pool>'`, so it reaches the images of that pool alone.
 - **The user's key comes from the site**, in the Secret `csi-rbd-secret` of the namespace
   `ceph-csi-rbd`. It has the keys `userID`, the name without `client.`, and `userKey`.
 - **The processors decide the version.** The image of ceph-csi 3.18 and later needs
@@ -171,7 +172,10 @@ components: "ceph-csi-rbd": ceph_csi_rbd.#Component & {
 - **The namespace allows privileged pods**, since the driver mounts volumes on the nodes.
   Nothing else belongs there.
 - **Kubernetes cannot change the pool of a StorageClass.** To use another pool, delete the
-  StorageClass and apply the new one. The volumes that exist stay in their pool.
+  StorageClass and apply the new one. The volumes that exist stay in their pool, so let
+  the user reach both pools for as long as there are any.
+- The driver takes port 8080 on each node for its metrics. Set another one with
+  `config: values: nodeplugin: httpMetrics: containerPort`.
 - To make another class the default one, set
   `annotationsFor: StorageClass: "ceph-rbd": "storageclass.kubernetes.io/is-default-class": "false"`.
 - It has no snapshots. The container that makes them is left out, since it needs the types

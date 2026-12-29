@@ -908,6 +908,9 @@ func TestPatchDeletes(t *testing.T) {
 	for _, test := range []struct{ list, want string }{
 		{"{name: gone, $patch: delete}", "upstream does not have every item"},
 		{sidecar + ", {name: demo}", "has nothing else"},
+		{"{image: a, $patch: delete}", "needs the name"},
+		{"{name: [a], $patch: delete}", "needs the name"},
+		{"{name: demo, env: [{name: A, $patch: delete}]}", "does nothing"},
 	} {
 		edit(t, dir, "["+old+"]", "["+test.list+"]")
 		old = test.list

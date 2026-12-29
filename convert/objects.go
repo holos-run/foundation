@@ -112,6 +112,9 @@ func (s Spec) customize(objs objects) error {
 			if err := remove(o, p); err != nil {
 				return fmt.Errorf("patches: %s %s: %w", kind, name, err)
 			}
+			if hasDirective(p) {
+				return fmt.Errorf("patches: %s %s: a $patch is where it does nothing: only an item of a list that upstream has can be deleted", kind, name)
+			}
 			merge(o, p)
 		}
 	}
@@ -152,10 +155,14 @@ func remove(o, patch map[string]any) error {
 				}
 			}
 		case []any:
-			names := map[any]bool{}
+			names := map[string]bool{}
 			for _, x := range v {
 				if m, _ := x.(map[string]any); m["$patch"] == "delete" {
-					names[m["name"]] = true
+					name, _ := m["name"].(string)
+					if name == "" {
+						return fmt.Errorf("%s: $patch: delete needs the name of the item", k)
+					}
+					names[name] = true
 				}
 			}
 			if len(names) == 0 {
@@ -166,8 +173,9 @@ func remove(o, patch map[string]any) error {
 			}
 			list, _ := o[k].([]any)
 			kept := slices.DeleteFunc(slices.Clone(list), func(x any) bool {
-				m, ok := x.(map[string]any)
-				return ok && names[m["name"]]
+				m, _ := x.(map[string]any)
+				name, _ := m["name"].(string)
+				return names[name]
 			})
 			if len(list)-len(kept) != len(names) {
 				return fmt.Errorf("%s: upstream does not have every item that $patch: delete names", k)
@@ -177,6 +185,24 @@ func remove(o, patch map[string]any) error {
 		}
 	}
 	return nil
+}
+
+// hasDirective says whether a $patch is left, which merge would write into the object.
+func hasDirective(v any) bool {
+	switch v := v.(type) {
+	case map[string]any:
+		if _, ok := v["$patch"]; ok {
+			return true
+		}
+		for _, x := range v {
+			if hasDirective(x) {
+				return true
+			}
+		}
+	case []any:
+		return slices.ContainsFunc(v, hasDirective)
+	}
+	return false
 }
 
 func merge(dst, src map[string]any) {
