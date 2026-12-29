@@ -1,0 +1,5 @@
+The Holos foundation
+Copyright 2026 Holos Distributes, Inc.
+
+Holos made this package from https://github.com/external-secrets/external-secrets/releases/download/helm-chart-3.0.0/external-secrets-3.0.0.tgz
+and changed it. The license of that file is in upstream/LICENSE.

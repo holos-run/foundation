@@ -47,8 +47,8 @@ components: "coredns": coredns.#Component & {
 A required parameter has no default, since only the site knows the value. Without
 it, the render stops and names it. Cilium's `k8sServiceHost` is one.
 
-A package has one component, except `cert-manager`. Its CRDs are a component of
-their own, so that a site can deploy them first. Both have the same fields:
+A package has one component, except `cert-manager` and `external-secrets`. Their CRDs are
+a component of their own, so that a site can deploy them first. Both have the same fields:
 
 ```cue
 import (
@@ -180,6 +180,37 @@ components: "ceph-csi-rbd": ceph_csi_rbd.#Component & {
   `annotationsFor: StorageClass: "ceph-rbd": "storageclass.kubernetes.io/is-default-class": "false"`.
 - It has no snapshots. The container that makes them is left out, since it needs the types
   of the snapshot controller.
+
+### Secrets from generators and stores
+
+`external-secrets` has [External Secrets](https://external-secrets.io), which makes a `Secret`
+from a store outside the cluster or from a generator, such as a new password. It needs the
+packages `cert-manager` and `cluster-ca`, which issue the certificate of its webhook. Its CRDs
+are a component of their own, as those of cert-manager are:
+
+```cue
+import (
+	"packages.holos.run/external-secrets/crds"
+	"packages.holos.run/external-secrets:external_secrets"
+)
+
+components: "external-secrets-crds": crds.#Component
+components: "external-secrets": external_secrets.#Component
+```
+
+- **Apply it server-side.** Two of its CRDs are close to the size that the annotation of
+  `kubectl apply` can have, and a later version can pass it.
+- **It has no store.** A `SecretStore` or a generator comes from the site.
+- **Whoever can make an `ExternalSecret` in a namespace can use its stores and generators,**
+  and also every `ClusterGenerator` and every `ClusterSecretStore`. The Kubernetes roles
+  `edit` and `admin` can make one, and a `PushSecret`, which writes to a store. So limit a
+  `ClusterSecretStore` to its namespaces with `conditions`.
+- `edit` and `admin` cannot change a store or a generator. For that, bind the ClusterRole
+  `external-secrets-platform-admin`.
+- The controller elects a leader, so a site can set more than one replica.
+- While the webhook does not run, the API server refuses to change or delete an
+  `ExternalSecret` or a store. The Secrets that exist stay. The webhook has one replica, and
+  a site can set more.
 
 ### Use a whole layer
 
@@ -322,6 +353,10 @@ that renders.
 `check` also refuses any package, a meta-package included, that does not write
 [one file for each object](#one-file-for-each-object) with its defaults, or that names
 an image without a digest.
+
+[`test/external-secrets.sh`](test/external-secrets.sh) installs `external-secrets` from your clone
+on a new kind cluster, makes a Secret with a generated password, and removes the cluster. It takes
+about two minutes, and every pull request runs it.
 
 ### On GitHub
 

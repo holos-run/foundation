@@ -1,0 +1,40 @@
+# External Secrets, which makes Secrets from the stores of a site and from generators,
+# such as a new password.
+module: packages.holos.run/external-secrets@v0
+upstream:
+  # https://charts.external-secrets.io has the same file.
+  url: https://github.com/external-secrets/external-secrets/releases/download/helm-chart-{version}/external-secrets-{version}.tgz
+  version: 3.0.0
+  sha256: 94fd12937d82a2c26b809b1bf4b1d1425f89ee10d9e9ff420d45891f3cbed56a
+  license:
+    url: https://raw.githubusercontent.com/external-secrets/external-secrets/v{version}/LICENSE
+    sha256: 58d1e17ffe5109a7ae296caafcadfdbe6a7d176f0bc4ab01e12a689b0499d8bd
+helm:
+  release: external-secrets
+  namespace: external-secrets
+  kubeVersion: v1.37.0
+  values:
+    # Two controllers would work on the same objects. With this, a site can set any
+    # number of replicas, and a rollout has one at work too.
+    leaderElect: true
+    webhook:
+      # Instead of the chart's own controller for the certificate, which reads and writes
+      # the Secrets of the whole cluster.
+      certManager:
+        enabled: true
+        cert:
+          # The issuer of the package cluster-ca.
+          issuerRef:
+            group: cert-manager.io
+            kind: ClusterIssuer
+            name: cluster-ca
+          privateKey:
+            algorithm: ECDSA
+            size: 384
+            rotationPolicy: Always
+separateCRDs: true
+extra:
+  - apiVersion: v1
+    kind: Namespace
+    metadata:
+      name: external-secrets
