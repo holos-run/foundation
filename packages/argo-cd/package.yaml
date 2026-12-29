@@ -1,0 +1,53 @@
+# Argo CD, which applies what a Git repository has to the cluster. The package argo-cd-apps
+# has the Applications.
+module: packages.holos.run/argo-cd@v0
+upstream:
+  url: https://github.com/argoproj/argo-helm/releases/download/argo-cd-{version}/argo-cd-{version}.tgz
+  version: 10.20.14
+  sha256: 7968492da54e6185dfcdb87d51b15cea29b8a07025e263111d20bc77a2e5fb43
+  license:
+    url: https://raw.githubusercontent.com/argoproj/argo-helm/argo-cd-{version}/LICENSE
+    sha256: c996fc213c94f4a4a838407d355b081226caa7b103a4f239bb87fb8f1d8e3a60
+helm:
+  release: argocd
+  namespace: argocd
+  kubeVersion: v1.37.0
+  values:
+    crds:
+      # Pruning a CRD deletes every Application, so only a person deletes one.
+      annotations:
+        argocd.argoproj.io/sync-options: ServerSideApply=true,Prune=false,Delete=false
+    configs:
+      params:
+        # A sync waits until what it applied is healthy, and Argo CD applies no other commit
+        # meanwhile. So a sync that never gets there ends after 30 minutes, and Argo CD goes
+        # on with the next commit, which can have the repair.
+        controller.sync.timeout.seconds: "1800"
+    # Sign-in without Dex: the local admin, or a provider that Argo CD talks to itself.
+    dex:
+      enabled: false
+    notifications:
+      enabled: false
+    # The chart makes the password of Redis in a Helm hook, and a package leaves those out.
+    # These are the four objects of that hook, from the chart's own templates. The Job is a
+    # hook of Argo CD, which makes it again at each sync, since Kubernetes cannot change the
+    # image of a Job. It leaves a password that exists alone.
+    extraObjects:
+      - |
+        {{- $files := printf "%s/redis-secret-init" $.Template.BasePath }}
+        {{- range list "serviceaccount" "role" "rolebinding" "job" }}
+        {{- $o := include (printf "%s/%s.yaml" $files .) $ | fromYaml }}
+        {{- $_ := unset $o.metadata "annotations" }}
+        {{- if eq . "job" }}
+        {{- $_ := set $o.metadata "annotations" (dict "argocd.argoproj.io/hook" "Sync" "argocd.argoproj.io/hook-delete-policy" "BeforeHookCreation,HookSucceeded") }}
+        {{- $_ := unset $o.spec "ttlSecondsAfterFinished" }}
+        {{- end }}
+        ---
+        {{ toYaml $o }}
+        {{- end }}
+separateCRDs: true
+extra:
+  - apiVersion: v1
+    kind: Namespace
+    metadata:
+      name: argocd

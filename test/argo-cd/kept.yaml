@@ -1,0 +1,7 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: kept
+  namespace: demo
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false

@@ -16,6 +16,7 @@ package is and how a release is signed.
   nothing but cosign may run beside the key.
 - `packages/cluster-ca/`: a package that a person wrote. Its `component.cue` is a
   copy of `convert/component.cue`, so change both.
+- `packages/argo-cd-apps/`: a package that a person wrote too, with a copy of the same file.
 - `packages/network-cilium/resources/`: the component `cilium-resources`, which a
   person wrote. It is a part of the module `network-cilium`, and it has a copy too.
 - `packages/network-cilium/`, `network-istio/`, `foundation-shoal/`: the

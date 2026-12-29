@@ -850,6 +850,33 @@ func TestClusterCA(t *testing.T) {
 	}
 }
 
+// TestArgoCDApps is for the other package that a person wrote.
+func TestArgoCDApps(t *testing.T) {
+	const dir = "../packages/argo-cd-apps"
+	checkComponentCopy(t, dir, "argo_cd_apps")
+
+	const config = `config: {repoURL: "https://git.example.com/site.git", applications: base: components: ["cilium", "coredns"]}`
+	objs, err := renderPackage(t, dir, config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]string{"base": "{cilium/*,coredns/*}", "root": "{argo-cd-apps/*}"} {
+		app := objs["Application"]["argocd/"+name]
+		if got := get(t, app, "spec.source.directory.include"); got != want {
+			t.Errorf("%s reads %v, want %s", name, got, want)
+		}
+		// Without prune, Argo CD deletes nothing.
+		if got := fmt.Sprint(get(t, app, "spec.syncPolicy.automated")); got != "map[selfHeal:true]" {
+			t.Errorf("the automation of %s is %s", name, got)
+		}
+	}
+	for _, bad := range []string{`root: components: ["cilium"]`, `more: components: ["*"]`, `more: components: []`} {
+		if _, err := renderPackage(t, dir, config+"\nconfig: applications: "+bad); err == nil {
+			t.Errorf("%s renders", bad)
+		}
+	}
+}
+
 func TestPatchesAndExtra(t *testing.T) {
 	dir := demo(t, nil)
 	f, err := os.OpenFile(filepath.Join(dir, specFile), os.O_APPEND|os.O_WRONLY, 0)
