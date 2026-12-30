@@ -114,7 +114,7 @@ func runCheck(ctx context.Context, args []string) error {
 				errs = append(errs, fmt.Errorf("%s: %w", d, err))
 				continue
 			}
-			fmt.Printf("%s: it renders, and a person wrote it\n", filepath.Base(d))
+			fmt.Printf("%s: it passes, and a person wrote it\n", filepath.Base(d))
 			continue
 		}
 		r, err := convert.Check(ctx, d)

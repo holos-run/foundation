@@ -361,7 +361,8 @@ func IsConverted(dir string) bool {
 // names an image without a digest. A required parameter has the example of
 // package.yaml, or that of #Example in a package that a person wrote. It is for any
 // package, also one that a person wrote. The dependencies of a meta-package come from
-// the registry.
+// the registry. The shared module with the shape has no objects, so it only has to
+// compile.
 func Render(dir string, registry modconfig.Registry) error {
 	pkg, err := loadPackage(dir, registry)
 	if err != nil {
@@ -383,6 +384,9 @@ func Render(dir string, registry modconfig.Registry) error {
 	if err != nil {
 		return err
 	}
+	if isShape(pkg) {
+		components = components[1:] // It has no objects until a package fills it.
+	}
 	for _, c := range components {
 		if err := checkSlice(c); err != nil {
 			return err
@@ -392,6 +396,16 @@ func Render(dir string, registry modconfig.Registry) error {
 		}
 	}
 	return nil
+}
+
+// shapeModule is the module that has the shape of every package.
+const shapeModule = "packages.holos.run/package"
+
+// isShape reports whether the CUE package is the root of shapeModule. It goes by the
+// exact path, so that no other package gets around the checks.
+func isShape(pkg cue.Value) bool {
+	path, _, _ := strings.Cut(pkg.BuildInstance().Module, "@")
+	return path == shapeModule
 }
 
 // renderMetaPackage renders the TaskSet of each component of a meta-package. The

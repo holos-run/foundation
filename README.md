@@ -445,6 +445,43 @@ The converter also writes the license files of the package:
 | `upstream/LICENSE` | the license of the upstream project |
 | `upstream/NOTICE` | its notice, when `package.yaml` names one |
 
+## The shared shape
+
+`packages/package` is the CUE module `packages.holos.run/package`. It has the part that every
+package has in common: the fields that a site sets, the tasks, the patches and the rules that
+stop a render. It is not released yet, and no package uses it. Each one still has a copy of
+[`convert/component.cue`](convert/component.cue).
+
+A package made from it embeds the shape and gives it a name, a `#Config` and the objects:
+
+```cue
+import "packages.holos.run/package:shape"
+
+#Component: {
+	shape.#Component
+	config: #Config
+	parts: {name: "demo", schema: #Config, resources: _resources}
+}
+```
+
+`package` is a keyword in CUE, so the CUE package has the name `shape`. `parts` is for the
+package alone, and a site never sets it.
+
+Such a package writes the same files as one with a copy. Its fields differ in one place, when a
+site sets `patches`:
+
+| | With a copy | With the shared shape |
+| --- | --- | --- |
+| `patches` alone | one `resources.yaml` | one file for each object, and it needs the `buildContext` |
+| the other form | `slice: true` | `noSlice: true` |
+| more arguments for `kubectl-slice` | none | `sliceArgs` |
+
+`#KubectlSlice` is the step with `kubectl-slice` alone, for a pipeline of your own. Its field
+`task` is the task. `#ContainerResources` merges the requests and limits of a container with
+those of upstream.
+
+`holospkg check` and `publish` only compile this module, since it has no objects.
+
 ## Change a meta-package
 
 A person also writes a meta-package. Its `cue.mod/module.cue` says what it supports
