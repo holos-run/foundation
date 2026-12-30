@@ -587,11 +587,16 @@ site sets `patches`:
 Each kind refuses the field of the other. So while a site has both, it can't set `slice` or `noSlice`
 for all components at once.
 
-**When a package moves, a site without `patches` changes nothing,** unless it sets `slice`, which is
-refused with `field not allowed`. A site with `patches` changes this:
+**When a package moves, a site without `patches` renders the same files.** What a site changes:
 
-- Take out `slice`. For one `resources.yaml` as before, set `noSlice: true`.
-- Without `noSlice`, give the `buildContext`, as in [One file for each object](#one-file-for-each-object).
+- When `cue.mod/holos.keys` names single packages, add a line for
+  [the shared module](#verify-a-package).
+- Take out `slice`, which is refused with `field not allowed`.
+
+With `patches`, also one of these:
+
+- For one `resources.yaml` as before, set `noSlice: true`.
+- For one file for each object, give the `buildContext`, as in [One file for each object](#one-file-for-each-object).
 
 `sliceArgs` are part of a command that runs on the computer that renders. Put nothing in them that
 comes from outside the site.
@@ -799,8 +804,8 @@ the result to `test/cluster.sh` there. Release a meta-package only after that te
 passes, and after the packages that it pulls in.
 
 Set a default with a parameter, `annotations` or `annotationsFor`, and never with
-`patches`: a patch starts Kustomize for every site, and the component comes out as one
-file. `holospkg check` refuses it.
+`patches`: a patch starts Kustomize for every site, which changes the files.
+`holospkg check` refuses it.
 
 `network-cilium` and `network-istio` both set the wave of a shared component. Change
 such a default in both, and release each as a new minor version: with two different
@@ -846,8 +851,8 @@ patches. That module has a signature of its own, by the key on this page. So che
   package that another key signs, once a site takes the new version. A new version reaches no site
   by itself.
 - A site that trusts this key for `packages.holos.run/...` in `cue.mod/holos.keys` trusts the shared
-  module already. A site that trusts this key for no module needs one more line there as soon as it
-  uses a package that imports the shared module:
+  module already. A site that names single packages there, or trusts this key for none, needs one more
+  line as soon as it uses a package that imports the shared module:
 
   ```shell
   echo "packages.holos.run/package $(grep -v -e '---' holos-foundation.pub | tr -d '\n')" >> cue.mod/holos.keys
@@ -895,7 +900,7 @@ verifies the package without a login, as a customer does.
 To try both steps on a laptop, use a registry and a key of your own:
 
 ```shell
-export CUE_REGISTRY=packages.holos.run=localhost:5000/test+insecure REGISTRY=localhost:5000/test
+export CUE_REGISTRY=packages.holos.run=quay.io/holos-run,packages.holos.run/coredns=localhost:5000/test+insecure REGISTRY=localhost:5000/test
 go run ./cmd/holospkg publish -package packages/coredns -version v0.1.0
 release/cosign.sh sign packages.holos.run/coredns v0.1.0 <digest>
 ```
