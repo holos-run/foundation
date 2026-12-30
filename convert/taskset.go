@@ -23,8 +23,8 @@ func fileName(o map[string]any) (string, error) {
 	return strings.ReplaceAll(kind+"_"+name, "/", "_") + ".yaml", err
 }
 
-// checkSiteFields refuses a component that sets a field by default that is for a site
-// alone. No task shows most of them until a site adds a patch.
+// checkSiteFields refuses a component, of a package or of a meta-package, that sets a field
+// by default that is for a site alone. No task shows most of them until a site adds a patch.
 func checkSiteFields(component cue.Value) error {
 	if v := component.LookupPath(cue.ParsePath("noSlice")); v.Exists() {
 		if on, err := v.Bool(); err != nil || on {
@@ -42,10 +42,82 @@ func checkSiteFields(component cue.Value) error {
 			return errors.New("sliceArgs is not empty by default, and only a site sets it")
 		}
 	}
+	return nil
+}
+
+// checkNoConstraints refuses a component of a package that sets constraints.
+func checkNoConstraints(component cue.Value) error {
 	if v := component.LookupPath(cue.ParsePath("constraints")); v.Exists() && !unconstrained(v, 2) {
-		return errors.New("constraints is not empty by default, and only a site sets it")
+		return errors.New("constraints is not empty by default, and only a site or a meta-package sets it")
 	}
 	return nil
+}
+
+// checkDefaultConstraints refuses a component of a meta-package whose constraints have more
+// than defaults, since a site could not take the rest back. Each struct has to be open, or
+// a site could not add to it.
+func checkDefaultConstraints(component cue.Value) error {
+	v := component.LookupPath(cue.ParsePath("constraints"))
+	if !v.Exists() {
+		return nil
+	}
+	return onlyDefaults("constraints", v)
+}
+
+func onlyDefaults(path string, v cue.Value) error {
+	if op, _ := cue.Dereference(v).Expr(); v.IncompleteKind() != cue.StructKind || op == cue.OrOp {
+		if !overridable(v) {
+			return fmt.Errorf(`%s is %v, and a meta-package sets only a default that takes any other value, such as string | *"-10"`, path, v)
+		}
+		return nil
+	}
+	if !v.Allows(cue.AnyString) {
+		return fmt.Errorf("%s is closed, so a site cannot add a constraint: add ... to it", path)
+	}
+	iter, err := v.Fields(cue.Optional(true), cue.Patterns(true))
+	if err != nil {
+		return cueError(err)
+	}
+	for iter.Next() {
+		sel := iter.Selector()
+		label := strings.TrimRight(sel.String(), "?!")
+		switch sel.ConstraintType() {
+		case cue.PatternConstraint:
+			label = fmt.Sprintf("[%v]", sel.Pattern())
+		case cue.RequiredConstraint:
+			return fmt.Errorf("%s.%s is required, and a meta-package sets only a default", path, label)
+		}
+		if err := onlyDefaults(path+"."+label, iter.Value()); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// overridable reports whether v has a default, and takes any other value of the same type,
+// such as string | *"-10".
+func overridable(v cue.Value) bool {
+	d, ok := v.Default()
+	if !ok || v.IsConcrete() {
+		return false
+	}
+	var others []any
+	switch d.Kind() {
+	case cue.StringKind:
+		others = []any{"", "a value that no package has"}
+	case cue.IntKind, cue.FloatKind, cue.NumberKind:
+		others = []any{-987654321, 987654321}
+	case cue.BoolKind:
+		others = []any{true, false}
+	default:
+		return false
+	}
+	for _, other := range others {
+		if v.Unify(v.Context().Encode(other)).Err() != nil {
+			return false
+		}
+	}
+	return true
 }
 
 // unconstrained reports whether v has no field, and no pattern but [string] in as many

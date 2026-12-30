@@ -26,27 +26,20 @@ import (
 	// config has the parameters. The package closes it with its #Config.
 	config: {...}
 
-	// annotations go on every object that does not set them itself, such as an
-	// Argo CD sync wave.
+	// annotations go on every object that has no value for them, from the package or from
+	// constraints. An Argo CD sync wave is one.
 	annotations: [string]: string
 
-	// annotationsFor, patches and constraints select objects by two keys: the kind and
-	// the name. The kind is <apiVersion>/<kind>, such as apps/v1/Deployment or
-	// v1/Service. The name is <namespace>/<name>, or <name> for an object that has no
+	// constraints and patches select objects by two keys: the kind and the name. The kind
+	// is <apiVersion>/<kind>, such as apps/v1/Deployment or v1/Service, as in a platform
+	// policy. The name is <namespace>/<name>, or <name> for an object that has no
 	// namespace. A pattern selects each object that it matches, and may match none. A key
 	// that is not a pattern has to select an object, or the render stops.
-	//
-	// In annotationsFor and patches the kind alone, such as Deployment, selects that kind
-	// in every group and version. Such a key stops the render when it fits two objects
-	// with one name.
 
-	// annotationsFor go on the objects that they select and win over all others.
-	annotationsFor: [string]: [string]: [string]: string
-
-	// constraints are unified with the objects that they select, after the annotations
-	// and before the patches. They add fields and check values. They change no value that
-	// the package sets: another one stops the render. The kind is always
-	// <apiVersion>/<kind>, as in a platform policy. They are for a site alone.
+	// constraints are unified with the objects that they select, before the patches. They
+	// add fields and check values. They change no value that the package sets: another one
+	// stops the render. They are for a site, and a meta-package sets them only as defaults,
+	// such as string | *"-10".
 	constraints: [string]: [string]: {...}
 
 	// patches change what no parameter does. They are strategic merge patches. A patch
@@ -55,14 +48,6 @@ import (
 	// holos kubectl-slice splits it into the same files again. That needs the
 	// buildContext.
 	patches: [string]: [string]: {...}
-	patches: Certificate?: [string]: spec?: {
-		privateKey?: {
-			algorithm?: "ECDSA"
-			size?:      384
-			...
-		}
-		...
-	}
 
 	// noSlice leaves what Kustomize wrote in one file, resources.yaml. It does
 	// nothing without patches.
@@ -122,22 +107,10 @@ import (
 		// component incomplete for cue vet -c and cue export.
 		#Schema: {...}
 
-		// resources has the objects by kind and name, as annotationsFor does. The kind
-		// alone is enough. A package that has one kind from two groups needs
-		// <apiVersion>/<kind>. A namespaced object has to have its namespace, since the
-		// shape cannot know which kinds are namespaced.
+		// resources has the objects by the two keys of constraints. A namespaced object
+		// has to have its namespace, since the shape cannot know which kinds are
+		// namespaced.
 		resources: [string]: [string]: {...}
-
-		// Every certificate names an allowed key. The rule is here and not a
-		// default, so that a certificate without a key algorithm stops the render
-		// too. It is a pattern and not a field, since a field changes the order of the
-		// objects. Allow ML-DSA when cert-manager issues it without an alpha gate.
-		// _objects has the rule for the other keys.
-		resources: ["Certificate"]: [string]: spec: privateKey: {
-			algorithm!: "ECDSA"
-			size!:      384
-			...
-		}
 	}
 
 	taskSet: {
@@ -210,9 +183,8 @@ import (
 	// _fileName is the template of kubectl-slice for the names in _files.
 	_fileName: #"{{.apiVersion | replace "/" "_"}}_{{.kind}}_{{with .metadata.namespace}}{{.}}_{{end}}{{.metadata.name}}.yaml"#
 
-	// _objects has the objects of the package by their full keys, before any setting of
-	// the caller. An object that the package has twice, under the full kind and the kind
-	// alone, conflicts in at.
+	// _objects has the objects of the package by their keys, before any setting of the
+	// caller.
 	_objects: {
 		for Key, Objects in parts.resources for Name, O in Objects {
 			let Namespace = *(O.metadata.namespace & string) | ""
@@ -221,50 +193,44 @@ import (
 			"\(Full) \(FullName)": {
 				at: "\(Key) \(Name)"
 				resource: (Key): (Name): _
-				kind:  Full
-				short: O.kind
-				name:  FullName
+				kind: Full
+				name: FullName
 				// The API server has one object for all versions of a group.
 				identity: regexp.ReplaceAll("[^/]*$", O.apiVersion, "") + "\(O.kind) \(FullName)"
-				// The rule of parts.resources, for every key and version.
-				object: [
-					if Full =~ #"^cert-manager\.io/[^/]+/Certificate$"# {
-						O & {spec: privateKey: {algorithm!: "ECDSA", size!: 384, ...}}
-					},
-					O,
-				][0]
+				object: O & (_#Rules & {"kind": Full}).object
 			}
 		}
 	}
 
-	// _index has the full kinds that a kind and a name select.
-	_index: {for O in _objects for Kind in [O.kind, O.short] {(Kind): (O.name): (O.kind): true}}
+	// _index has the names of the objects by their kind.
+	_index: {for O in _objects {(O.kind): (O.name): true}}
 
-	// _versions has the full kinds of each object in the cluster.
+	// _versions has the kinds of each object in the cluster.
 	_versions: {for O in _objects {(O.identity): (O.kind): true}}
 
 	// _errors has the keys that do not select what they should.
 	_errors: [
-		for O in _objects if O.at != "\(O.kind) \(O.name)" && O.at != "\(O.short) \(O.name)" {
+		for O in _objects if O.at != "\(O.kind) \(O.name)" {
 			"parts.resources: \(O.at) has the object \(O.kind) \(O.name)"
 		},
 		for O in _objects if len(_versions[O.identity]) > 1 {
 			"parts.resources: \(O.name) is one object in \(strings.Join(list.SortStrings([for Kind, _ in _versions[O.identity] {Kind}]), " and "))"
 		},
-		for Kind, _ in constraints if !strings.Contains(Kind, "/") {
-			"constraints: \(Kind) is not <apiVersion>/<kind>, such as apps/v1/Deployment"
-		},
-		for Field, Settings in {"annotationsFor": annotationsFor, "constraints": constraints, "patches": patches}
+		for Field, Settings in {"constraints": constraints, "patches": patches}
 		for E in (_#KeyErrors & {settings: Settings, index: _index}).out {"\(Field): \(E)"},
 	]
 
 	// _files has the objects by file name, with the settings of the caller.
 	_files: {
 		for ID, O in _objects {
-			let For = (_#Selected & {settings: annotationsFor, object: O}).out
+			let Constraint = (_#Selected & {settings: constraints, object: O}).out
 			let Added = {
-				For
-				for K, V in annotations if For[K] == _|_ && O.object.metadata.annotations[K] == _|_ {(K): V}
+				// A constraint that only checks an annotation, such as "1" | "2", has no value
+				// to make a string of. CUE sees that in a list, and not in a comparison alone.
+				for K, V in annotations if O.object.metadata.annotations[K] == _|_ if [
+					if Constraint.metadata.annotations[K] == _|_ {true},
+					len([for A in [Constraint.metadata.annotations[K]] if "\(A)" != _|_ {A}]) == 0,
+				][0] {(K): V}
 			}
 			let Annotated = [
 				if len(Added) == 0 {O.object},
@@ -276,7 +242,7 @@ import (
 						"annotations": {
 							Added
 							if O.object.metadata.annotations != _|_ if O.object.metadata.annotations != null {
-								for K, V in O.object.metadata.annotations if Added[K] == _|_ {(K): V}
+								for K, V in O.object.metadata.annotations {(K): V}
 							}
 						}
 					}
@@ -288,7 +254,7 @@ import (
 				// Names such as a-b/c and a/b-c differ only in the hash.
 				task: regexp.ReplaceAll("[^a-z0-9]+", strings.ToLower(ID), "-") + "-" +
 					strings.SliceRunes(hex.Encode(sha256.Sum256(ID)), 0, 8)
-				object: (_#Constrained & {object: Annotated, constraint: (_#Selected & {settings: constraints, object: O}).out}).out
+				object: (_#Constrained & {object: Annotated, constraint: Constraint}).out
 				resources: {for Kind, Objects in O.resource for Name, _ in Objects {(Kind): (Name): object}}
 				patch: (_#Selected & {settings: patches, object: O}).out
 			}
@@ -312,15 +278,12 @@ import (
 				if !list.Contains([for X in (_#Containers & {object: F.object, list: L}).out {X.name}], C.name) {
 					error("patches: \(F.kind) \(F.name) has no container \(C.name)")
 				},
-				json.Marshal(F.patch & {
+				json.Marshal(F.patch & (_#Rules & {kind: F.kind}).patch & {
 					apiVersion: F.object.apiVersion
 					kind:       F.object.kind
 					metadata: {
 						name: F.object.metadata.name
 						if F.object.metadata.namespace != _|_ {namespace: F.object.metadata.namespace}
-					}
-					if F.kind =~ #"^cert-manager\.io/[^/]+/Certificate$"# {
-						spec?: privateKey?: {algorithm?: "ECDSA", size?: 384, ...}
 					}
 				}),
 			][0]
@@ -328,17 +291,35 @@ import (
 	]
 }
 
-// _#KeyErrors finds the keys of settings that do not select one object. It does not see
-// a pattern or an optional field.
+// _#Rules has what an object of a kind has to be, in a package and in a patch.
+_#Rules: {
+	kind: string
+	object: {...}
+	patch: {...}
+
+	// Every certificate names an allowed key. An object has to have it, so that one
+	// without a key algorithm stops the render too. A patch may leave it out, and may not
+	// take it away with $patch. Allow ML-DSA when cert-manager issues it without an alpha gate.
+	let Keep = ["a patch cannot take the key away"]
+	if kind =~ #"^cert-manager\.io/[^/]+/Certificate$"# {
+		object: spec: {privateKey: {algorithm!: "ECDSA", size!: 384, ...}, ...}
+		patch: spec?: {
+			"$patch"?: Keep
+			privateKey?: {"$patch"?: Keep, algorithm?: "ECDSA", size?: 384, ...}
+			...
+		}
+	}
+}
+
+// _#KeyErrors finds the keys of settings that do not select an object. It does not see a
+// pattern or an optional field.
 _#KeyErrors: {
 	settings: [string]: [string]: _
-	index: [string]: [string]: [string]: true
+	index: [string]: [string]:    true
 	out: [
+		for Kind, _ in settings if !strings.Contains(Kind, "/") {"\(Kind) is not <apiVersion>/<kind>, such as apps/v1/Deployment"},
 		for Kind, Names in settings for Name, _ in Names if index[Kind][Name] == _|_ {"the package has no \(Kind) \(Name)"},
 		for Kind, _ in settings if index[Kind] == _|_ {"the package has no \(Kind)"},
-		for Kind, Names in settings for Name, _ in Names if index[Kind][Name] != _|_ if len(index[Kind][Name]) > 1 {
-			"the package has more than one \(Kind) \(Name): use one of \(strings.Join(list.SortStrings([for K, _ in index[Kind][Name] {K}]), ", "))"
-		},
 	]
 }
 
@@ -346,13 +327,9 @@ _#KeyErrors: {
 _#Selected: {
 	settings: [string]: [string]: _
 	object: _
-	out: {
-		for Kind in [object.kind, object.short] {
-			// A new field gets what the patterns have for it.
-			let Names = {settings, (Kind): _}[Kind]
-			{Names, (object.name): _}[object.name]
-		}
-	}
+	// A new field gets what the patterns have for it.
+	let Names = {settings, (object.kind): _}[object.kind]
+	out: {Names, (object.name): _}[object.name]
 }
 
 // _#Constrained unifies an object with a constraint. Upstream's annotations and labels
@@ -363,6 +340,14 @@ _#Constrained: {
 	let Absent = [for K in ["annotations", "labels"] if object.metadata[K] != _|_ if object.metadata[K] == null
 		if (constraint & {metadata: (K): null}).metadata[K] == _|_ {K}]
 	out: constraint
+	// The values of an annotation and a label are strings, so 5 stops the render.
+	out: metadata: {
+		for K in ["annotations", "labels"] if [
+			if object.metadata[K] == _|_ {true},
+			object.metadata[K] != null || list.Contains(Absent, K),
+		][0] {(K)?: [string]: string}
+		...
+	}
 	out: [
 		if len(Absent) == 0 {object},
 		{

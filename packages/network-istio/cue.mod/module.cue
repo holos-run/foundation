@@ -9,7 +9,7 @@ deps: {
 	"packages.holos.run/istio-base@v0": v:   "v0.6.0"
 	"packages.holos.run/istio-cni@v0": v:    "v0.7.0"
 	"packages.holos.run/istiod@v0": v:       "v0.6.0"
-	"packages.holos.run/package@v0": v:      "v0.2.0"
+	"packages.holos.run/package@v0": v:      "v0.3.0"
 	"packages.holos.run/ztunnel@v0": v:      "v0.6.0"
 }
 custom: "holos.run/meta-package@v0": components: {
@@ -41,7 +41,7 @@ custom: "holos.run/meta-package@v0": components: {
 		upstream: {min: "1.30.0", before: "1.33.0"}
 		tested: {version: "v0.6.0", digest: "sha256:b8b915458718248be7c435cd38619b2978251c3838f0f43f851723a079d27dbd"}
 	}
-	"packages.holos.run/package@v0": tested: {version: "v0.2.0", digest: "sha256:7e3746272dda9549f509aee5a92ee324f79ceb4df96f1495b3014b70abb80ea8"}
+	"packages.holos.run/package@v0": tested: {version: "v0.3.0", digest: "sha256:f4dc046df109828a6c4fc08a7efe1f64f5b6b78a425e3a346794c619ac34e386"}
 	"packages.holos.run/ztunnel@v0": {
 		upstream: {min: "1.30.0", before: "1.33.0"}
 		tested: {version: "v0.6.0", digest: "sha256:761f4cff69051b60f0d8f9cbfd5f49c78eea25c36bd6afebe3458852fe830048"}

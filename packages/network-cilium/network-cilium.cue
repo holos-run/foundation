@@ -14,7 +14,7 @@ import (
 )
 
 // #Config has each component by its name. A component is the #Component of its
-// package, so it takes every field of it, such as config, annotationsFor and patches.
+// package, so it takes every field of it, such as config, constraints and patches.
 //
 // Every value here is a default, so a site can set another one. Cilium's
 // k8sServiceHost has no default, since only the site knows it.
@@ -26,10 +26,10 @@ import (
 		// Hubble's certificates and the relay that uses them wait for cluster-ca.
 		// In Cilium's own wave they would stop a sync, since cluster-ca waits for
 		// cert-manager, and cert-manager waits for the network.
-		annotationsFor: {
-			"cert-manager.io/v1/Certificate": "kube-system/hubble-relay-client-certs": (_wave): string | *"-10"
-			"cert-manager.io/v1/Certificate": "kube-system/hubble-server-certs": (_wave):       string | *"-10"
-			"apps/v1/Deployment": "kube-system/hubble-relay": (_wave):                          string | *"-10"
+		constraints: {
+			"cert-manager.io/v1/Certificate": "kube-system/hubble-relay-client-certs": _late
+			"cert-manager.io/v1/Certificate": "kube-system/hubble-server-certs":       _late
+			"apps/v1/Deployment": "kube-system/hubble-relay":                          _late
 		}
 	}
 	// Cilium registers the types of these when it starts, so they come after it.
@@ -42,6 +42,9 @@ import (
 // Holos does not order the installation. The sync waves of Argo CD say how the
 // components relate. All of them are below 0, the wave of an object without one.
 let _wave = "argocd.argoproj.io/sync-wave"
+
+// Each struct is open, so that a site can add constraints of its own.
+let _late = {metadata: {annotations: {(_wave): string | *"-10", ...}, ...}, ...}
 
 // #MetaPackage is the package as a function: config goes in, and taskSets comes
 // out, with the TaskSet of each component by its name.

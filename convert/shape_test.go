@@ -132,16 +132,16 @@ func TestShapeFiles(t *testing.T) {
 		removed, kept              string   // the file of the object that a patch removes, and that of the one that stays
 		others                     []string // the other files
 	}{
-		{"coredns", `patches: Deployment: "kube-system/coredns": spec: template: spec: hostNetwork: true`,
-			`Service: "kube-system/kube-dns"`, `Deployment: "kube-system/coredns"`,
+		{"coredns", `patches: "apps/v1/Deployment": "kube-system/coredns": spec: template: spec: hostNetwork: true`,
+			`"v1/Service": "kube-system/kube-dns"`, `"apps/v1/Deployment": "kube-system/coredns"`,
 			"v1_Service_kube-system_kube-dns.yaml", "apps_v1_Deployment_kube-system_coredns.yaml", []string{
 				"rbac.authorization.k8s.io_v1_ClusterRoleBinding_coredns.yaml",
 				"rbac.authorization.k8s.io_v1_ClusterRole_coredns.yaml",
 				"v1_ConfigMap_kube-system_coredns.yaml",
 				"v1_ServiceAccount_kube-system_coredns.yaml",
 			}},
-		{"cluster-ca", `patches: Certificate: "cert-manager/cluster-ca": spec: duration: "43800h"`,
-			`Certificate: "cert-manager/cluster-ca"`, `ClusterIssuer: "cluster-ca"`,
+		{"cluster-ca", `patches: "cert-manager.io/v1/Certificate": "cert-manager/cluster-ca": spec: duration: "43800h"`,
+			`"cert-manager.io/v1/Certificate": "cert-manager/cluster-ca"`, `"cert-manager.io/v1/ClusterIssuer": "cluster-ca"`,
 			"cert-manager.io_v1_Certificate_cert-manager_cluster-ca.yaml", "cert-manager.io_v1_ClusterIssuer_cluster-ca.yaml",
 			[]string{"cert-manager.io_v1_Issuer_cert-manager_cluster-ca-bootstrap.yaml"}},
 	} {
@@ -163,7 +163,7 @@ func TestShapeFiles(t *testing.T) {
 			{"a patch that deletes an object", remove + buildContext, all[1:], ""},
 			{"a patch that makes an object local", `patches: ` + pkg.object + `: metadata: annotations: {` + local + `"true"}` + buildContext, all[1:], remove + buildContext},
 			{"an annotation that makes all objects but one local",
-				pkg.patch + `, annotations: {` + local + `"true"}, annotationsFor: ` + pkg.stays + `: {` + local + `"false"}` + buildContext, []string{pkg.kept}, ""},
+				pkg.patch + `, annotations: {` + local + `"true"}, constraints: ` + pkg.stays + `: metadata: annotations: {` + local + `"false"}` + buildContext, []string{pkg.kept}, ""},
 			{"a patch that deletes an object and noSlice", remove + `, noSlice: true`, []string{"resources.yaml"}, ""},
 		} {
 			t.Run(pkg.name+" with "+test.name, func(t *testing.T) {
@@ -201,16 +201,16 @@ func TestShapeFiles(t *testing.T) {
 func TestShapeRefuses(t *testing.T) {
 	serveShape(t)
 	coredns, clusterCA := shaped(t, "coredns"), shaped(t, "cluster-ca")
-	const patch = `patches: Service: "kube-system/kube-dns": metadata: labels: a: "b"`
+	const patch = `patches: "v1/Service": "kube-system/kube-dns": metadata: labels: a: "b"`
 	for _, test := range []struct{ name, dir, fields, want string }{
 		{"a misspelled parameter", coredns, `config: gone: "x"`, "gone: field not allowed"},
 		{"a misspelled parameter with a patch", coredns, patch + buildContext + `, config: gone: "x"`, "gone: field not allowed"},
-		{"a patch of no object", coredns, `patches: Service: gone: a: "b"` + buildContext, "patches: the package has no Service gone"},
-		{"a patch of no container", coredns, `patches: Deployment: "kube-system/coredns": spec: template: spec: containers: [{name: "gone"}]` + buildContext,
+		{"a patch of no object", coredns, `patches: "v1/Service": gone: a: "b"` + buildContext, "patches: the package has no v1/Service gone"},
+		{"a patch of no container", coredns, `patches: "apps/v1/Deployment": "kube-system/coredns": spec: template: spec: containers: [{name: "gone"}]` + buildContext,
 			"patches: apps/v1/Deployment kube-system/coredns has no container gone"},
-		{"a patch of no init container", coredns, `patches: Deployment: "kube-system/coredns": spec: template: spec: initContainers: [{name: "gone"}]` + buildContext,
+		{"a patch of no init container", coredns, `patches: "apps/v1/Deployment": "kube-system/coredns": spec: template: spec: initContainers: [{name: "gone"}]` + buildContext,
 			"patches: apps/v1/Deployment kube-system/coredns has no container gone"},
-		{"annotations of no object", coredns, `annotationsFor: Service: gone: a: "b"`, "annotationsFor: the package has no Service gone"},
+		{"a constraint of no object", coredns, `constraints: "v1/Service": gone: a: "b"`, "constraints: the package has no v1/Service gone"},
 		{"a patch without the buildContext", coredns, patch, "patches need buildContext, or noSlice: true"},
 		{"a task of the site", coredns, `taskSet: spec: tasks: more: kind: "Command"`, "more: field not allowed"},
 		{"a task of the site with a patch", coredns, patch + buildContext + `, taskSet: spec: tasks: more: kind: "Command"`, "more: field not allowed"},
@@ -227,8 +227,8 @@ func TestShapeRefuses(t *testing.T) {
 		{"a caller that changes a path", coredns, `artifactProducer: "Caller", taskSet: spec: tasks: "artifact-v1-service-kube-system-kube-dns-a7d1c35c": artifact: path: "more"`, "conflicting values"},
 		{"an RSA key", clusterCA, `config: privateKey: algorithm: "RSA"`, "conflicting values"},
 		{"a small key", clusterCA, `config: privateKey: size: 256`, "conflicting values"},
-		{"a patch with an RSA key", clusterCA, `patches: Certificate: "cert-manager/cluster-ca": spec: privateKey: algorithm: "RSA"` + buildContext, "conflicting values"},
-		{"a patch with a small key", clusterCA, `patches: Certificate: "cert-manager/cluster-ca": spec: privateKey: size: 256` + buildContext, "conflicting values"},
+		{"a patch with an RSA key", clusterCA, `patches: "cert-manager.io/v1/Certificate": "cert-manager/cluster-ca": spec: privateKey: algorithm: "RSA"` + buildContext, "conflicting values"},
+		{"a patch with a small key", clusterCA, `patches: "cert-manager.io/v1/Certificate": "cert-manager/cluster-ca": spec: privateKey: size: 256` + buildContext, "conflicting values"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			_, err := renderFiles(t, test.dir, test.fields)
@@ -254,6 +254,10 @@ func TestShapeRefuses(t *testing.T) {
 		}
 	}
 
+	// This field is gone. No task shows it, but holos validates the whole site first.
+	site := component.Unify(component.Context().CompileString(`annotationsFor: "v1/Service": "kube-system/kube-dns": a: "b"`))
+	wantError(t, site.Validate(), "annotationsFor: field not allowed")
+
 	// An error in config does not show as an object that is not there.
 	dir := shaped(t, "coredns")
 	writeFile(t, dir, "site.cue", "package coredns\n\nsite: #Component & {"+patch+`, noSlice: true, config: gone: "x"}`+"\n")
@@ -265,7 +269,7 @@ func TestShapeRefuses(t *testing.T) {
 
 	// What a package gives can break a rule too.
 	for _, test := range []struct{ name, resources, want string }{
-		{"a certificate without a key", `Certificate: more: {apiVersion: "cert-manager.io/v1", kind: "Certificate", metadata: name: "more", spec: secretName: "more"}`, "algorithm: field is required but not present"},
+		{"a certificate without a key", `"cert-manager.io/v1/Certificate": more: {apiVersion: "cert-manager.io/v1", kind: "Certificate", metadata: name: "more", spec: secretName: "more"}`, "algorithm: field is required but not present"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			dir := shaped(t, "cluster-ca")
@@ -284,7 +288,7 @@ func TestShapeSliceArgs(t *testing.T) {
 		t.Fatal(err)
 	}
 	v := component.Unify(component.Context().CompileString(`
-		patches: Service: "kube-system/kube-dns": metadata: labels: a: "b"
+		patches: "v1/Service": "kube-system/kube-dns": metadata: labels: a: "b"
 		sliceArgs: ["--exclude-kind=Service"]
 		buildContext: {tempDir: "/build", holosExecutable: "/bin/holos"}
 	`))
@@ -308,7 +312,7 @@ func TestShapePathFlag(t *testing.T) {
 	}
 	refused := func(arg, producer string) error {
 		v := component.Unify(component.Context().CompileString(`
-			patches: Service: "kube-system/kube-dns": metadata: labels: a: "b"
+			patches: "v1/Service": "kube-system/kube-dns": metadata: labels: a: "b"
 			buildContext: tempDir: "/build"
 			sliceArgs: ["--sort-by-kind", "` + arg + `"]
 			artifactProducer: "` + producer + `"
@@ -362,8 +366,8 @@ func TestShapeCaller(t *testing.T) {
 				for Path, A in artifacts {(A.task): inputs: ["marked/\(Path)"]}
 			}
 		`
-		patch  = `patches: Deployment: "kube-system/coredns": spec: template: spec: hostNetwork: true` + "\n"
-		remove = `patches: Service: "kube-system/kube-dns": "$patch": "delete"` + "\n"
+		patch  = `patches: "apps/v1/Deployment": "kube-system/coredns": spec: template: spec: hostNetwork: true` + "\n"
+		remove = `patches: "v1/Service": "kube-system/kube-dns": "$patch": "delete"` + "\n"
 	)
 	for _, test := range []struct{ name, fields string }{
 		{"no patch", ""},
@@ -737,6 +741,14 @@ func TestShapeMetaPackage(t *testing.T) {
 		{"", ""},
 		{`artifactProducer: "Package"`, `"cluster-ca": with artifactProducer: "Caller"`},
 		{`noSlice: true`, `"cluster-ca": noSlice is not false by default`},
+		{`constraints: "cert-manager.io/v1/ClusterIssuer": "cluster-ca": {metadata: {annotations: {a: string | *"b", ...}, ...}, ...}`, ""},
+		{`constraints: [_]: [_]: {metadata: {annotations: {a: *"b" | string, ...}, ...}, ...}`, ""},
+		{`constraints: "cert-manager.io/v1/ClusterIssuer": "cluster-ca": {metadata: {annotations: a: string | *"b", ...}, ...}`, `.metadata.annotations is closed, so a site cannot add a constraint`},
+		{`constraints: "cert-manager.io/v1/ClusterIssuer": "cluster-ca": {metadata: {annotations: {a: "b", ...}, ...}, ...}`, `"cluster-ca": constraints."cert-manager.io/v1/ClusterIssuer"."cluster-ca".metadata.annotations.a is "b", and a meta-package sets only a default`},
+		{`constraints: [_]: [_]: {metadata: {annotations: {a: *"b" | "c", ...}, ...}, ...}`, `and a meta-package sets only a default`},
+		{`constraints: [_]: [_]: {metadata: {annotations: {a: *"-1" | =~"^-", ...}, ...}, ...}`, `and a meta-package sets only a default`},
+		{`constraints: [_]: [_]: {kind: string, ...}`, `kind is string, and a meta-package sets only a default`},
+		{`constraints: [_]: [_]: {metadata: {name!: string | *"b", ...}, ...}`, `metadata.name is required, and a meta-package sets only a default`},
 	} {
 		writeFile(t, dir, "meta.cue", `package cluster_ca
 

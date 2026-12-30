@@ -743,7 +743,7 @@ func TestValuesAsHelm(t *testing.T) {
 func TestCronJob(t *testing.T) {
 	dir := demo(t, map[string]any{"cronJob": true})
 	mustRun(t, dir)
-	patch := `patches: CronJob: demo: spec: jobTemplate: spec: template: spec: containers: [{name: "%s", env: [{name: "A", value: "b"}]}]`
+	patch := `patches: "batch/v1/CronJob": demo: spec: jobTemplate: spec: template: spec: containers: [{name: "%s", env: [{name: "A", value: "b"}]}]`
 	if _, err := renderPackage(t, dir, fmt.Sprintf(patch, "job")+buildContext); err != nil {
 		t.Error(err)
 	}
@@ -785,7 +785,7 @@ func TestCustomize(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	got, err := renderPackage(t, dir, `patches: Deployment: "demo/demo": spec: template: spec: containers: [
+	got, err := renderPackage(t, dir, `patches: "apps/v1/Deployment": "demo/demo": spec: template: spec: containers: [
 		{name: "demo", env: [{name: "EXTRA", value: "x"}]},
 	]`+buildContext)
 	if err != nil {
@@ -796,7 +796,7 @@ func TestCustomize(t *testing.T) {
 	}
 
 	// A patch of one object wins over the annotations of all.
-	got, err = renderPackage(t, dir, `annotations: wave: "1", patches: Service: "demo/demo": metadata: annotations: wave: "2"`+buildContext)
+	got, err = renderPackage(t, dir, `annotations: wave: "1", patches: "v1/Service": "demo/demo": metadata: annotations: wave: "2"`+buildContext)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -816,8 +816,8 @@ func TestCustomize(t *testing.T) {
 		}
 	}
 
-	// annotationsFor wins over annotations, and needs no Kustomize.
-	got, err = renderPackage(t, dir, `annotations: wave: "1", annotationsFor: Service: "demo/demo": wave: "2"`)
+	// A constraint gives one object another annotation, and needs no Kustomize.
+	got, err = renderPackage(t, dir, `annotations: wave: "1", constraints: "v1/Service": "demo/demo": metadata: annotations: wave: "2"`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -827,11 +827,11 @@ func TestCustomize(t *testing.T) {
 		}
 	}
 
-	for _, field := range []string{"patches", "annotationsFor"} {
-		_, err = renderPackage(t, dir, field+`: Deployment: "demo/gone": a: "b"`+buildContext)
-		wantError(t, err, field+": the package has no Deployment demo/gone")
+	for _, field := range []string{"patches", "constraints"} {
+		_, err = renderPackage(t, dir, field+`: "apps/v1/Deployment": "demo/gone": a: "b"`+buildContext)
+		wantError(t, err, field+": the package has no apps/v1/Deployment demo/gone")
 	}
-	_, err = renderPackage(t, dir, `patches: Deployment: "demo/demo": spec: template: spec: containers: [{name: "gone"}]`+buildContext)
+	_, err = renderPackage(t, dir, `patches: "apps/v1/Deployment": "demo/demo": spec: template: spec: containers: [{name: "gone"}]`+buildContext)
 	wantError(t, err, "Deployment demo/demo has no container gone")
 }
 
@@ -845,7 +845,7 @@ func TestCustomizeOne(t *testing.T) {
 	}
 	site := component.Context().CompileString(`
 		components: [string]: _
-		components: a: {patches: ServiceAccount: "demo/demo": {metadata: labels: a: "b"}` + buildContext + `}
+		components: a: {patches: "v1/ServiceAccount": "demo/demo": {metadata: labels: a: "b"}` + buildContext + `}
 	`)
 	site = site.FillPath(cue.ParsePath("components.a"), component).FillPath(cue.ParsePath("components.b"), component)
 	tasks := func(v cue.Value, path string) string {
@@ -883,9 +883,9 @@ func TestCertificate(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		_, err = renderPackage(t, dir, `patches: Certificate: demo: spec: privateKey: algorithm: "RSA"`+buildContext)
+		_, err = renderPackage(t, dir, `patches: "cert-manager.io/v1/Certificate": demo: spec: privateKey: algorithm: "RSA"`+buildContext)
 		wantError(t, err, "conflicting values")
-		objs, err := renderPackage(t, dir, `patches: Certificate: demo: spec: duration: "24h"`+buildContext)
+		objs, err := renderPackage(t, dir, `patches: "cert-manager.io/v1/Certificate": demo: spec: duration: "24h"`+buildContext)
 		if err != nil {
 			t.Fatal(err)
 		}

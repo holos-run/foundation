@@ -34,7 +34,7 @@ const component = `package demo
 			resource: {
 				kind:   "Resources"
 				output: "namespace.yaml"
-				resources: Namespace: demo: {apiVersion: "v1", kind: "Namespace", metadata: name: "demo"}
+				resources: "v1/Namespace": demo: {apiVersion: "v1", kind: "Namespace", metadata: name: "demo"}
 			}
 			artifact: {
 				kind: "Artifact"
@@ -259,7 +259,7 @@ custom: "holos.run/meta-package@v0": components: "packages.holos.run/demo@v0": t
 	}
 
 	// A default of a meta-package must not start Kustomize.
-	write(t, dir, "meta.cue", strings.Replace(metaPackage, `=~"^a"`, `=~"^a", patches: Namespace: "x"`, 1))
+	write(t, dir, "meta.cue", strings.Replace(metaPackage, `=~"^a"`, `=~"^a", patches: "v1/Namespace": "x"`, 1))
 	wantError(t, checkLocal(), "the task customize is a Kustomize task")
 	// Nor may it set noSlice, which shows only when a site adds a patch.
 	for _, noSlice := range []string{"true", "bool | *true"} {
