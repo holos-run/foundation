@@ -396,7 +396,7 @@ func TestRun(t *testing.T) {
 	if r.Name != "demo-app" || r.Objects != 5 {
 		t.Errorf("got %d objects in %s, want 5 in demo-app", r.Objects, r.Name)
 	}
-	if len(r.Hooks) != 1 || r.Hooks[0] != "Job demo-hook" {
+	if len(r.Hooks) != 1 || r.Hooks[0] != "batch/v1/Job demo-hook" {
 		t.Errorf("got hooks %v, want Job demo-hook", r.Hooks)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "crds/demos.example.com.yaml")); err != nil {
@@ -422,7 +422,7 @@ func TestRun(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	d := objs["Deployment"]["demo/demo"]
+	d := objs["apps/v1/Deployment"]["demo/demo"]
 	for path, want := range map[string]any{
 		"spec.replicas":                                       3,
 		"spec.template.spec.nodeSelector.disk":                "ssd",
@@ -437,10 +437,10 @@ func TestRun(t *testing.T) {
 			t.Errorf("%s is %v, want %v", path, got, want)
 		}
 	}
-	if got := get(t, objs["ConfigMap"]["demo/demo"], "data.config"); got != "listen 9090\nquote \"this\" \\(and this)\n" {
+	if got := get(t, objs["v1/ConfigMap"]["demo/demo"], "data.config"); got != "listen 9090\nquote \"this\" \\(and this)\n" {
 		t.Errorf("the ConfigMap has %q", got)
 	}
-	if got := get(t, objs["Service"]["demo/demo"], "spec.ports[0].port"); fmt.Sprint(got) != "9090" {
+	if got := get(t, objs["v1/Service"]["demo/demo"], "spec.ports[0].port"); fmt.Sprint(got) != "9090" {
 		t.Errorf("the port is %v, want 9090", got)
 	}
 
@@ -574,20 +574,20 @@ func TestCheckRefusesHandEdits(t *testing.T) {
 
 func TestRefusesSecrets(t *testing.T) {
 	_, err := Run(context.Background(), Options{ResolveImage: testDigest, Dir: demo(t, map[string]any{"makeKey": true})})
-	wantError(t, err, "ConfigMap key.data.key is not the same in two renders")
+	wantError(t, err, "v1/ConfigMap key.data.key is not the same in two renders")
 
 	_, err = Run(context.Background(), Options{ResolveImage: testDigest, Dir: demo(t, map[string]any{"makeSecret": true})})
-	wantError(t, err, "Secret demo has content")
+	wantError(t, err, "v1/Secret demo has content")
 }
 
 func TestRefusesParameters(t *testing.T) {
 	for param, want := range map[string]string{
-		"serviceType": "Service demo/demo.spec.ports gets another length",
+		"serviceType": "v1/Service demo/demo.spec.ports gets another length",
 		"extraPort":   "only a string or an integer",
 		"makeCoffee":  "neither the package nor the chart has a value",
 		// It changes the checksum of the ConfigMap, but nothing that a site
 		// could see.
-		"logLevel": "Deployment demo/demo.spec.template.metadata.annotations.checksum/config gets a value that is not a parameter",
+		"logLevel": "apps/v1/Deployment demo/demo.spec.template.metadata.annotations.checksum/config gets a value that is not a parameter",
 	} {
 		_, err := Run(context.Background(), Options{ResolveImage: testDigest, Dir: demo(t, nil, param)})
 		wantError(t, err, want)
@@ -601,7 +601,7 @@ func TestParameterInText(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	data := objs["ConfigMap"]["demo/demo"]["data"].(map[string]any)
+	data := objs["v1/ConfigMap"]["demo/demo"]["data"].(map[string]any)
 	if data["json"] != `{"name": "b"}` || data["size"] != "2097152" {
 		t.Errorf("got %v", data)
 	}
@@ -612,7 +612,7 @@ func TestParameterInText(t *testing.T) {
 
 	// The template changes the value, so the package cannot follow it.
 	_, err = Run(context.Background(), Options{ResolveImage: testDigest, Dir: demo(t, nil, "region")})
-	wantError(t, err, "ConfigMap demo/demo.data.lower gets a value that is not a parameter")
+	wantError(t, err, "v1/ConfigMap demo/demo.data.lower gets a value that is not a parameter")
 }
 
 // TestValuesAsHelm writes values as a person does, and not as a program quotes
@@ -633,7 +633,7 @@ func TestValuesAsHelm(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	data := objs["ConfigMap"]["demo/demo"]["data"].(map[string]any)
+	data := objs["v1/ConfigMap"]["demo/demo"]["data"].(map[string]any)
 	if data["feature"] != false || data["date"] != "2012-10-17" {
 		t.Errorf("got %v", data)
 	}
@@ -659,7 +659,7 @@ func TestChecksum(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		s, _ := get(t, objs["Deployment"]["demo/demo"], `spec.template.metadata.annotations."checksum/config"`).(string)
+		s, _ := get(t, objs["apps/v1/Deployment"]["demo/demo"], `spec.template.metadata.annotations."checksum/config"`).(string)
 		if !isChecksum(s) {
 			t.Fatalf("%s: the checksum is %q", config, s)
 		}
@@ -690,7 +690,7 @@ func TestCustomize(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if d := diff(plain, got, nil); len(d) != 1 || d[0] != "Deployment demo/demo.spec.template.spec.containers[0].env" {
+	if d := diff(plain, got, nil); len(d) != 1 || d[0] != "apps/v1/Deployment demo/demo.spec.template.spec.containers[0].env" {
 		t.Errorf("the patch changes %v", d)
 	}
 
@@ -699,7 +699,7 @@ func TestCustomize(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for kind, want := range map[string]string{"Service": "2", "Deployment": "1"} {
+	for kind, want := range map[string]string{"v1/Service": "2", "apps/v1/Deployment": "1"} {
 		if w := get(t, got[kind]["demo/demo"], "metadata.annotations.wave"); w != want {
 			t.Errorf("%s has the wave %v, want %s", kind, w, want)
 		}
@@ -720,7 +720,7 @@ func TestCustomize(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for kind, want := range map[string]string{"Service": "2", "Deployment": "1"} {
+	for kind, want := range map[string]string{"v1/Service": "2", "apps/v1/Deployment": "1"} {
 		if w := get(t, got[kind]["demo/demo"], "metadata.annotations.wave"); w != want {
 			t.Errorf("%s has the wave %v, want %s", kind, w, want)
 		}
@@ -788,7 +788,7 @@ func TestCertificate(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got := get(t, objs["Certificate"]["demo"], "spec.duration"); got != "24h" {
+		if got := get(t, objs["cert-manager.io/v1/Certificate"]["demo"], "spec.duration"); got != "24h" {
 			t.Errorf("the duration is %v, want 24h", got)
 		}
 	}
@@ -885,8 +885,8 @@ func TestSeparateCRDs(t *testing.T) {
 		t.Errorf("render: %v", err)
 	}
 	for _, test := range []struct{ dir, fields, name, objects string }{
-		{".", `config: values: host: "x"`, "demo-app", "ConfigMap demo/demo, Deployment demo/demo, Service demo/demo, ServiceAccount demo/demo"},
-		{"crds", `annotations: a: "b"`, "demo-app-crds", "CustomResourceDefinition demos.example.com"},
+		{".", `config: values: host: "x"`, "demo-app", "apps/v1/Deployment demo/demo, v1/ConfigMap demo/demo, v1/Service demo/demo, v1/ServiceAccount demo/demo"},
+		{"crds", `annotations: a: "b"`, "demo-app-crds", "apiextensions.k8s.io/v1/CustomResourceDefinition demos.example.com"},
 	} {
 		c, err := loadComponent(filepath.Join(dir, test.dir), nil)
 		if err != nil {
@@ -936,7 +936,7 @@ func TestClusterCA(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	key := get(t, objs["Certificate"]["cert-manager/cluster-ca"], "spec.privateKey")
+	key := get(t, objs["cert-manager.io/v1/Certificate"]["cert-manager/cluster-ca"], "spec.privateKey")
 	if fmt.Sprint(key) != "map[algorithm:ECDSA rotationPolicy:Never size:384]" {
 		t.Errorf("the key is %v", key)
 	}
@@ -957,7 +957,7 @@ func TestArgoCDApps(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, want := range map[string]string{"base": "{cilium/*,coredns/*}", "root": "{argo-cd-apps/*}"} {
-		app := objs["Application"]["argocd/"+name]
+		app := objs["argoproj.io/v1alpha1/Application"]["argocd/"+name]
 		if got := get(t, app, "spec.source.directory.include"); got != want {
 			t.Errorf("%s reads %v, want %s", name, got, want)
 		}
@@ -990,17 +990,17 @@ extra:
 		t.Fatal(err)
 	}
 	r := mustRun(t, dir)
-	if fmt.Sprint(r.Patched, r.Extra) != "[Service demo/demo] [Namespace demo]" {
+	if fmt.Sprint(r.Patched, r.Extra) != "[v1/Service demo/demo] [v1/Namespace demo]" {
 		t.Errorf("got patched %v and extra %v", r.Patched, r.Extra)
 	}
 	objs, err := renderPackage(t, dir, `{}`)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := get(t, objs["Service"]["demo/demo"], "spec.type"); got != "NodePort" {
+	if got := get(t, objs["v1/Service"]["demo/demo"], "spec.type"); got != "NodePort" {
 		t.Errorf("the type is %v, want NodePort", got)
 	}
-	if objs["Namespace"]["demo"] == nil {
+	if objs["v1/Namespace"]["demo"] == nil {
 		t.Errorf("there is no Namespace")
 	}
 }
@@ -1022,7 +1022,7 @@ func TestPatchDeletes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	containers := get(t, objs["Deployment"]["demo/demo"], "spec.template.spec.containers").([]any)
+	containers := get(t, objs["apps/v1/Deployment"]["demo/demo"], "spec.template.spec.containers").([]any)
 	if len(containers) != 1 || containers[0].(map[string]any)["name"] != "demo" {
 		t.Errorf("got the containers %v, want demo alone", containers)
 	}

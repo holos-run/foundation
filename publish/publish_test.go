@@ -34,7 +34,7 @@ const component = `package demo
 			resource: {
 				kind:   "Resources"
 				output: "namespace.yaml"
-				resources: Namespace: demo: {kind: "Namespace", metadata: name: "demo"}
+				resources: Namespace: demo: {apiVersion: "v1", kind: "Namespace", metadata: name: "demo"}
 			}
 			artifact: {
 				kind: "Artifact"
@@ -160,7 +160,7 @@ func TestRunRefuses(t *testing.T) {
 		{"no license", "v0.1.0", "LICENSE", "", "a package needs its license"},
 		{"does not compile", "v0.1.0", "component.cue", component + "x: 1\nx: 2\n", "conflicting values"},
 		{"does not render", "v0.1.0", "component.cue", strings.Replace(component, ` | *"demo"`, "", 1), "incomplete value"},
-		{"another file name", "v0.1.0", "component.cue", strings.Replace(component, "/namespace-demo", "/resources", 1), "kubectl-slice names it demo/namespace-demo.yaml"},
+		{"another file name", "v0.1.0", "component.cue", strings.Replace(component, "/namespace-demo", "/resources", 1), "the name of its object is demo/namespace-demo.yaml"},
 		{"another module", "v0.1.0", "cue.mod/module.cue", "module: \"packages.holos.run/other@v0\"\nlanguage: version: \"v0.17.1\"\n", "has the module packages.holos.run/other"},
 		{"another major version", "v1.0.0", "", "", "major version"},
 		{"half a version", "v0.1", "", "", "is not canonical"},

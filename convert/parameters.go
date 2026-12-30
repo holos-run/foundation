@@ -134,7 +134,7 @@ func (f *finder) find(objs, probe objects) error {
 	// Do the ConfigMaps first, since the checksums on pods depend on them.
 	for _, configMaps := range []bool{true, false} {
 		for kind, name := range objs.all() {
-			if (kind == "ConfigMap") != configMaps {
+			if (kind == "v1/ConfigMap") != configMaps {
 				continue
 			}
 			before := make([]int, len(f.params))
@@ -297,9 +297,10 @@ func workloads(objs objects) (map[string]any, error) {
 	for kind, name := range objs.all() {
 		o := objs[kind][name]
 		spec, _ := o["spec"].(map[string]any)
-		switch kind {
-		case "Deployment", "StatefulSet", "DaemonSet", "Job":
-		case "CronJob":
+		short := groupKind(kind).Kind
+		switch groupKind(kind).String() {
+		case "Deployment.apps", "StatefulSet.apps", "DaemonSet.apps", "Job.batch":
+		case "CronJob.batch":
 			job, _ := spec["jobTemplate"].(map[string]any)
 			spec, _ = job["spec"].(map[string]any)
 		default:
@@ -311,7 +312,7 @@ func workloads(objs objects) (map[string]any, error) {
 			return nil, fmt.Errorf("%s %s has no pod template", kind, name)
 		}
 
-		id := kind + "/" + name[strings.LastIndex(name, "/")+1:]
+		id := short + "/" + name[strings.LastIndex(name, "/")+1:]
 		if config[id] != nil {
 			return nil, fmt.Errorf("two workloads are %s, in different namespaces", id)
 		}

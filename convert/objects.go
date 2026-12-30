@@ -10,15 +10,17 @@ import (
 	"maps"
 	"reflect"
 	"slices"
+	"strings"
 
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	utiljson "k8s.io/apimachinery/pkg/util/json"
 	utilyaml "k8s.io/apimachinery/pkg/util/yaml"
 	"sigs.k8s.io/yaml"
 )
 
-// objects holds Kubernetes objects by kind, and then by name, or by
-// namespace/name for an object that has a namespace. The resources of a
-// Resources task have the same shape.
+// objects holds Kubernetes objects by kind, such as apps/v1/Deployment or v1/Service,
+// and then by name, or by namespace/name for an object that has a namespace. "Select an
+// object" in README.md has these keys.
 type objects map[string]map[string]map[string]any
 
 // all yields the kind and the name of each object, in order.
@@ -42,24 +44,80 @@ func (objs objects) len() int {
 	return n
 }
 
-func (objs objects) add(o map[string]any) error {
-	kind, _ := o["kind"].(string)
+// objectKeys returns the kind and the name of an object, as the type objects has them.
+func objectKeys(o map[string]any) (kind, name string, err error) {
+	apiVersion, _ := o["apiVersion"].(string)
+	kind, _ = o["kind"].(string)
 	meta, _ := o["metadata"].(map[string]any)
-	name, _ := meta["name"].(string)
-	if kind == "" || name == "" {
-		return fmt.Errorf("an object has no kind or no name: kind %q, name %q", kind, name)
+	name, _ = meta["name"].(string)
+	if apiVersion == "" || kind == "" || name == "" {
+		return "", "", fmt.Errorf("an object has no apiVersion, no kind or no name: apiVersion %q, kind %q, name %q", apiVersion, kind, name)
 	}
 	if ns, _ := meta["namespace"].(string); ns != "" {
 		name = ns + "/" + name
 	}
+	return apiVersion + "/" + kind, name, nil
+}
+
+// groupKind returns the group and the kind of a key such as apps/v1/Deployment.
+func groupKind(key string) schema.GroupKind {
+	i := strings.LastIndex(key, "/")
+	return schema.FromAPIVersionAndKind(key[:max(i, 0)], key[i+1:]).GroupKind()
+}
+
+func isCRD(kind string) bool {
+	return groupKind(kind) == schema.GroupKind{Group: "apiextensions.k8s.io", Kind: "CustomResourceDefinition"}
+}
+
+// find returns the full key of the kind, such as apps/v1/Deployment for Deployment, that
+// has an object with the name. It is empty when there is none.
+func (objs objects) find(kind, name string) (string, error) {
+	var found []string
+	for _, key := range slices.Sorted(maps.Keys(objs)) {
+		if groupKind(key).Kind == kind && objs[key][name] != nil {
+			found = append(found, key)
+		}
+	}
+	switch len(found) {
+	case 0:
+		return "", nil
+	case 1:
+		return found[0], nil
+	}
+	return "", fmt.Errorf("%s %s is more than one object: %s", kind, name, strings.Join(found, ", "))
+}
+
+func (objs objects) add(o map[string]any) error {
+	kind, name, err := objectKeys(o)
+	if err != nil {
+		return err
+	}
 	if objs[kind][name] != nil {
 		return fmt.Errorf("two objects are %s %s", kind, name)
+	}
+	for other := range objs {
+		if objs[other][name] != nil && groupKind(other) == groupKind(kind) {
+			return fmt.Errorf("%s %s and %s %s are one object in two versions", min(kind, other), name, max(kind, other), name)
+		}
 	}
 	if objs[kind] == nil {
 		objs[kind] = map[string]map[string]any{}
 	}
 	objs[kind][name] = o
 	return nil
+}
+
+// splitCRDs returns the CRDs and the other objects.
+func (objs objects) splitCRDs() (crds, rest objects) {
+	crds, rest = objects{}, objects{}
+	for kind, byName := range objs {
+		if isCRD(kind) {
+			crds[kind] = byName
+		} else {
+			rest[kind] = byName
+		}
+	}
+	return crds, rest
 }
 
 // parseObjects reads the documents of a manifest as Kubernetes does.
@@ -101,19 +159,23 @@ func parseObject(doc []byte) (map[string]any, error) {
 func (s Spec) customize(objs objects) error {
 	for kind, byName := range s.Patches {
 		for name, patch := range byName {
-			o := objs[kind][name]
-			if o == nil {
+			full, err := objs.find(kind, name)
+			if err != nil {
+				return fmt.Errorf("patches: %w", err)
+			}
+			if full == "" {
 				return fmt.Errorf("patches: upstream has no %s %s", kind, name)
 			}
+			o := objs[full][name]
 			p, err := normalize(patch)
 			if err != nil {
 				return err
 			}
 			if err := remove(o, p); err != nil {
-				return fmt.Errorf("patches: %s %s: %w", kind, name, err)
+				return fmt.Errorf("patches: %s %s: %w", full, name, err)
 			}
 			if hasDirective(p) {
-				return fmt.Errorf("patches: %s %s: a $patch is where it does nothing: only an item of a list that upstream has can be deleted", kind, name)
+				return fmt.Errorf("patches: %s %s: a $patch is where it does nothing: only an item of a list that upstream has can be deleted", full, name)
 			}
 			merge(o, p)
 		}

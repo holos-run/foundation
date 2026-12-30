@@ -66,7 +66,7 @@ module:`)
 		t.Fatal(err)
 	}
 	for name, want := range map[string]string{"none": `{"a":"all"}`, "own": `{"a":"own","b":"one"}`} {
-		got, err := json.Marshal(get(t, objs["Namespace"][name], "metadata.annotations"))
+		got, err := json.Marshal(get(t, objs["v1/Namespace"][name], "metadata.annotations"))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -84,7 +84,7 @@ module:`
 	dir := demo(t, nil)
 	edit(t, dir, "module:", role)
 	_, err := Run(context.Background(), Options{ResolveImage: testDigest, Dir: dir})
-	wantError(t, err, "Role a/x and Role b/x need the same file name, role-x.yaml")
+	wantError(t, err, "rbac.authorization.k8s.io/v1/Role a/x and rbac.authorization.k8s.io/v1/Role b/x need the same file name, role-x.yaml")
 
 	// The names of two files can differ and those of their tasks not.
 	dir = demo(t, nil)
@@ -159,8 +159,8 @@ func TestRenderExample(t *testing.T) {
 
 func TestTaskSetObjects(t *testing.T) {
 	const (
-		a         = `{"kind": "ConfigMap", "metadata": {"name": "a"}}`
-		b         = `{"kind": "ConfigMap", "metadata": {"name": "b"}}`
+		a         = `{"apiVersion": "v1", "kind": "ConfigMap", "metadata": {"name": "a"}}`
+		b         = `{"apiVersion": "v1", "kind": "ConfigMap", "metadata": {"name": "b"}}`
 		resourceA = `"r-a": {"kind": "Resources", "output": "a", "resources": {"ConfigMap": {"a": ` + a + `}}}`
 		artifactA = `"a-a": {"kind": "Artifact", "inputs": ["a"], "artifact": {"path": "demo/configmap-a.yaml"}}`
 	)
@@ -168,8 +168,8 @@ func TestTaskSetObjects(t *testing.T) {
 		{"one file for each object", resourceA + "," + artifactA, ""},
 		{"no tasks", ``, "it has no tasks"},
 		{"two objects in one file", strings.Replace(resourceA, `"a": {`, `"b": `+b+`, "a": {`, 1) + "," + artifactA, "the task r-a has 2 objects, not one"},
-		{"another file name", resourceA + "," + strings.Replace(artifactA, "configmap-a", "cm-a", 1), "the task a-a writes demo/cm-a.yaml, and kubectl-slice names it demo/configmap-a.yaml"},
-		{"another directory", resourceA + "," + strings.Replace(artifactA, "demo/", "other/", 1), "kubectl-slice names it demo/configmap-a.yaml"},
+		{"another file name", resourceA + "," + strings.Replace(artifactA, "configmap-a", "cm-a", 1), "the task a-a writes demo/cm-a.yaml, and the name of its object is demo/configmap-a.yaml"},
+		{"another directory", resourceA + "," + strings.Replace(artifactA, "demo/", "other/", 1), "the name of its object is demo/configmap-a.yaml"},
 		{"no artifact", resourceA, "no Artifact task writes the object of the task r-a"},
 		{"two artifacts", resourceA + "," + artifactA + "," + strings.Replace(artifactA, "a-a", "a-b", 1), "the tasks a-a and a-b write the same object"},
 		{"an artifact of something else", resourceA + "," + artifactA + `, "x": {"kind": "Artifact", "inputs": ["b"]}`, `the task x takes ["b"]`},
@@ -181,7 +181,7 @@ func TestTaskSetObjects(t *testing.T) {
 		{"kubectl-slice", resourceA + "," + artifactA + `, "s": {"kind": "Command"}`, "the task s is a Command task"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			objs, err := taskSetObjects([]byte(`{"metadata": {"name": "demo"}, "spec": {"tasks": {` + test.tasks + `}}}`))
+			objs, err := taskSetObjects([]byte(`{"metadata": {"name": "demo"}, "spec": {"tasks": {`+test.tasks+`}}}`), sliceName)
 			if test.want != "" {
 				wantError(t, err, test.want)
 				wantError(t, err, fixTaskSet)
@@ -190,7 +190,7 @@ func TestTaskSetObjects(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if objs.len() != 1 || objs["ConfigMap"]["a"] == nil {
+			if objs.len() != 1 || objs["v1/ConfigMap"]["a"] == nil {
 				t.Errorf("got the objects %v", objs)
 			}
 		})

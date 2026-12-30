@@ -4,6 +4,8 @@
 package shape
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"list"
 	"regexp"
@@ -11,8 +13,9 @@ import (
 )
 
 // #Component is the package as a function: config goes in, and taskSet comes
-// out. It writes one file for each object, named as kubectl-slice names it, such
-// as deployment-coredns.yaml. A package embeds it in a #Component of its own:
+// out. It writes one file for each object, named by its keys, such as
+// apps_v1_Deployment_kube-system_coredns.yaml. A package embeds it in a #Component of
+// its own:
 //
 //	#Component: {
 //		shape.#Component
@@ -27,15 +30,28 @@ import (
 	// Argo CD sync wave.
 	annotations: [string]: string
 
-	// annotationsFor go on one object and win over all others. They are by kind
-	// and then by name, or by namespace/name for an object that has a namespace.
-	// An object that the package does not have stops the render.
+	// annotationsFor, patches and constraints select objects by two keys: the kind and
+	// the name. The kind is <apiVersion>/<kind>, such as apps/v1/Deployment or
+	// v1/Service. The name is <namespace>/<name>, or <name> for an object that has no
+	// namespace. A pattern selects each object that it matches, and may match none. A key
+	// that is not a pattern has to select an object, or the render stops.
+	//
+	// In annotationsFor and patches the kind alone, such as Deployment, selects that kind
+	// in every group and version. Such a key stops the render when it fits two objects
+	// with one name.
+
+	// annotationsFor go on the objects that they select and win over all others.
 	annotationsFor: [string]: [string]: [string]: string
 
-	// patches change what no parameter does. They are strategic merge patches,
-	// by kind and name as in annotationsFor. A patch of an object or a container
-	// that the package does not have stops the render. A new container needs an
-	// image. With a patch, Kustomize writes all objects to one YAML stream, and
+	// constraints are unified with the objects that they select, after the annotations
+	// and before the patches. They add fields and check values. They change no value that
+	// the package sets: another one stops the render. The kind is always
+	// <apiVersion>/<kind>, as in a platform policy. They are for a site alone.
+	constraints: [string]: [string]: {...}
+
+	// patches change what no parameter does. They are strategic merge patches. A patch
+	// of a container that the package does not have stops the render. A new container
+	// needs an image. With a patch, Kustomize writes all objects to one YAML stream, and
 	// holos kubectl-slice splits it into the same files again. That needs the
 	// buildContext.
 	patches: [string]: [string]: {...}
@@ -80,7 +96,7 @@ import (
 			}
 		}
 		if len(_patches) == 0 || !noSlice {
-			for File, F in _files if len(_patches) == 0 || !(_#LeftOut & {object: F.resources[F.kind][F.name], patch: *patches[F.kind][F.name] | {}}).out {
+			for File, F in _files if len(_patches) == 0 || !(_#LeftOut & {object: F.object, patch: F.patch}).out {
 				(_dir + "/\(File)"): {
 					task:         "artifact-\(F.task)"
 					intermediate: _intermediate + "/\(File)"
@@ -106,14 +122,17 @@ import (
 		// component incomplete for cue vet -c and cue export.
 		#Schema: {...}
 
-		// resources has the objects, by kind and then by name, or by namespace/name
-		// for an object that has a namespace.
+		// resources has the objects by kind and name, as annotationsFor does. The kind
+		// alone is enough. A package that has one kind from two groups needs
+		// <apiVersion>/<kind>. A namespaced object has to have its namespace, since the
+		// shape cannot know which kinds are namespaced.
 		resources: [string]: [string]: {...}
 
 		// Every certificate names an allowed key. The rule is here and not a
 		// default, so that a certificate without a key algorithm stops the render
 		// too. It is a pattern and not a field, since a field changes the order of the
 		// objects. Allow ML-DSA when cert-manager issues it without an alpha gate.
+		// _objects has the rule for the other keys.
 		resources: ["Certificate"]: [string]: spec: privateKey: {
 			algorithm!: "ECDSA"
 			size!:      384
@@ -168,9 +187,9 @@ import (
 						},
 						if buildContext.tempDir == _|_ {"patches need buildContext, or noSlice: true"!: _},
 						(#KubectlSlice & {
-							input:          "customized.yaml"
-							output:         _intermediate
-							args:           sliceArgs
+							input:  "customized.yaml"
+							output: _intermediate
+							args: ["--template=" + _fileName, for A in sliceArgs {A}]
 							"buildContext": buildContext
 						}).task,
 					][0]
@@ -188,74 +207,169 @@ import (
 	// can follow others in one argument, such as -qt.
 	_pathFlag: "^(--(template|config|input-file|input-folder|output-dir)(=|$)|--$|-[hqrsv]*[cdfot])"
 
-	// _files has the objects by file name. Two objects that need the same name
-	// conflict in id, and two that need the same task conflict in its output.
-	_files: {
-		for Kind, Objects in parts.resources for Name, O in Objects {
-			let ID = "\(strings.ToLower(Kind))-\(O.metadata.name)"
-			let For = [if annotationsFor[Kind][Name] != _|_ {annotationsFor[Kind][Name]}, {}][0]
-			let Added = {
-				For
-				for K, V in annotations if For[K] == _|_ && O.metadata.annotations[K] == _|_ {(K): V}
-			}
-			"\(ID).yaml": {
-				id:   "\(Kind) \(Name)"
-				kind: Kind
-				name: Name
-				task: regexp.ReplaceAll("[^a-z0-9]+", strings.ToLower(ID), "-")
-				resources: (Kind): (Name): [
-					if len(Added) == 0 {O},
-					// Make the object again, since upstream's annotations can be null.
-					{
-						for K, V in O if K != "metadata" {(K): V}
-						metadata: {
-							for K, V in O.metadata if K != "annotations" {(K): V}
-							"annotations": {
-								Added
-								if O.metadata.annotations != _|_ if O.metadata.annotations != null {
-									for K, V in O.metadata.annotations if Added[K] == _|_ {(K): V}
-								}
-							}
-						}
+	// _fileName is the template of kubectl-slice for the names in _files.
+	_fileName: #"{{.apiVersion | replace "/" "_"}}_{{.kind}}_{{with .metadata.namespace}}{{.}}_{{end}}{{.metadata.name}}.yaml"#
+
+	// _objects has the objects of the package by their full keys, before any setting of
+	// the caller. An object that the package has twice, under the full kind and the kind
+	// alone, conflicts in at.
+	_objects: {
+		for Key, Objects in parts.resources for Name, O in Objects {
+			let Namespace = *(O.metadata.namespace & string) | ""
+			let Full = "\(O.apiVersion)/\(O.kind)"
+			let FullName = [if Namespace != "" {"\(Namespace)/\(O.metadata.name)"}, O.metadata.name][0]
+			"\(Full) \(FullName)": {
+				at: "\(Key) \(Name)"
+				resource: (Key): (Name): _
+				kind:  Full
+				short: O.kind
+				name:  FullName
+				// The API server has one object for all versions of a group.
+				identity: regexp.ReplaceAll("[^/]*$", O.apiVersion, "") + "\(O.kind) \(FullName)"
+				// The rule of parts.resources, for every key and version.
+				object: [
+					if Full =~ #"^cert-manager\.io/[^/]+/Certificate$"# {
+						O & {spec: privateKey: {algorithm!: "ECDSA", size!: 384, ...}}
 					},
+					O,
 				][0]
 			}
 		}
 	}
 
-	// _dir is the directory of the artifacts. holos evaluates the spec of the
-	// taskSet alone, so what has to stop the render is part of every path:
-	// a misspelled parameter, and annotations for an object that is not there.
-	_dir: [
-		for Kind, Objects in annotationsFor for Name, _ in Objects if parts.resources[Kind][Name] == _|_ {
-			error("annotationsFor: the package has no \(Kind) \(Name)")
+	// _index has the full kinds that a kind and a name select.
+	_index: {for O in _objects for Kind in [O.kind, O.short] {(Kind): (O.name): (O.kind): true}}
+
+	// _versions has the full kinds of each object in the cluster.
+	_versions: {for O in _objects {(O.identity): (O.kind): true}}
+
+	// _errors has the keys that do not select what they should.
+	_errors: [
+		for O in _objects if O.at != "\(O.kind) \(O.name)" && O.at != "\(O.short) \(O.name)" {
+			"parts.resources: \(O.at) has the object \(O.kind) \(O.name)"
 		},
-		if len(json.Marshal(close(parts.#Schema & config))) > 0 {parts.name},
+		for O in _objects if len(_versions[O.identity]) > 1 {
+			"parts.resources: \(O.name) is one object in \(strings.Join(list.SortStrings([for Kind, _ in _versions[O.identity] {Kind}]), " and "))"
+		},
+		for Kind, _ in constraints if !strings.Contains(Kind, "/") {
+			"constraints: \(Kind) is not <apiVersion>/<kind>, such as apps/v1/Deployment"
+		},
+		for Field, Settings in {"annotationsFor": annotationsFor, "constraints": constraints, "patches": patches}
+		for E in (_#KeyErrors & {settings: Settings, index: _index}).out {"\(Field): \(E)"},
+	]
+
+	// _files has the objects by file name, with the settings of the caller.
+	_files: {
+		for ID, O in _objects {
+			let For = (_#Selected & {settings: annotationsFor, object: O}).out
+			let Added = {
+				For
+				for K, V in annotations if For[K] == _|_ && O.object.metadata.annotations[K] == _|_ {(K): V}
+			}
+			let Annotated = [
+				if len(Added) == 0 {O.object},
+				// Make the object again, since upstream's annotations can be null.
+				{
+					for K, V in O.object if K != "metadata" {(K): V}
+					metadata: {
+						for K, V in O.object.metadata if K != "annotations" {(K): V}
+						"annotations": {
+							Added
+							if O.object.metadata.annotations != _|_ if O.object.metadata.annotations != null {
+								for K, V in O.object.metadata.annotations if Added[K] == _|_ {(K): V}
+							}
+						}
+					}
+				},
+			][0]
+			(strings.Replace("\(O.kind)_\(O.name).yaml", "/", "_", -1)): {
+				kind: O.kind
+				name: O.name
+				// Names such as a-b/c and a/b-c differ only in the hash.
+				task: regexp.ReplaceAll("[^a-z0-9]+", strings.ToLower(ID), "-") + "-" +
+					strings.SliceRunes(hex.Encode(sha256.Sum256(ID)), 0, 8)
+				object: (_#Constrained & {object: Annotated, constraint: (_#Selected & {settings: constraints, object: O}).out}).out
+				resources: {for Kind, Objects in O.resource for Name, _ in Objects {(Kind): (Name): object}}
+				patch: (_#Selected & {settings: patches, object: O}).out
+			}
+		}
+	}
+
+	// _dir is the directory of the artifacts. holos evaluates the spec of the
+	// taskSet alone, so what has to stop the render is part of every path: a misspelled
+	// parameter, and a key that does not select what it should. The parameters come
+	// first, since an error in them would show as an object that is not there.
+	_dir: [
+		if len(json.Marshal(close(parts.#Schema & config))) > 0 for E in _errors {error(E)},
+		parts.name,
 	][0]
 
-	// _patches waits for _dir, since an error in config would show here as an object
-	// that is not there.
 	_patches: [
-		if len(_dir) > 0 for Kind, Objects in patches for Name, P in Objects {
-			let O = parts.resources[Kind][Name]
+		if len(_dir) > 0 for F in _files if len(F.patch) > 0 {
 			patch: [
-				if O == _|_ {error("patches: the package has no \(Kind) \(Name)")},
 				for L in ["initContainers", "containers"]
-				for C in (_#Containers & {object: P, list: L}).out if C.image == _|_
-				if !list.Contains([for X in (_#Containers & {object: O, list: L}).out {X.name}], C.name) {
-					error("patches: \(Kind) \(Name) has no container \(C.name)")
+				for C in (_#Containers & {object: F.patch, list: L}).out if C.image == _|_
+				if !list.Contains([for X in (_#Containers & {object: F.object, list: L}).out {X.name}], C.name) {
+					error("patches: \(F.kind) \(F.name) has no container \(C.name)")
 				},
-				json.Marshal(P & {
-					apiVersion: O.apiVersion
-					kind:       Kind
+				json.Marshal(F.patch & {
+					apiVersion: F.object.apiVersion
+					kind:       F.object.kind
 					metadata: {
-						name: O.metadata.name
-						if O.metadata.namespace != _|_ {namespace: O.metadata.namespace}
+						name: F.object.metadata.name
+						if F.object.metadata.namespace != _|_ {namespace: F.object.metadata.namespace}
+					}
+					if F.kind =~ #"^cert-manager\.io/[^/]+/Certificate$"# {
+						spec?: privateKey?: {algorithm?: "ECDSA", size?: 384, ...}
 					}
 				}),
 			][0]
 		},
 	]
+}
+
+// _#KeyErrors finds the keys of settings that do not select one object. It does not see
+// a pattern or an optional field.
+_#KeyErrors: {
+	settings: [string]: [string]: _
+	index: [string]: [string]: [string]: true
+	out: [
+		for Kind, Names in settings for Name, _ in Names if index[Kind][Name] == _|_ {"the package has no \(Kind) \(Name)"},
+		for Kind, _ in settings if index[Kind] == _|_ {"the package has no \(Kind)"},
+		for Kind, Names in settings for Name, _ in Names if index[Kind][Name] != _|_ if len(index[Kind][Name]) > 1 {
+			"the package has more than one \(Kind) \(Name): use one of \(strings.Join(list.SortStrings([for K, _ in index[Kind][Name] {K}]), ", "))"
+		},
+	]
+}
+
+// _#Selected unifies the settings that select an object of _objects.
+_#Selected: {
+	settings: [string]: [string]: _
+	object: _
+	out: {
+		for Kind in [object.kind, object.short] {
+			// A new field gets what the patterns have for it.
+			let Names = {settings, (Kind): _}[Kind]
+			{Names, (object.name): _}[object.name]
+		}
+	}
+}
+
+// _#Constrained unifies an object with a constraint. Upstream's annotations and labels
+// can be null, which counts as absent when the constraint has them.
+_#Constrained: {
+	object:     _
+	constraint: _
+	let Absent = [for K in ["annotations", "labels"] if object.metadata[K] != _|_ if object.metadata[K] == null
+		if (constraint & {metadata: (K): null}).metadata[K] == _|_ {K}]
+	out: constraint
+	out: [
+		if len(Absent) == 0 {object},
+		{
+			for K, V in object if K != "metadata" {(K): V}
+			metadata: {for K, V in object.metadata if !list.Contains(Absent, K) {(K): V}}
+		},
+	][0]
 }
 
 // _#BuildContext is what holos gives to a component in the tag holos_build_context.

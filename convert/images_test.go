@@ -36,7 +36,7 @@ func TestMapImages(t *testing.T) {
 		"istiod.istio-system.svc:15012":                               "",
 		"cert-manager.io/cluster-issuer: x":                           "",
 	} {
-		objs := objects{"ConfigMap": {"a": {"data": map[string]any{"x": []any{in}}}}}
+		objs := objects{"v1/ConfigMap": {"a": {"data": map[string]any{"x": []any{in}}}}}
 		if got := strings.Join(unpinned(objs), " "); got != want {
 			t.Errorf("%q has the images %q, want %q", in, got, want)
 		}
@@ -44,7 +44,7 @@ func TestMapImages(t *testing.T) {
 			continue
 		}
 		pinImages(objs, digests{want: digest[1:]})
-		got := objs["ConfigMap"]["a"]["data"].(map[string]any)["x"].([]any)[0]
+		got := objs["v1/ConfigMap"]["a"]["data"].(map[string]any)["x"].([]any)[0]
 		if got != strings.Replace(in, want, want+digest, 1) {
 			t.Errorf("%q is now %q", in, got)
 		}
@@ -54,11 +54,11 @@ func TestMapImages(t *testing.T) {
 	}
 
 	// A CRD runs nothing, and its texts can have an example.
-	if got := unpinned(objects{"CustomResourceDefinition": {"a": {"description": "image: busybox:1"}}}); len(got) > 0 {
+	if got := unpinned(objects{"apiextensions.k8s.io/v1/CustomResourceDefinition": {"a": {"description": "image: busybox:1"}}}); len(got) > 0 {
 		t.Errorf("a CRD has the images %q", got)
 	}
 	// The image of a container is one, whatever it looks like.
-	if got := unpinned(objects{"Deployment": {"a": {"image": "busybox"}}}); len(got) != 1 {
+	if got := unpinned(objects{"apps/v1/Deployment": {"a": {"image": "busybox"}}}); len(got) != 1 {
 		t.Errorf("got the images %q, want busybox", got)
 	}
 }

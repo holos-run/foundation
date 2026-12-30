@@ -30,7 +30,9 @@ func serveShape(t *testing.T) *modregistry.Client {
 	t.Helper()
 	registry := ocimem.New()
 	client := modregistry.NewClient(registry)
-	putModule(t, client, shapeModule, "v0.0.1", shapeDir)
+	for _, version := range []string{"v0.0.1", fullNames} {
+		putModule(t, client, shapeModule, version, shapeDir)
+	}
 	srv := httptest.NewServer(ociserver.New(registry, nil))
 	t.Cleanup(srv.Close)
 
@@ -149,6 +151,28 @@ func writeFile(t *testing.T, dir, name, content string) {
 
 const buildContext = `, buildContext: tempDir: "/build"`
 
+// withFullNames gives the files of a component with a copy of component.cue the names that
+// the shared module gives them.
+func withFullNames(t *testing.T, files map[string][]byte) map[string][]byte {
+	t.Helper()
+	renamed := map[string][]byte{}
+	for path, b := range files {
+		if filepath.Base(path) != "resources.yaml" {
+			o, err := parseObject(b)
+			if err != nil {
+				t.Fatal(err)
+			}
+			name, err := fullName(o)
+			if err != nil {
+				t.Fatal(err)
+			}
+			path = filepath.Dir(path) + "/" + name
+		}
+		renamed[path] = b
+	}
+	return renamed
+}
+
 // TestShapeFiles renders packages with the shared module and with a copy.
 func TestShapeFiles(t *testing.T) {
 	serveShape(t)
@@ -188,7 +212,7 @@ func TestShapeFiles(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if len(want) == 0 || !maps.EqualFunc(got, want, bytes.Equal) {
+				if want = withFullNames(t, want); len(want) == 0 || !maps.EqualFunc(got, want, bytes.Equal) {
 					t.Errorf("got the files %q, want %q with the same content",
 						slices.Sorted(maps.Keys(got)), slices.Sorted(maps.Keys(want)))
 				}
@@ -210,24 +234,24 @@ func TestShapeRefuses(t *testing.T) {
 		{"a misspelled parameter with a patch", coredns, patch + buildContext + `, config: gone: "x"`, "gone: field not allowed"},
 		{"a patch of no object", coredns, `patches: Service: gone: a: "b"` + buildContext, "patches: the package has no Service gone"},
 		{"a patch of no container", coredns, `patches: Deployment: "kube-system/coredns": spec: template: spec: containers: [{name: "gone"}]` + buildContext,
-			"patches: Deployment kube-system/coredns has no container gone"},
+			"patches: apps/v1/Deployment kube-system/coredns has no container gone"},
 		{"a patch of no init container", coredns, `patches: Deployment: "kube-system/coredns": spec: template: spec: initContainers: [{name: "gone"}]` + buildContext,
-			"patches: Deployment kube-system/coredns has no container gone"},
+			"patches: apps/v1/Deployment kube-system/coredns has no container gone"},
 		{"annotations of no object", coredns, `annotationsFor: Service: gone: a: "b"`, "annotationsFor: the package has no Service gone"},
 		{"a patch without the buildContext", coredns, patch, "patches need buildContext, or noSlice: true"},
 		{"a task of the site", coredns, `taskSet: spec: tasks: more: kind: "Command"`, "more: field not allowed"},
 		{"a task of the site with a patch", coredns, patch + buildContext + `, taskSet: spec: tasks: more: kind: "Command"`, "more: field not allowed"},
 		{"an artifact of the site", coredns, `artifacts: "coredns/more.yaml": {task: "more", intermediate: "more"}`, "field not allowed"},
 		{"a producer that is not there", coredns, `artifactProducer: "Site"`, "artifactProducer"},
-		{"inputs of the site", coredns, `taskSet: spec: tasks: "artifact-service-kube-dns": inputs: ["more"]`, "conflicting values"},
+		{"inputs of the site", coredns, `taskSet: spec: tasks: "artifact-v1-service-kube-system-kube-dns-a7d1c35c": inputs: ["more"]`, "conflicting values"},
 		{"sliceArgs that leave a file out", coredns, patch + buildContext + `, sliceArgs: ["--exclude-kind=Service"]`,
-			"missing input intermediate/coredns/service-kube-dns.yaml"},
+			"missing input intermediate/coredns/v1_Service_kube-system_kube-dns.yaml"},
 		{"sliceArgs with a template", coredns, patch + buildContext + `, sliceArgs: ["--template", "../{{.kind}}"]`, `sliceArgs: --template can change where the files go`},
 		{"a caller without a producer", coredns, `artifactProducer: "Caller", artifacts: _, taskSet: spec: tasks: {
-			for A in artifacts if A.task != "artifact-service-kube-dns" {(A.task): inputs: ["a"]}
-		}`, `"artifact-service-kube-dns".inputs: field is required but not present`},
-		{"a caller with two inputs", coredns, `artifactProducer: "Caller", taskSet: spec: tasks: "artifact-service-kube-dns": inputs: ["a", "b"]`, "incompatible list lengths"},
-		{"a caller that changes a path", coredns, `artifactProducer: "Caller", taskSet: spec: tasks: "artifact-service-kube-dns": artifact: path: "more"`, "conflicting values"},
+			for A in artifacts if A.task != "artifact-v1-service-kube-system-kube-dns-a7d1c35c" {(A.task): inputs: ["a"]}
+		}`, `"artifact-v1-service-kube-system-kube-dns-a7d1c35c".inputs: field is required but not present`},
+		{"a caller with two inputs", coredns, `artifactProducer: "Caller", taskSet: spec: tasks: "artifact-v1-service-kube-system-kube-dns-a7d1c35c": inputs: ["a", "b"]`, "incompatible list lengths"},
+		{"a caller that changes a path", coredns, `artifactProducer: "Caller", taskSet: spec: tasks: "artifact-v1-service-kube-system-kube-dns-a7d1c35c": artifact: path: "more"`, "conflicting values"},
 		{"an RSA key", clusterCA, `config: privateKey: algorithm: "RSA"`, "conflicting values"},
 		{"a small key", clusterCA, `config: privateKey: size: 256`, "conflicting values"},
 		{"a patch with an RSA key", clusterCA, `patches: Certificate: "cert-manager/cluster-ca": spec: privateKey: algorithm: "RSA"` + buildContext, "conflicting values"},
@@ -267,10 +291,8 @@ func TestShapeRefuses(t *testing.T) {
 	}
 
 	// What a package gives can break a rule too.
-	const issuer = `{apiVersion: "cert-manager.io/v1", kind: "Issuer", metadata: name: "cluster-ca-bootstrap"}`
 	for _, test := range []struct{ name, resources, want string }{
-		{"a certificate without a key", `Certificate: more: {kind: "Certificate", metadata: name: "more", spec: secretName: "more"}`, "algorithm: field is required but not present"},
-		{"two objects with one file name", `Issuer: "cluster-ca-bootstrap": ` + issuer, `"Issuer cluster-ca-bootstrap"`},
+		{"a certificate without a key", `Certificate: more: {apiVersion: "cert-manager.io/v1", kind: "Certificate", metadata: name: "more", spec: secretName: "more"}`, "algorithm: field is required but not present"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			dir := shaped(t, "cluster-ca")
@@ -297,7 +319,8 @@ func TestShapeSliceArgs(t *testing.T) {
 	if err := v.LookupPath(cue.ParsePath("taskSet.spec.tasks.slice.command.args")).Decode(&got); err != nil {
 		t.Fatal(cueError(err))
 	}
-	want := []string{"/bin/holos", "kubectl-slice", "--quiet", "--exclude-kind=Service", "-f", "/build/customized.yaml", "-o", "/build/intermediate/coredns"}
+	want := []string{"/bin/holos", "kubectl-slice", "--quiet",
+		"--template={{.apiVersion | replace \"/\" \"_\"}}_{{.kind}}_{{with .metadata.namespace}}{{.}}_{{end}}{{.metadata.name}}.yaml", "--exclude-kind=Service", "-f", "/build/customized.yaml", "-o", "/build/intermediate/coredns"}
 	if !slices.Equal(got, want) {
 		t.Errorf("the command is %q, want %q", got, want)
 	}
@@ -406,14 +429,14 @@ done
 		buildContext: tempDir: "/build"
 		sliceArgs: ["--template={{.kind}}.yaml"]
 		taskSet: spec: tasks: {for Path, A in artifacts {(A.task): inputs: [
-			if Path == "coredns/service-kube-dns.yaml" {"intermediate/coredns/Service.yaml"},
+			if Path == "coredns/v1_Service_kube-system_kube-dns.yaml" {"intermediate/coredns/Service.yaml"},
 			"intermediate/coredns/Deployment.yaml",
 		][0:1]}}
 	`)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if service := string(got["coredns/service-kube-dns.yaml"]); !strings.Contains(service, "kind: Service\n") {
+	if service := string(got["coredns/v1_Service_kube-system_kube-dns.yaml"]); !strings.Contains(service, "kind: Service\n") {
 		t.Errorf("the service is %q", service)
 	}
 }
@@ -550,7 +573,7 @@ func TestShapeNullAnnotations(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := get(t, objs["Namespace"]["more"], "metadata.annotations.a"); got != "b" {
+	if got := get(t, objs["v1/Namespace"]["more"], "metadata.annotations.a"); got != "b" {
 		t.Errorf("the annotation is %v, want b", got)
 	}
 }
@@ -597,7 +620,7 @@ func TestShapeSwitch(t *testing.T) {
 						t.Fatal(err)
 					}
 					if shape == "" {
-						before[component] = files
+						before[component] = withFullNames(t, files)
 					} else if len(files) == 0 || !maps.EqualFunc(files, before[component], bytes.Equal) {
 						t.Errorf("%s changes with the shape", component)
 					}
@@ -647,13 +670,17 @@ func TestShapeSiteFields(t *testing.T) {
 	serveShape(t)
 	dir := shaped(t, "cluster-ca")
 	for _, test := range []struct{ fields, want string }{
-		{`noSlice: false, artifactProducer: *"Package" | "Caller", sliceArgs: []`, ""},
+		{`noSlice: false, artifactProducer: *"Package" | "Caller", sliceArgs: [], constraints: {}`, ""},
 		{`noSlice: true`, "noSlice is not false by default"},
 		{`noSlice: bool | *true`, "noSlice is not false by default"},
 		{`artifactProducer: "Caller"`, `artifactProducer is not "Package" by default`},
 		{`sliceArgs: ["--sort-by-kind"]`, "sliceArgs is not empty by default"},
 		{`sliceArgs: *["--sort-by-kind"] | [...string]`, "sliceArgs is not empty by default"},
 		{`sliceArgs: [string]`, "sliceArgs is not empty by default"},
+		{`constraints: "cert-manager.io/v1/Issuer": {}`, "constraints is not empty by default"},
+		{`constraints: "v1/Service"?: [_]: spec: {...}`, "constraints is not empty by default"},
+		{`constraints: [_]: [_]: metadata: labels: a: "b"`, "constraints is not empty by default"},
+		{`constraints: [string]: [string]: kind?: string`, "constraints is not empty by default"},
 		// The default is right, and a caller can't produce the artifacts.
 		{`artifactProducer: "Package"`, `with artifactProducer: "Caller"`},
 	} {
