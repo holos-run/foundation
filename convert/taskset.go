@@ -19,27 +19,52 @@ import (
 const fixTaskSet = "with its defaults, a package writes one file for each object, without Kustomize or kubectl-slice: " +
 	`use the shared shape, and see "One file for each object" in README.md`
 
-var fileNameTemplate = template.Must(template.New("file name").Funcs(slicetemplate.Functions).Parse(slice.DefaultTemplateName))
+// fullNames is the first version of the shared module that names a file by the full keys
+// of its object.
+const fullNames = "v0.2.0"
 
-// fileName returns the name that kubectl-slice gives to the file of an object.
-func fileName(o map[string]any) (string, error) {
+// A fileName returns the name of the file of an object.
+type fileName func(o map[string]any) (string, error)
+
+var sliceTemplate = template.Must(template.New("file name").Funcs(slicetemplate.Functions).Parse(slice.DefaultTemplateName))
+
+// sliceName is the name that kubectl-slice gives by default, such as
+// deployment-coredns.yaml. A package without the shared module has it, and one with a
+// version before fullNames.
+func sliceName(o map[string]any) (string, error) {
 	var b strings.Builder
-	err := fileNameTemplate.Execute(&b, o)
+	err := sliceTemplate.Execute(&b, o)
 	return b.String(), err
 }
 
-// checkFileNames refuses two objects that need the same file name. kubectl-slice
-// puts both in one file, so no package can have them in one component.
-func checkFileNames(objs objects) error {
+// fullName is the name by the full keys, such as apps_v1_Deployment_kube-system_coredns.yaml.
+func fullName(o map[string]any) (string, error) {
+	kind, name, err := objectKeys(o)
+	return strings.ReplaceAll(kind+"_"+name, "/", "_") + ".yaml", err
+}
+
+// fileNameOf returns how a component names its files. A site can have a newer version of
+// the shared module than the package asks for, so it goes by the field constraints, which
+// came with the full names.
+func fileNameOf(component cue.Value) fileName {
+	if component.LookupPath(cue.ParsePath("constraints")).Exists() {
+		return fullName
+	}
+	return sliceName
+}
+
+// checkSliceNames refuses two objects that need the same file name from sliceName. It puts
+// both in one file, so no package can have them in one component.
+func checkSliceNames(objs objects) error {
 	seen := map[string]string{}
 	for kind, name := range objs.all() {
-		file, err := fileName(objs[kind][name])
+		file, err := sliceName(objs[kind][name])
 		if err != nil {
 			return err
 		}
 		id := kind + " " + name
 		if other, ok := seen[file]; ok {
-			return fmt.Errorf("%s and %s need the same file name, %s: a component can have only one of them", other, id, file)
+			return fmt.Errorf("%s and %s need the same file name, %s: a component can have only one of them, unless it uses the shared shape %s or later", other, id, file, fullNames)
 		}
 		seen[file] = id
 	}
@@ -70,13 +95,33 @@ func checkSiteFields(component cue.Value) error {
 			return errors.New("sliceArgs is not empty by default, and only a site sets it")
 		}
 	}
+	if v := component.LookupPath(cue.ParsePath("constraints")); v.Exists() && !unconstrained(v, 2) {
+		return errors.New("constraints is not empty by default, and only a site sets it")
+	}
 	return nil
 }
 
+// unconstrained reports whether v has no field, and no pattern but [string] in as many
+// levels, as the shared module declares constraints.
+func unconstrained(v cue.Value, levels int) bool {
+	iter, err := v.Fields(cue.Optional(true), cue.Patterns(true))
+	if err != nil {
+		return false
+	}
+	for iter.Next() {
+		sel := iter.Selector()
+		if levels == 0 || sel.ConstraintType() != cue.PatternConstraint || fmt.Sprint(sel.Pattern()) != "string" ||
+			!unconstrained(iter.Value(), levels-1) {
+			return false
+		}
+	}
+	return true
+}
+
 // taskSetObjects returns the objects of a TaskSet in JSON. It refuses a TaskSet
-// that does not write one file for each object, as kubectl-slice names them, or
+// that does not write one file for each object, with the name that fileName gives it, or
 // that needs any other task to do so. It also refuses an image without a digest.
-func taskSetObjects(taskSet []byte) (objects, error) {
+func taskSetObjects(taskSet []byte, fileName fileName) (objects, error) {
 	var ts struct {
 		Metadata struct{ Name string }
 		Spec     struct {
@@ -151,7 +196,7 @@ func taskSetObjects(taskSet []byte) (objects, error) {
 		}
 		input := task.Inputs[0]
 		if want := ts.Metadata.Name + "/" + files[input]; task.Artifact.Path != want {
-			refuse("the task %s writes %s, and kubectl-slice names it %s", name, task.Artifact.Path, want)
+			refuse("the task %s writes %s, and the name of its object is %s", name, task.Artifact.Path, want)
 		}
 		if other, ok := written[input]; ok {
 			refuse("the tasks %s and %s write the same object", other, name)

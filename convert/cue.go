@@ -16,6 +16,7 @@ import (
 	"cuelang.org/go/cue/format"
 	"cuelang.org/go/cue/literal"
 	"cuelang.org/go/mod/modfile"
+	"golang.org/x/mod/semver"
 	"sigs.k8s.io/yaml"
 )
 
@@ -188,27 +189,25 @@ const crdsDir = "crds"
 func packageFiles(s Spec, vs []*variant, params []*parameter) (map[string][]byte, error) {
 	files := map[string][]byte{}
 	if s.SeparateCRDs {
-		const kind = "CustomResourceDefinition"
-		crds := vs[0].objs[kind]
+		crds, _ := vs[0].objs.splitCRDs()
 		if len(crds) == 0 {
 			return nil, errors.New("separateCRDs: upstream has no CRDs")
 		}
-		for name, o := range crds {
-			if hasExpr(o) {
+		for kind, name := range crds.all() {
+			if hasExpr(crds[kind][name]) {
 				return nil, fmt.Errorf("separateCRDs: a parameter changes the CRD %s, and only the other component has parameters", name)
 			}
 		}
-		if err := componentFiles(files, s, crdsDir, []*variant{{objs: objects{kind: crds}}}, nil); err != nil {
+		if err := componentFiles(files, s, crdsDir, []*variant{{objs: crds}}, nil); err != nil {
 			return nil, err
 		}
 		rest := make([]*variant, len(vs))
 		for i, v := range vs {
-			if !reflect.DeepEqual(v.objs[kind], crds) {
+			w := *v
+			var same objects
+			if same, w.objs = v.objs.splitCRDs(); !reflect.DeepEqual(same, crds) {
 				return nil, v.error(errors.New("separateCRDs: the CRDs change, and only the other component has options"))
 			}
-			w := *v
-			w.objs = maps.Clone(v.objs)
-			delete(w.objs, kind)
 			rest[i] = &w
 		}
 		vs = rest
@@ -255,8 +254,10 @@ func componentFiles(files map[string][]byte, s Spec, dir string, vs []*variant, 
 	workloadConfig := map[string]any{}
 	trees := make([]branch, len(vs))
 	for i, v := range vs {
-		if err := checkFileNames(v.objs); err != nil {
-			return v.error(err)
+		if s.Shape == "" || semver.Compare(s.Shape, fullNames) < 0 {
+			if err := checkSliceNames(v.objs); err != nil {
+				return v.error(err)
+			}
 		}
 		w, err := workloads(v.objs)
 		if err != nil {
@@ -265,11 +266,17 @@ func componentFiles(files map[string][]byte, s Spec, dir string, vs []*variant, 
 		fill(workloadConfig, w)
 		resources := map[string]any{}
 		for kind, name := range v.objs.all() {
-			if resources[kind] == nil {
-				resources[kind] = map[string]any{}
+			// The package has the kind alone, so it can't have two objects that differ
+			// only in the group.
+			short := groupKind(kind).Kind
+			if _, err := v.objs.find(short, name); err != nil {
+				return v.error(err)
+			}
+			if resources[short] == nil {
+				resources[short] = map[string]any{}
 			}
 			var o any = v.objs[kind][name]
-			if kind == "CustomResourceDefinition" && !hasExpr(o) {
+			if isCRD(kind) && !hasExpr(o) {
 				b, err := yaml.Marshal(o)
 				if err != nil {
 					return err
@@ -283,7 +290,7 @@ func componentFiles(files map[string][]byte, s Spec, dir string, vs []*variant, 
 				// CUE embeds a file by its path from the directory of the package.
 				o = file(strings.TrimPrefix(crd, dir+"/"))
 			}
-			resources[kind].(map[string]any)[name] = o
+			resources[short].(map[string]any)[name] = o
 		}
 		trees[i] = branch{v.on, resources}
 	}

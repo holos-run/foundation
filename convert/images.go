@@ -53,7 +53,7 @@ var (
 // It skips the CRDs, which run nothing.
 func mapImages(objs objects, replace func(ref string) string) {
 	for kind, name := range objs.all() {
-		if kind != "CustomResourceDefinition" {
+		if !isCRD(kind) {
 			mapImagesIn(objs[kind][name], replace)
 		}
 	}

@@ -50,12 +50,15 @@ package is and how a release is signed.
   workflow asks only for the permissions that it needs.
 - **Jobs run on GitHub's runners**, never on a runner of our own, since anybody
   can open a pull request here.
-- **A package writes one file for each object**, named as `kubectl-slice` names it, and
+- **A package writes one file for each object**, named by the object's keys, and
   its defaults run no Kustomize and no `kubectl-slice`. So set the defaults of a
   meta-package with parameters, `annotations` and `annotationsFor`, never with `patches`.
-  Only a site sets `patches`, `slice`, `noSlice`, `sliceArgs` and `artifactProducer`.
+  Only a site sets `patches`, `constraints`, `slice`, `noSlice`, `sliceArgs` and `artifactProducer`.
   `holospkg check` and `publish` refuse any other package: fix the package, not the check.
   See "One file for each object" in README.md.
+- **An object has two keys,** `<apiVersion>/<kind>` and `<namespace>/<name>`, in Go, in CUE and in
+  errors. The keys, the file names and the type of `constraints` are those of the platform policies
+  of holos v1beta1, so keep them. See "Select an object" in README.md.
 - **A new package imports the shared module from the start,** with `shape` in its
   `package.yaml`, or with the import when you write it by hand. See "The shared shape" in
   README.md.

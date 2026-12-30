@@ -64,7 +64,7 @@ func TestOptions(t *testing.T) {
 			t.Fatalf("%s: %v", options, err)
 		}
 
-		service := objs["Service"]["demo/demo"]
+		service := objs["v1/Service"]["demo/demo"]
 		wantType, wantPorts := "ClusterIP", 1
 		if on["node-port"] {
 			wantType, wantPorts = "NodePort", 2
@@ -78,10 +78,10 @@ func TestOptions(t *testing.T) {
 		}
 
 		// YAML reads on and off as a bool.
-		if got := get(t, objs["ConfigMap"]["demo/demo"], "data.feature"); got != !on["plain"] {
+		if got := get(t, objs["v1/ConfigMap"]["demo/demo"], "data.feature"); got != !on["plain"] {
 			t.Errorf("%s: the feature is %v", options, got)
 		}
-		if _, ok := objs["Certificate"]["demo"]; ok != on["tls"] {
+		if _, ok := objs["cert-manager.io/v1/Certificate"]["demo"]; ok != on["tls"] {
 			t.Errorf("%s: a certificate: %t", options, ok)
 		}
 	}
@@ -103,7 +103,7 @@ func TestRefusesOptions(t *testing.T) {
 		{"option x: it needs a description", Option{"", map[string]any{"feature": false}}},
 		{"option x: it sets the parameter port", Option{"It does.", map[string]any{"port": 1}}},
 		{"option x changes nothing", Option{"It does not.", map[string]any{"coffee": true}}},
-		{"with the options x: Secret demo has content", Option{"It does.", map[string]any{"makeSecret": true}}},
+		{"with the options x: v1/Secret demo has content", Option{"It does.", map[string]any{"makeSecret": true}}},
 	} {
 		dir := withOptions(t, demo(t, nil, "port"), map[string]Option{"x": test.option})
 		_, err := Run(context.Background(), Options{ResolveImage: testDigest, Dir: dir})
@@ -121,7 +121,7 @@ func TestNetworkCiliumResources(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := get(t, objs["CiliumLoadBalancerIPPool"]["two"], "spec.blocks"); len(got.([]any)) != 2 {
+	if got := get(t, objs["cilium.io/v2/CiliumLoadBalancerIPPool"]["two"], "spec.blocks"); len(got.([]any)) != 2 {
 		t.Errorf("the blocks are %v", got)
 	}
 	for _, bad := range []string{

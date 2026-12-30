@@ -98,7 +98,15 @@ func render(ctx context.Context, h *Helm, upstream []byte, values map[string]any
 	}
 	var hooks []string
 	for _, hook := range rel.Hooks {
-		hooks = append(hooks, hook.Kind+" "+hook.Name)
+		o, err := parseObject([]byte(hook.Manifest))
+		if err != nil {
+			return nil, nil, fmt.Errorf("the hook %s: %w", hook.Path, err)
+		}
+		kind, name, err := objectKeys(o)
+		if err != nil {
+			return nil, nil, fmt.Errorf("the hook %s: %w", hook.Path, err)
+		}
+		hooks = append(hooks, kind+" "+name)
 	}
 	objs, err := parseObjects([]byte(rel.Manifest))
 	return objs, hooks, err
@@ -131,11 +139,11 @@ func renderUpstream(ctx context.Context, h *Helm, upstream []byte) (objects, []s
 // every customer.
 func refuseSecrets(objs objects) error {
 	var errs []error
-	for name, o := range objs["Secret"] {
+	for name, o := range objs["v1/Secret"] {
 		data, _ := o["data"].(map[string]any)
 		stringData, _ := o["stringData"].(map[string]any)
 		if len(data)+len(stringData) > 0 {
-			errs = append(errs, fmt.Errorf("Secret %s has content, which would be the same for every customer", name))
+			errs = append(errs, fmt.Errorf("v1/Secret %s has content, which would be the same for every customer", name))
 		}
 	}
 	return errors.Join(errs...)

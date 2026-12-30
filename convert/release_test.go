@@ -642,11 +642,20 @@ func outputChanges(before, after map[string]map[string]string) string {
 	cases := map[string][]string{} // by entry
 	for component, files := range after {
 		was := before[component]
+		renamed := renames(was, files)
 		for _, key := range slices.Compact(slices.Sorted(slices.Values(slices.Concat(slices.Collect(maps.Keys(was)), slices.Collect(maps.Keys(files)))))) {
 			if was[key] == files[key] {
 				continue
 			}
 			name, file, _ := strings.Cut(key, "\x00")
+			if other, ok := renamed[key]; ok {
+				if _, now := files[key]; !now { // The old name has the entry.
+					_, other, _ = strings.Cut(other, "\x00")
+					entry := fmt.Sprintf("--- %s: %s\n+++ %s: %s\n(the same content)\n", component, file, component, other)
+					cases[entry] = append(cases[entry], name)
+				}
+				continue
+			}
 			diff, _ := difflib.GetUnifiedDiffString(difflib.UnifiedDiff{ // A string takes every write.
 				A: lines(was[key]), B: lines(files[key]), Context: 3,
 				FromFile: component + ": " + file, ToFile: component + ": " + file,
@@ -659,6 +668,29 @@ func outputChanges(before, after map[string]map[string]string) string {
 		fmt.Fprintf(&b, "With %s:\n%s\n", strings.Join(cases[diff], "; "), diff)
 	}
 	return b.String()
+}
+
+// renames returns the files of a case that have only another name, by the old name and by
+// the new one. No two files of a case have the same content, since each has other objects.
+func renames(was, files map[string]string) map[string]string {
+	type content struct{ name, text string }
+	added := map[content]string{}
+	for key, text := range files {
+		if _, ok := was[key]; !ok {
+			name, _, _ := strings.Cut(key, "\x00")
+			added[content{name, text}] = key
+		}
+	}
+	renamed := map[string]string{}
+	for key, text := range was {
+		name, _, _ := strings.Cut(key, "\x00")
+		if other, ok := added[content{name, text}]; ok {
+			if _, still := files[key]; !still {
+				renamed[key], renamed[other] = other, key
+			}
+		}
+	}
+	return renamed
 }
 
 func lines(s string) []string {
@@ -736,7 +768,7 @@ func TestInterfaceChanges(t *testing.T) {
 		{"a wider type", "\tsliceArgs: [...string]\n", "\tsliceArgs: [...string | int]\n", ""},
 		{"a required field that is optional now", "input:  string", "input?: string", ""},
 		{"a default for a required field", "\tinput:  string\n", "\tinput:  string | *\"all.yaml\"\n", ""},
-		{"an optional field with a default now", "\tpatches: Certificate?: [string]: spec?: {", "\tpatches: Certificate: [string]: spec?: {", ""},
+		{"an optional field with a default now", "\tpatches: Certificate?: [string]: spec?: {", "\tpatches: Certificate?: [string]: spec: {", ""},
 		{"any value", `algorithm?: "ECDSA"`, `algorithm?: _`, ""},
 
 		{"a removed field", noSlice, "\tlet noSlice = false\n", "#Component.noSlice is gone"},
@@ -829,11 +861,13 @@ func TestOutputChanges(t *testing.T) {
 	}{
 		{"a comment", []string{"// noSlice leaves", "// It leaves"}, nil},
 		{"an annotation", []string{"let Added = {\n", "let Added = {\n\"example.com/new\": \"yes\"\n"},
-			[]string{"--- coredns: coredns/service-kube-dns.yaml\n", "+    example.com/new: \"yes\"\n", "With annotations:\n--- coredns: "}},
+			[]string{"--- coredns: coredns/v1_Service_kube-system_kube-dns.yaml\n", "+    example.com/new: \"yes\"\n", "With annotations:\n--- coredns: "}},
 		{"another name of a task", []string{`task:         "artifact-\(F.task)"`, `task:         "file-\(F.task)"`},
-			[]string{"--- coredns: the field artifacts\n", "+  task: file-service-kube-dns\n"}},
+			[]string{"--- coredns: the field artifacts\n", "+  task: file-v1-service-kube-system-kube-dns-a7d1c35c\n"}},
+		{"another name of a file", []string{`_fileName: #"`, `_fileName: #"x_`, `(strings.Replace("`, `(strings.Replace("x_`},
+			[]string{"--- coredns: coredns/v1_Service_kube-system_kube-dns.yaml\n+++ coredns: coredns/x_v1_Service_kube-system_kube-dns.yaml\n(the same content)\n"}},
 		{"another intermediate directory", []string{`_intermediate: "intermediate/" + _dir`, `_intermediate: "middle/" + _dir`},
-			[]string{"+  intermediate: middle/coredns/service-kube-dns.yaml\n"}},
+			[]string{"+  intermediate: middle/coredns/v1_Service_kube-system_kube-dns.yaml\n"}},
 		{"another directory of a definition", []string{`*"sliced"`, `*"slices"`}, []string{"--- package: #KubectlSlice\n", "+output: slices\n"}},
 	} {
 		t.Run(test.name, func(t *testing.T) {

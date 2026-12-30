@@ -37,10 +37,10 @@ components: "coredns": coredns.#Component & {
   rule, by the names of the workload and the container. A request or limit of
   `null` leaves it out.
 - `annotations` go on every object that does not set them itself.
-- `annotationsFor` go on one object, by kind and then by `namespace/name`, or by
-  `name` for an object that has no namespace. They win over all others.
-- `patches` are strategic merge patches for what no parameter does, by kind and name
-  as in `annotationsFor`.
+- `annotationsFor` go on the objects that you [select](#select-an-object), and win over all others.
+- `constraints` add fields to the objects that you select, such as labels, and
+  [check](#constraints) what the package sets.
+- `patches` are strategic merge patches for what no parameter does, on the objects that you select.
 - `buildContext` and `noSlice` are for the files of a component with patches, as
   described [below](#one-file-for-each-object). A package with a copy of the
   [shape](#the-shared-shape) has `slice` in place of `noSlice`.
@@ -68,13 +68,109 @@ components: "cert-manager": cert_manager.#Component
 A cert-manager `Certificate` must name an ECDSA P-384 key. Any other algorithm, or
 none, stops the render.
 
+### Select an object
+
+`annotationsFor`, `patches` and `constraints` select an object by two keys. The platform policies
+that are planned for holos v1beta1 have the same two.
+
+| Key | Form | Examples |
+| --- | --- | --- |
+| Kind | `<apiVersion>/<kind>` | `networking.istio.io/v1/Gateway`, `v1/Service` |
+| Name | `<namespace>/<name>`, or `<name>` for an object that has no namespace | `istio-system/public`, `istio-system` |
+
+```cue
+components: "coredns": coredns.#Component & {
+	annotationsFor: "v1/Service": "kube-system/kube-dns": "example.com/owner": "net"
+	annotationsFor: [=~"^rbac\\.authorization\\.k8s\\.io/"]: [_]: "example.com/owner": "security"
+}
+```
+
+- **A key selects one object, and a CUE pattern each object that it matches.** `[_]` matches every
+  key. Start a pattern with `^` and end it with `$`, since CUE matches anywhere in the key:
+  `[=~"^networking\\.istio\\.io/[^/]+/Gateway$"]` is Istio's `Gateway` in every version.
+- **The kind alone is a short form** in `annotationsFor` and `patches`, such as `Deployment`. It
+  selects that kind in every group and version. When it fits two objects with one name, such as the
+  `Gateway` of Istio and that of the Gateway API, the render stops and names the full keys.
+- **CUE unifies the settings of an object,** whichever keys they are under. So a site can override
+  the default of a meta-package with the full key or with the short one.
+- **A key that is no pattern has to select an object,** or the render stops. That holds for a kind
+  without a name under it too. A pattern may select nothing, and nothing tells you, since CUE does
+  not show a pattern to the package. An optional key, such as `"v1/Secret"?`, may select nothing too.
+- **The version is not part of what an object is.** The API server has one object for all versions of
+  a group, so a package that has the same group, kind, namespace and name in two versions is refused.
+- **A package gives each namespaced object its namespace,** since it cannot know which kinds have one.
+  An object without a namespace has its bare name as the key.
+
+This is for a package on [the shared shape](#the-shared-shape) v0.2.0 or later. Before that, only the
+kind alone selects, a pattern does nothing, and there are no `constraints`. The names under
+`applications`, `loadBalancerIPPools` and `l2AnnouncementPolicies` make objects and select none.
+
+### Constraints
+
+A constraint is unified with each object that it selects. So it can add a field, give a value where
+the package has none, and check a value:
+
+```cue
+components: "coredns": coredns.#Component & {
+	constraints: {
+		// Add a label to every object.
+		[_]: [_]: metadata: labels: team: "net"
+		// Add one only where the package sets none.
+		[_]: [_]: metadata: labels: tier: *"platform" | string
+		// Check a value.
+		["apps/v1/Deployment"]: [_]: {spec: {replicas: >=2, ...}, ...}
+	}
+}
+```
+
+- **It never overrides.** A value that differs from the package's stops the render, and the error
+  names the object and the field. To override, use `config`, `annotationsFor` or `patches`.
+- **It cannot add to a list,** such as a container. That is a patch.
+- **It sees the objects after the annotations and before the patches,** so a patch can undo what it
+  checked. A check of what is written is for a platform policy.
+- **The kind is always `<apiVersion>/<kind>`.** The kind alone stops the render.
+- **Give each supported version of a kind a constraint of its own,** optional, since a package can
+  move to another version. A field that a version forbids gets a value of another type that says why.
+  The error of `_|_` would not name the object:
+
+  ```cue
+  constraints: {
+  	"example.com/v1alpha1/Widget"?: [_]: {spec: {mode?: {"Forbidden in v1alpha1": _}, ...}, ...}
+  	"example.com/v1alpha2/Widget"?: [_]: {spec: {mode!: string, ...}, ...}
+  }
+  ```
+
+- `annotations: null` and `labels: null` in an object of upstream count as absent.
+- **They are for a site.** A meta-package sets none, since a site could not take one back. To set them
+  for all components of a meta-package at once, every one needs the shared shape v0.2.0 or later:
+  `_foundation: config: components: [string]: constraints: {...}`.
+
+**The same rules fit a platform policy.** Its design gives a policy the rendered objects as
+`resources: <file>: <kind>: <name>: <object>`, with the two keys above:
+
+```cue
+#Rules: [string]: [string]: {...}
+#Rules: "v1/Secret"?: [_]: kind: "Forbidden: use ExternalSecret instead"
+#Rules: ["apps/v1/Deployment"]: [_]: {spec: {replicas: >=2, ...}, ...}
+
+constraints: #Rules         // in a component, before the patches
+resources: [string]: #Rules // in a policy, on what is written
+```
+
+- **Open each struct that a rule in a definition names, with `...`.** Without it, `spec: replicas: >=2`
+  closes `spec`, and a policy refuses every other field. `constraints` can be more lenient, so the
+  mistake may show only in the policy.
+- **Match the file with `[_]` or `[string]`.** A new API version, `noSlice` with a patch, or a
+  caller's `sliceArgs` changes the name of the file.
+
 ### One file for each object
 
-A package writes one file for each object, with the name that
-[`kubectl-slice`](https://github.com/patrickdappollonio/kubectl-slice) gives it:
-`<component>/<kind>-<name>.yaml`, such as `coredns/deployment-coredns.yaml`. So the
-file names of a pull request say which objects changed. The package does this
-itself, and it runs neither Kustomize nor `kubectl-slice` unless the site sets `patches`. This is
+A package writes one file for each object, named by its [two keys](#select-an-object) with `_` for each
+slash: `<component>/<apiVersion>_<kind>_<namespace>_<name>.yaml`, such as
+`coredns/apps_v1_Deployment_kube-system_coredns.yaml` or `coredns/v1_Service_kube-system_kube-dns.yaml`.
+An object without a namespace leaves that part out. So the file names of a pull request say which
+objects changed, and a new API version of an object renames its file. The package does this itself, and it runs neither Kustomize nor
+[`kubectl-slice`](https://github.com/patrickdappollonio/kubectl-slice) unless the site sets `patches`. This is
 for a package that imports [the shared shape](#the-shared-shape), which also has the difference for
 one with a copy:
 
@@ -104,7 +200,9 @@ components: "cert-manager": cert_manager.#Component & {
 Kustomize writes YAML with another indentation. So the first patch of a component
 changes the text of all its files once.
 
-Two objects of one component can't need the same file name, such as the same `Role`
+**Before v0.2.0 of the shared shape, a file had the kind and the name alone,** as `kubectl-slice` names
+it by default: `coredns/deployment-coredns.yaml`. A package with a copy of the shape still does. There,
+two objects of one component can't need the same file name, such as the same `Role`
 in two namespaces. The render stops and names both.
 
 ### Images
@@ -345,7 +443,7 @@ components: "argo-cd-apps": argo_cd_apps.#Component & {
 - **A private repository needs a key** in a `Secret` with the label
   `argocd.argoproj.io/secret-type: repository`. The site does not commit it.
 - `ignoreDifferences` has the fields that a sync leaves alone, such as the data of a `Secret` that
-  a person fills.
+  a person fills. Its form is Argo CD's own: a kind outside the core group needs its `group` too.
 - Put components whose [sync waves](#use-a-whole-layer) belong together in one `Application`.
 - It comes without Dex and without notifications. Until a site sets up sign-in, the way in is
   `kubectl port-forward` and the user `admin`.
@@ -494,8 +592,8 @@ that renders.
 
 `check` also refuses any package, a meta-package included, that does not write
 [one file for each object](#one-file-for-each-object) with its defaults, or that names
-an image without a digest. No package may set `slice`, `noSlice`, `sliceArgs` or `artifactProducer`
-to anything but its default, since those are for a site.
+an image without a digest. No package may set `slice`, `noSlice`, `sliceArgs`, `artifactProducer` or
+`constraints` to anything but its default, since those are for a site.
 
 [`test/external-secrets.sh`](test/external-secrets.sh) installs `external-secrets` from your clone
 on a new kind cluster, makes a Secret with a generated password, and removes the cluster. It takes
@@ -550,12 +648,13 @@ version of the shared module:
 
 ```yaml
 module: packages.holos.run/demo@v0
-shape: v0.1.0
+shape: v0.2.0
 ```
 
 Then run `holospkg convert`. It writes the import and the dependency in place of the copy. To take a
 newer version of the shared module, change `shape` and convert again. That changes this package
-alone, but [a site can get a newer version](#what-may-change-in-v0) than its packages ask for.
+alone, but [a site can get a newer version](#what-may-change-in-v0) than its packages ask for. A site
+asks for one itself with `cue mod get packages.holos.run/package@v0.2.0`.
 
 A package that a person writes imports the module itself, with the version in the `deps` of its
 `cue.mod/module.cue`. It embeds the shape and gives it a name, a `#Config` and the objects:
@@ -570,16 +669,20 @@ import "packages.holos.run/package:shape"
 }
 ```
 
+`resources` has the objects by the [two keys](#select-an-object). The kind alone is enough, unless the
+package has one kind from two groups. The render stops when a key does not fit its object.
+
 `package` is a keyword in CUE, so the CUE package has the name `shape`. `parts` is for the
 package alone, and a site never sets it. A package that adds fields of its own to `#Component`
 declares them in the same struct that embeds the shape. In another one, CUE refuses them.
 
-Such a package writes the same files as one with a copy. Its fields differ in one place, when a
-site sets `patches`:
+Such a package gives the same objects as one with a copy. What differs:
 
 | | With a copy | With the shared shape |
 | --- | --- | --- |
 | `deps` in `cue.mod/module.cue` | none | `packages.holos.run/package` |
+| the names of the files | `deployment-coredns.yaml` | `apps_v1_Deployment_kube-system_coredns.yaml`, from v0.2.0 on |
+| [`constraints`](#constraints), and [full keys and patterns](#select-an-object) | none | from v0.2.0 on |
 | `patches` alone | one `resources.yaml` | one file for each object, and it needs the `buildContext` |
 | the other form | `slice: true` | `noSlice: true` |
 | more arguments for `kubectl-slice` | none | `sliceArgs` |
@@ -587,7 +690,8 @@ site sets `patches`:
 Each kind refuses the field of the other. So while a site has both, it can't set `slice` or `noSlice`
 for all components at once.
 
-**When a package moves, a site without `patches` renders the same files.** What a site changes:
+**When a package moves, a site without `patches` renders the same objects,** and the files get their full
+names when the site has v0.2.0 of the shared shape or later. What a site changes:
 
 - When `cue.mod/holos.keys` names single packages, add a line for
   [the shared module](#verify-a-package).
@@ -617,11 +721,13 @@ always, but it stops at its intermediate files, and the site produces the artifa
 package made from the shared shape, such as `coredns` from v0.4.0 on.
 
 - The path of an intermediate file is the path of the artifact with `intermediate/` in front:
-  `coredns/deployment-coredns.yaml` comes from `intermediate/coredns/deployment-coredns.yaml`. That
+  `coredns/v1_Service_kube-system_kube-dns.yaml` comes from
+  `intermediate/coredns/v1_Service_kube-system_kube-dns.yaml`. That
   is the same with and without patches. Only with `patches` and `noSlice` is there one file,
   `resources.yaml`.
 - `artifacts` has each file that the package declares, by its path. `task` is the name of its
-  `Artifact` task, and `intermediate` the path of its intermediate file.
+  `Artifact` task, and `intermediate` the path of its intermediate file. Read the name of the task
+  there, since it ends in a hash.
 - The site adds tasks of its own, and gives each `Artifact` task its `inputs`, with exactly one path.
   An artifact without `inputs` stops the render, and the error names its task.
 - Start the names of your tasks with `caller-`. The shape never uses such a name, so a patch or a
@@ -728,6 +834,9 @@ Within `v0`:
 - **The same input gives the same output.** That is the files, and what a caller reads in
   `artifacts`: the paths, the prefix `intermediate/` and the names of the tasks. No task of the shape
   has a name that starts with `caller-`.
+- **v0.2.0 is the one exception.** It gave the files their [full names](#one-file-for-each-object), and
+  the tasks names to match, so a site's files are renamed once, when it takes that version. The names
+  are final for `v0`.
 - **A breaking change is a new major version,** `v1`, which is a module of its own. Packages move to
   it one by one, so a site can have both. That needs `holos` v0.109.1 or later. An older
   `holos module check` refuses the site, and every version refuses two major versions of any other
@@ -745,8 +854,8 @@ each release of the module:
   render a meta-package, whose components have their own turn. Packages in other repositories need
   such a test there.
 
-**Only a bug fix may change the output.** Put the exact difference in the pull request, where a
-reviewer reads it:
+**Only a bug fix may change the output.** A file that has only another name shows as one line. Put
+the exact difference in the pull request, where a reviewer reads it:
 
 ```bash
 go test ./convert -run TestReleaseOutput -update

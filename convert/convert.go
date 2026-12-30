@@ -216,7 +216,11 @@ func convert(ctx context.Context, s Spec, registry modconfig.Registry, digestsOf
 	}
 	for kind, byName := range s.Patches {
 		for name := range byName {
-			r.Patched = append(r.Patched, kind+" "+name)
+			full, err := vs[0].objs.find(kind, name)
+			if err != nil {
+				return r, nil, err
+			}
+			r.Patched = append(r.Patched, full+" "+name)
 		}
 	}
 	slices.Sort(r.Patched)
@@ -444,7 +448,8 @@ func renderMetaPackage(meta, example cue.Value) error {
 	}
 	var errs []error
 	for _, name := range slices.Sorted(maps.Keys(taskSets)) {
-		if _, err := taskSetObjects(taskSets[name]); err != nil {
+		component := at.LookupPath(cue.MakePath(cue.Str(name)))
+		if _, err := taskSetObjects(taskSets[name], fileNameOf(component)); err != nil {
 			errs = append(errs, err)
 		}
 	}
@@ -544,7 +549,7 @@ func componentObjects(component cue.Value) (objects, error) {
 	if err != nil {
 		return nil, cueError(err)
 	}
-	return taskSetObjects(b)
+	return taskSetObjects(b, fileNameOf(component))
 }
 
 // cueError returns every error that CUE found, with its place.
