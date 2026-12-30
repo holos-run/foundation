@@ -1,0 +1,88 @@
+# CloudNativePG, the operator that runs PostgreSQL clusters. It runs no database itself.
+module: packages.holos.run/cloudnative-pg@v0
+upstream:
+  url: https://github.com/cloudnative-pg/charts/releases/download/cloudnative-pg-v{version}/cloudnative-pg-{version}.tgz
+  version: 0.30.0
+  sha256: 993da831f6ef8dd38b8d22da88a4c21fc4d5a520c02a1ceee4cde4f593e77c3c
+  license:
+    url: https://raw.githubusercontent.com/cloudnative-pg/charts/cloudnative-pg-v{version}/LICENSE
+    sha256: c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4
+helm:
+  release: cloudnative-pg
+  namespace: cnpg-system
+  kubeVersion: v1.37.0
+  values:
+    additionalEnv:
+      # With this, the operator makes no certificate authority of its own and does not write
+      # into its webhook configurations. It serves the certificate in this directory, which
+      # is the one below.
+      - name: WEBHOOK_CERT_DIR
+        value: /run/secrets/cnpg.io/webhook
+      # The images that a database and a pooler get when they name none. They are only in the
+      # code of the operator, in pkg/versions/versions.go. For a new version of the chart,
+      # take the ones from there.
+      - name: POSTGRES_IMAGE_NAME
+        value: ghcr.io/cloudnative-pg/postgresql:19.0-system-trixie
+      - name: PGBOUNCER_IMAGE_NAME
+        value: ghcr.io/cloudnative-pg/pgbouncer:1.26.1
+    resources:
+      requests:
+        cpu: 100m
+        memory: 128Mi
+      limits:
+        memory: 512Mi
+separateCRDs: true
+patches:
+  Deployment:
+    cnpg-system/cloudnative-pg:
+      spec:
+        template:
+          spec:
+            volumes:
+              - name: scratch-data
+                emptyDir: {}
+              # Not optional, so the operator starts when it has its certificate. The names
+              # of the files are the ones that the operator reads.
+              - name: webhook-certificates
+                secret:
+                  secretName: cnpg-webhook-tls
+                  items:
+                    - key: tls.crt
+                      path: apiserver.crt
+                    - key: tls.key
+                      path: apiserver.key
+  # cert-manager writes its certificate authority into both.
+  MutatingWebhookConfiguration:
+    cnpg-mutating-webhook-configuration:
+      metadata:
+        annotations:
+          cert-manager.io/inject-ca-from: cnpg-system/cnpg-webhook
+  ValidatingWebhookConfiguration:
+    cnpg-validating-webhook-configuration:
+      metadata:
+        annotations:
+          cert-manager.io/inject-ca-from: cnpg-system/cnpg-webhook
+extra:
+  - apiVersion: v1
+    kind: Namespace
+    metadata:
+      name: cnpg-system
+  - apiVersion: cert-manager.io/v1
+    kind: Certificate
+    metadata:
+      name: cnpg-webhook
+      namespace: cnpg-system
+    spec:
+      secretName: cnpg-webhook-tls
+      dnsNames:
+        - cnpg-webhook-service.cnpg-system.svc
+        - cnpg-webhook-service.cnpg-system.svc.cluster.local
+      # The issuer of the package cluster-ca.
+      issuerRef:
+        group: cert-manager.io
+        kind: ClusterIssuer
+        name: cluster-ca
+      privateKey:
+        algorithm: ECDSA
+        size: 384
+        rotationPolicy: Always

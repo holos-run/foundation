@@ -1,0 +1,5 @@
+The Holos foundation
+Copyright 2026 Holos Distributes, Inc.
+
+Holos made this package from https://github.com/cloudnative-pg/charts/releases/download/cloudnative-pg-v0.30.0/cloudnative-pg-0.30.0.tgz
+and changed it. The license of that file is in upstream/LICENSE.

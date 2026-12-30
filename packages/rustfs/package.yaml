@@ -1,0 +1,126 @@
+# RustFS, an object store with the S3 API: one pod with one volume. External Secrets makes
+# the keys of its root user.
+module: packages.holos.run/rustfs@v0
+upstream:
+  url: https://charts.rustfs.com/rustfs-{version}.tgz
+  version: 1.1.0
+  sha256: 5d476dd8327d0a2d25d1c4483c512fd54f1aa766040f617a80933930146196db
+  license:
+    url: https://raw.githubusercontent.com/rustfs/rustfs/{version}/LICENSE
+    sha256: 8ef87773cd6df917c9cf75bdb3075d92b78ad4cdf8e51d6c98030292442524d8
+helm:
+  release: rustfs
+  namespace: rustfs
+  kubeVersion: v1.37.0
+  values:
+    mode:
+      standalone:
+        enabled: true
+        # An update ends the pod before it starts the next one, since only one may write
+        # to the volume.
+        strategy:
+          type: Recreate
+      distributed:
+        enabled: false
+    replicaCount: 1
+    # The Secret that the ExternalSecret below makes. Its keys are the names of the
+    # environment variables that RustFS reads.
+    secret:
+      existingSecret: rustfs-root
+    config:
+      rustfs:
+        # The logs go to the output of the container, and not to a second volume.
+        obs_log_directory: ""
+        # The web console, on port 9001.
+        console_enable: "false"
+    extraEnv:
+      # Without this, RustFS asks GitHub for a newer version when it starts.
+      - name: RUSTFS_CHECK_UPDATE
+        value: "false"
+    ingress:
+      enabled: false
+    storageclass:
+      # The default class of the cluster.
+      name: ""
+      dataStorageSize: 10Gi
+      pvcAnnotations:
+        data:
+          # The volume has every bucket.
+          argocd.argoproj.io/sync-options: Prune=false,Delete=false
+    serviceAccount:
+      automount: false
+    podSecurityContext:
+      seccompProfile:
+        type: RuntimeDefault
+    resources:
+      requests:
+        cpu: 100m
+        memory: 256Mi
+      limits:
+        memory: 1Gi
+  parameters:
+    # The size of the volume that has every bucket. Kubernetes can make it larger, and not
+    # smaller.
+    storageclass.dataStorageSize:
+      probe: 77Gi
+      pattern: ^[1-9][0-9]*[MGT]i$
+    # "true" turns on the web console, on port 9001.
+    config.rustfs.console_enable:
+      probe: "true"
+      pattern: ^(true|false)$
+patches:
+  Deployment:
+    rustfs/rustfs:
+      spec:
+        template:
+          spec:
+            # It makes the directory that the volume is mounted on, which is there already.
+            initContainers:
+              - name: init-step
+                $patch: delete
+extra:
+  - apiVersion: v1
+    kind: Namespace
+    metadata:
+      name: rustfs
+      annotations:
+        # The volume and the keys go with it.
+        argocd.argoproj.io/sync-options: Prune=false,Delete=false
+  - apiVersion: generators.external-secrets.io/v1alpha1
+    kind: Password
+    metadata:
+      name: rustfs-root
+      namespace: rustfs
+    spec:
+      length: 32
+      digits: 8
+      symbols: 0
+      noUpper: false
+      allowRepeat: true
+      secretKeys:
+        - RUSTFS_ACCESS_KEY
+        - RUSTFS_SECRET_KEY
+        # RustFS encrypts the keys of its other users on the volume with this one. Without
+        # it, they are there as plain text.
+        - RUSTFS_IAM_MASTER_KEY
+  - apiVersion: external-secrets.io/v1
+    kind: ExternalSecret
+    metadata:
+      name: rustfs-root
+      namespace: rustfs
+    spec:
+      # Zero makes the keys once.
+      refreshInterval: "0"
+      target:
+        name: rustfs-root
+        # The Secret stays when the ExternalSecret is deleted, as the volume does.
+        creationPolicy: Orphan
+        # A new ExternalSecret would write new keys into the Secret that exists. Then nobody
+        # could read the users on the volume again.
+        immutable: true
+      dataFrom:
+        - sourceRef:
+            generatorRef:
+              apiVersion: generators.external-secrets.io/v1alpha1
+              kind: Password
+              name: rustfs-root

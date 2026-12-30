@@ -1,6 +1,6 @@
 # The tests of the converter, and a second conversion of every package, which
-# refuses a generated file that someone edited. The jobs external-secrets and argo-cd try
-# those packages on a cluster.
+# refuses a generated file that someone edited. The other jobs try packages on a
+# cluster.
 name: test
 "on":
   pull_request:
@@ -68,3 +68,22 @@ jobs:
       # INT makes the script print its diagnostics and remove the cluster, before the job's
       # own limit ends it.
       - run: timeout --verbose --signal=INT 450 test/argo-cd.sh
+
+  data-services:
+    runs-on: ubuntu-latest
+    timeout-minutes: 9 # a check stays under 10 minutes
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: cue-lang/setup-cue@b0e30e540a2dae47304ebf16586a5b2db023b61c # v2.0.0
+        with:
+          version: v0.17.1
+      - run: go install sigs.k8s.io/kind@v0.33.0
+      # INT makes the script print its diagnostics and remove the cluster, before the job's
+      # own limit ends it.
+      - run: timeout --verbose --signal=INT 450 test/data-services.sh
