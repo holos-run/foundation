@@ -67,8 +67,8 @@ none, stops the render.
 
 ### Select an object
 
-`constraints`, `patches` and [`config: workloads`](#workloads) select an object by two keys. The
-platform policies that are planned for holos v1beta1 have the same two.
+`constraints`, `patches` and [`config: workloads`](#workloads) select an object by two keys. A
+[policy](#policy) has the same two.
 
 | Key | Form | Examples |
 | --- | --- | --- |
@@ -155,7 +155,7 @@ components: "coredns": coredns.#Component & {
   A constraint that takes the annotation from another field of the object, such as `"wave-\(name)"`, needs
   a component without that annotation in `annotations`, or the render stops.
 - **It checks the annotations too, and not the patches,** so a patch can undo what it checked. A check
-  of what is written is for a platform policy.
+  of what is written is for a [policy](#policy).
 - **Give each supported version of a kind a constraint of its own,** optional, since a package can
   move to another version. A field that a version forbids gets a value of another type that says why.
   The error of `_|_` would not name the object:
@@ -172,23 +172,97 @@ components: "coredns": coredns.#Component & {
   site can set another value. To set constraints for all components of a meta-package at once:
   `_foundation: config: components: [string]: constraints: {...}`.
 
-**The same rules fit a platform policy.** Its design gives a policy the rendered objects as
-`resources: <file>: <kind>: <name>: <object>`, with the two keys above:
+### Policy
+
+A policy has the last word on every file of a component, whatever made the file. Holos unifies it with
+each final object, after the patches and after [your own steps](#add-a-step-of-your-own), and writes
+the result. When a policy refuses an object, the render stops, names the object, the field and the line
+of the policy, and writes nothing. It needs `holos` v0.110.0 or later, and v0.4.0 or later of the
+[shared shape](#the-shared-shape).
+
+The policy belongs to the site and not to a package. Set it once, on the final `TaskSet` in the
+directory that renders each component:
 
 ```cue
-#Rules: [string]: [string]: {...}
-#Rules: "v1/Secret"?: [_]: kind: "Forbidden: use ExternalSecret instead"
-#Rules: ["apps/v1/Deployment"]: [_]: {spec: {replicas: >=2, ...}, ...}
+// component/component.cue
+package holos
 
-constraints: #Rules         // in a component, before the patches
-resources: [string]: #Rules // in a policy, on what is written
+_name: string @tag(holos_component_name)
+
+holos: _components[_name]
+holos: spec: policy: _policy
+
+_policy: object: {
+	// Forbid a field.
+	["v1/Secret"]: [_]: {
+		data?: [string]:       error("no data in Git, use an ExternalSecret")
+		stringData?: [string]: error("no data in Git, use an ExternalSecret")
+	}
+	// Add a label to every object.
+	[_]: [_]: metadata: labels: team: "net"
+	// Give a default, and check the value.
+	["apps/v1/Deployment"]: [_]: spec: replicas: *2 | >=2
+	// Pin the images of each workload.
+	[=~"^apps/v1/(Deployment|DaemonSet|StatefulSet)$"]: [_]: spec: template: spec: {
+		containers:      _pinned
+		initContainers?: _pinned
+	}
+}
+
+// One rule for a list of any length. containers: [{...}] fits only one container.
+_pinned: [...{image: =~"@sha256:[0-9a-f]{64}$" | error("pin the image by digest"), ...}]
 ```
 
-- **Open each struct that a rule in a definition names, with `...`.** Without it, `spec: replicas: >=2`
-  closes `spec`, and a policy refuses every other field. `constraints` can be more lenient, so the
-  mistake may show only in the policy.
-- **Match the file with `[_]` or `[string]`.** A new API version, `noSlice` with a patch, or a
-  caller's `sliceArgs` changes the name of the file.
+`_components` has the `TaskSet` of each component, by name. That works for every package, for every
+component of a meta-package and for a `TaskSet` of your own.
+
+- **Don't set it through a package or a meta-package,** such as with
+  `config: components: [string]: taskSet: spec: policy: _policy`. The result is the same, but CUE then marks
+  the policy as closed by a definition, and Holos evaluates every component a second time.
+- **Always use keys in brackets.** A plain key makes an entry of its own in every component, also in one
+  without such an object.
+- **Give each field one default at most.** A narrower rule sets a fixed value, not another default.
+- **`field?:` checks a field that can be absent, and `field:` adds it.**
+- **`error()` is the form for "forbidden".** Holos prints its text, and never a value of a `Secret`.
+- **A misspelled reference stops the render,** and so does a condition that CUE cannot decide.
+- **A `Command` task that validates runs before the policy,** so it does not see what the policy adds.
+- **A file that is no Kubernetes object needs `artifact: type:`** in a component with a policy, such as
+  `type: "settings"`. No package here writes one. A step of your own can.
+- `policyMode: "Required"` on the platform stops the render of a component without a policy. A component
+  with `policyMode: "Optional"` can go without. Then a rule of the other components that names one of its
+  objects selects nothing, and gives a warning.
+
+[The tutorial](https://github.com/holos-run/holos/blob/v0.110.0/doc/hugo/v1beta1/tutorial/policy.md) has a small site with a policy, and
+the errors that it gives.
+
+**To start with a policy,** raise `holos` first, then the shared shape and the packages. Render, and see
+that no file changes. Then add one rule at a time and read the difference. Set
+`policyMode: "Required"` last.
+
+### Which field to use
+
+Holos and the package apply the fields in this order:
+
+| Stage | Field | Use it to | Can it change a value of the package? |
+| --- | --- | --- | --- |
+| 1 | `config` | set what the package offers as a parameter | yes, through the parameter |
+| 2 | `constraints` | add to chosen objects, or check them, before the patches | no, a conflict stops the render |
+| 3 | `annotations` | give every object an annotation where neither the object nor its constraint has one | no |
+| 4 | `patches` | override what the package made, with Kustomize | yes |
+| 5 | tasks of your own, with `artifactProducer: "Caller"` | do any other step on the files | yes |
+| 6 | `holos: spec: policy`, on the final `TaskSet` | have the last word on every file | no, a conflict stops the render |
+
+**Use a policy for what has to be true of the committed file.** Use `constraints` to give one object its
+own value before `annotations` and the patches, such as a sync wave. A policy comes after `annotations`
+and would conflict with the wave that they set.
+
+A key that selects nothing does not do the same in both:
+
+| Key | `constraints` | `policy` |
+| --- | --- | --- |
+| plain, `"apps/v1/Deployment": "a/b":` | stops the render | a warning |
+| an exact name in brackets, `["apps/v1/Deployment"]: ["a/b"]:` | nothing | a warning |
+| a regular expression, or `[_]` | nothing | nothing |
 
 ### One file for each object
 
@@ -612,6 +686,9 @@ in one change with `cue mod get packages.holos.run/foundation-shoal@v0.5.0`. A s
 the shared shape with an older meta-package does not render, since `network-cilium` before v0.5.0 sets
 `annotationsFor`.
 
+v0.6.0 takes v0.4.0 of the shared shape, so that a site can set a [policy](#policy). Nothing else
+changes: `cue mod get packages.holos.run/foundation-shoal@v0.6.0`.
+
 `cilium-resources` has what a cluster needs from Cilium after Cilium runs. A person wrote
 it, in [`packages/network-cilium/resources`](packages/network-cilium/resources):
 
@@ -798,7 +875,7 @@ shape: v0.2.0
 `holospkg convert` writes the import and the dependency. To take a newer version of the shared
 module, change `shape` and convert again. That changes this package alone, but
 [a site can get a newer version](#what-may-change-in-v0) than its packages ask for. A site asks for
-one itself with `cue mod get packages.holos.run/package@v0.3.0`.
+one itself with `cue mod get packages.holos.run/package@v0.4.0`.
 
 A package that a person writes imports the module itself, with the version in the `deps` of its
 `cue.mod/module.cue`. It embeds the shape and gives it a name, a `#Config` and the objects:
@@ -969,7 +1046,7 @@ These rules hold for every version:
 - **Every boolean is `false` by default,** as the zero value in Go is. So the name of a field says
   what `true` turns on, such as `noSlice`.
 - **No task of the shape has a name that starts with `caller-`,** so a caller's names are free.
-- **The [two keys](#select-an-object) are those of the platform policies** of holos v1beta1.
+- **The [two keys](#select-an-object) are those of a [policy](#policy)** of holos v1beta1.
 
 Two tests compare the module with its newest release on Quay.io, in each pull request and before
 each release of the module. In `v0` they ask for a record of each change that they find:

@@ -23,6 +23,9 @@ import (
 //		parts: {name: "coredns", #Schema: #Config, resources: {...}}
 //	}
 #Component: {
+	// The fields apply in this order: config, constraints, annotations, patches, the
+	// caller's tasks, and last the policy that a site adds to the final TaskSet.
+
 	// config has the parameters. The package closes it with its #Config.
 	config: {...}
 
@@ -31,15 +34,16 @@ import (
 	annotations: [string]: string
 
 	// constraints and patches select objects by two keys: the kind and the name. The kind
-	// is <apiVersion>/<kind>, such as apps/v1/Deployment or v1/Service, as in a platform
+	// is <apiVersion>/<kind>, such as apps/v1/Deployment or v1/Service, as in a
 	// policy. The name is <namespace>/<name>, or <name> for an object that has no
 	// namespace. A pattern selects each object that it matches, and may match none. A key
 	// that is not a pattern has to select an object, or the render stops.
 
-	// constraints are unified with the objects that they select, before the patches. They
-	// add fields and check values. They change no value that the package sets: another one
-	// stops the render. They are for a site, and a meta-package sets them only as defaults,
-	// such as string | *"-10".
+	// constraints are unified with the objects that they select, before the patches. So a
+	// patch can undo what they check, and a policy has the last word. They add fields and
+	// check values. They change no value that the package sets: another one stops the
+	// render. They are for a site, and a meta-package sets them only as defaults, such as
+	// string | *"-10".
 	constraints: [string]: [string]: {...}
 
 	// patches change what no parameter does. They are strategic merge patches. A patch
@@ -117,6 +121,10 @@ import (
 		kind:       "TaskSet"
 		apiVersion: "v1beta1"
 		metadata: name: parts.name
+		// spec is open so that a site can add its policy to the final TaskSet, as
+		// holos: spec: policy: _policy. Don't declare a field for it here: CUE then marks the
+		// policy as closed by a definition, and holos evaluates each component twice.
+		spec: {...}
 		spec: tasks: {
 			// Only a caller that produces the artifacts may add tasks.
 			if artifactProducer == "Caller" {...}

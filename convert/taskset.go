@@ -42,6 +42,10 @@ func checkSiteFields(component cue.Value) error {
 			return errors.New("sliceArgs is not empty by default, and only a site sets it")
 		}
 	}
+	// A site could not take a rule of a package away.
+	if component.LookupPath(cue.ParsePath("taskSet.spec.policy")).Exists() {
+		return errors.New("taskSet.spec.policy is set, and only a site sets it")
+	}
 	return nil
 }
 

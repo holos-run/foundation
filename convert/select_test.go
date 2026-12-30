@@ -1,7 +1,6 @@
 package convert
 
 import (
-	"encoding/json"
 	"fmt"
 	"maps"
 	"os"
@@ -461,16 +460,15 @@ func TestConstraintsOfConverted(t *testing.T) {
 	}
 }
 
-// policy loads rendered files as the platform policies of holos v1beta1 do, and unifies
-// them with rules. V1 to V4 of doc/design/v1beta1/resources.md in holos-run/holos have the
-// structure. It is resources: <file>: <apiVersion>/<kind>: <namespace>/<name>: <object>.
+// policy unifies each rendered file with the rules for the type object, as the policy of a
+// holos v1beta1 TaskSet does.
 func policy(t *testing.T, files map[string][]byte, rules string) error {
 	t.Helper()
-	resources := map[string]objects{}
+	object := cuecontext.New().CompileString(rules).LookupPath(cue.ParsePath("#Rules"))
+	if err := object.Err(); err != nil {
+		t.Fatal(cueError(err))
+	}
 	for path, b := range files {
-		if filepath.Ext(path) != ".yaml" {
-			t.Fatalf("holos does not load %s", path)
-		}
 		objs, err := parseObjects(b)
 		if err != nil {
 			t.Fatalf("%s: %v", path, err)
@@ -478,23 +476,11 @@ func policy(t *testing.T, files map[string][]byte, rules string) error {
 		if objs.len() != 1 || objs["v1/List"] != nil {
 			t.Errorf("%s has %d objects, want one that is no List", path, objs.len())
 		}
-		resources["deploy/"+path] = objs
+		if err := object.Unify(object.Context().Encode(objs)).Validate(cue.Concrete(true)); err != nil {
+			return cueError(err)
+		}
 	}
-	b, err := json.Marshal(resources)
-	if err != nil {
-		t.Fatal(err)
-	}
-	v := cuecontext.New().CompileString(`
-		#Resources: [string]: [string]: [string]: {...}
-		` + rules + `
-		resources: #Resources
-		resources: [string]: #Rules
-	`)
-	if err := v.Err(); err != nil {
-		t.Fatal(cueError(err))
-	}
-	v = v.FillPath(cue.ParsePath("resources"), v.Context().CompileBytes(b))
-	return cueError(v.Validate(cue.Concrete(true)))
+	return nil
 }
 
 // TestConstraintsArePolicies checks one set of rules in constraints and in a policy.
@@ -502,7 +488,7 @@ func TestConstraintsArePolicies(t *testing.T) {
 	serveShape(t)
 	const rules = `
 		#Rules: [string]: [string]: {...}
-		#Rules: "v1/Secret"?: [_]: kind: "Forbidden: use ExternalSecret instead"
+		#Rules: ["v1/Secret"]: [_]: kind: "Forbidden: use ExternalSecret instead"
 		#Rules: ["apps/v1/Deployment"]: [_]: {spec: {replicas: >=2, ...}, ...}
 		#Rules: [=~"^apps/[^/]+/"]: [_]: {metadata: {namespace!: string, ...}, ...}
 	`
