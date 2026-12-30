@@ -41,9 +41,6 @@ var update = flag.Bool("update", false, "write the file that records how the out
 // site that works with the newest release.
 func TestReleaseInterface(t *testing.T) {
 	version, released := newestRelease(t)
-	if version == "" {
-		t.Skipf("%s has no release yet, so there is nothing to compare its interface with", shapeModule)
-	}
 	t.Logf("compare with %s %s", shapeModule, version)
 	changes, err := interfaceChanges(released, shapeDir)
 	if err != nil {
@@ -68,10 +65,6 @@ func TestReleaseOutput(t *testing.T) {
 			names = append(names, name)
 		}
 	}
-	if version == "" {
-		outputs(t, shapeDir, names, false) // Find what does not render before the first release.
-		t.Skipf("%s has no release yet, so there is nothing to compare its output with", shapeModule)
-	}
 	t.Logf("compare with %s %s", shapeModule, version)
 	changes := outputChanges(outputs(t, released, names, true), outputs(t, shapeDir, names, false))
 	record := recordFile("testdata", version)
@@ -86,8 +79,9 @@ func TestReleaseOutput(t *testing.T) {
 }
 
 // newestRelease returns the newest release of the shared module with the major version of
-// the working tree, and a directory with its files. The version is empty when there is
-// none. It asks the registry, since a site takes the module from there.
+// the working tree, and a directory with its files. It asks the registry, since a site
+// takes the module from there. No release fails the test, since a skipped one would hide
+// that nothing was compared.
 func newestRelease(t *testing.T) (version, dir string) {
 	t.Helper()
 	registry := cmp.Or(os.Getenv("CUE_REGISTRY"), "packages.holos.run=quay.io/holos-run")
@@ -109,7 +103,7 @@ func fetchNewest(ctx context.Context, registry, dir string) (string, string, err
 		return "", "", err
 	}
 	// ModuleVersions finds no versions when the registry answers 403 or 404. So ask for the
-	// tags first, since only an answer without tags means that there is no release.
+	// tags first, which gives an error that says why.
 	resolver, err := modconfig.NewResolver(config)
 	if err != nil {
 		return "", "", err
@@ -124,8 +118,12 @@ func fetchNewest(ctx context.Context, registry, dir string) (string, string, err
 		}
 	}
 	versions, err := reg.ModuleVersions(ctx, file.QualifiedModule())
-	if err != nil || len(versions) == 0 {
+	if err != nil {
 		return "", "", err
+	}
+	if len(versions) == 0 {
+		// Whoever makes a new major version decides what its first release is compared with.
+		return "", "", fmt.Errorf("%s/%s has no release of %s", loc.Host, loc.Repository, file.QualifiedModule())
 	}
 	version := versions[len(versions)-1] // They are in order.
 	mv, err := module.NewVersion(file.QualifiedModule(), version)
@@ -896,7 +894,7 @@ func TestNewestRelease(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		fmt.Fprint(w, `{"name":"`+shapeModule+`","tags":[]}`)
 	}))
-	if version, _, err := fetchNewest(t.Context(), empty, t.TempDir()); version != "" || err != nil {
+	if version, _, err := fetchNewest(t.Context(), empty, t.TempDir()); err == nil || !strings.Contains(err.Error(), "has no release of "+shapeModule+"@v0") {
 		t.Errorf("without a release got %q, %v", version, err)
 	}
 	client := modregistry.NewClient(registry)
@@ -911,7 +909,7 @@ func TestNewestRelease(t *testing.T) {
 		t.Errorf("the files are not those of v0.10.0: %v", err)
 	}
 
-	// Any other answer is no reason to skip the tests.
+	// Any other answer is an error too.
 	for _, status := range []int{http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound, http.StatusBadRequest} {
 		refuses := serve(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { http.Error(w, "no", status) }))
 		if version, _, err := fetchNewest(t.Context(), refuses, t.TempDir()); err == nil {

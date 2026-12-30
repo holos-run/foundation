@@ -532,8 +532,8 @@ The converter also writes the license files of the package:
 
 `packages/package` is the CUE module `packages.holos.run/package`. It has the part that every
 package has in common: the fields that a site sets, the tasks, the patches and the rules that
-stop a render. It is not released yet, and no package uses it. Each one still has a copy of
-[`convert/component.cue`](convert/component.cue).
+stop a render. Its releases are signed as those of a package are. No package uses it yet: each one
+still has a copy of [`convert/component.cue`](convert/component.cue).
 
 A package made from it embeds the shape and gives it a name, a `#Config` and the objects:
 
@@ -714,7 +714,7 @@ difference. The file has the version of the release that it compares with, so it
 next release. Remove it then. Make that release soon, since until then a change of a package can
 change the file too.
 
-Before the first release there is nothing to compare with. The tests say so, and only render.
+Both tests fail when they find no release, so they never pass without a comparison.
 
 ## Change a meta-package
 
