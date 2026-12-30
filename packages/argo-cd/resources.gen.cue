@@ -8,78 +8,69 @@ package argo_cd
 	// Upstream: "argo-cd"
 	name?: string
 	workloads: {
-		"Deployment/argocd-applicationset-controller": {
-			containers: "applicationset-controller": {
-				// Upstream: "quay.io/argoproj/argocd:v3.6.7@sha256:a7a33ec4006a976e962585ba7333777e5c065ba92e7860b4d5f8a91f6e826910"
-				image?: string
-				limits: [string]:   string | number | null
-				requests: [string]: string | number | null
-			}
-			// Upstream: {"kubernetes.io/os":"linux"}
-			nodeSelector?: {[string]: string}
-			// Upstream: 1
-			replicas?:    int & >=0
-			tolerations?: [...{...}]
-		}
-		"Deployment/argocd-redis": {
-			containers: redis: {
-				// Upstream: "ecr-public.aws.com/docker/library/redis:8.6.4-alpine@sha256:2cc044fc5a07c9b701f8f1255a309ae9ad7856e694ac03513bf3648c01e40763"
-				image?: string
-				limits: [string]:   string | number | null
-				requests: [string]: string | number | null
-			}
-			// Upstream: {"kubernetes.io/os":"linux"}
-			nodeSelector?: {[string]: string}
-			// Upstream: 1
-			replicas?:    int & >=0
-			tolerations?: [...{...}]
-		}
-		"Deployment/argocd-repo-server": {
-			containers: {
-				copyutil: {
+		"apps/v1/Deployment": {
+			"argocd/argocd-applicationset-controller": {
+				containers: "applicationset-controller": {
 					// Upstream: "quay.io/argoproj/argocd:v3.6.7@sha256:a7a33ec4006a976e962585ba7333777e5c065ba92e7860b4d5f8a91f6e826910"
 					image?: string
 					limits: [string]:   string | number | null
 					requests: [string]: string | number | null
 				}
-				"repo-server": {
+				// Upstream: {"kubernetes.io/os":"linux"}
+				nodeSelector?: {[string]: string}
+				// Upstream: 1
+				replicas?:    int & >=0
+				tolerations?: [...{...}]
+			}
+			"argocd/argocd-redis": {
+				containers: redis: {
+					// Upstream: "ecr-public.aws.com/docker/library/redis:8.6.4-alpine@sha256:2cc044fc5a07c9b701f8f1255a309ae9ad7856e694ac03513bf3648c01e40763"
+					image?: string
+					limits: [string]:   string | number | null
+					requests: [string]: string | number | null
+				}
+				// Upstream: {"kubernetes.io/os":"linux"}
+				nodeSelector?: {[string]: string}
+				// Upstream: 1
+				replicas?:    int & >=0
+				tolerations?: [...{...}]
+			}
+			"argocd/argocd-repo-server": {
+				containers: {
+					copyutil: {
+						// Upstream: "quay.io/argoproj/argocd:v3.6.7@sha256:a7a33ec4006a976e962585ba7333777e5c065ba92e7860b4d5f8a91f6e826910"
+						image?: string
+						limits: [string]:   string | number | null
+						requests: [string]: string | number | null
+					}
+					"repo-server": {
+						// Upstream: "quay.io/argoproj/argocd:v3.6.7@sha256:a7a33ec4006a976e962585ba7333777e5c065ba92e7860b4d5f8a91f6e826910"
+						image?: string
+						limits: [string]:   string | number | null
+						requests: [string]: string | number | null
+					}
+				}
+				// Upstream: {"kubernetes.io/os":"linux"}
+				nodeSelector?: {[string]: string}
+				// Upstream: 1
+				replicas?:    int & >=0
+				tolerations?: [...{...}]
+			}
+			"argocd/argocd-server": {
+				containers: server: {
 					// Upstream: "quay.io/argoproj/argocd:v3.6.7@sha256:a7a33ec4006a976e962585ba7333777e5c065ba92e7860b4d5f8a91f6e826910"
 					image?: string
 					limits: [string]:   string | number | null
 					requests: [string]: string | number | null
 				}
+				// Upstream: {"kubernetes.io/os":"linux"}
+				nodeSelector?: {[string]: string}
+				// Upstream: 1
+				replicas?:    int & >=0
+				tolerations?: [...{...}]
 			}
-			// Upstream: {"kubernetes.io/os":"linux"}
-			nodeSelector?: {[string]: string}
-			// Upstream: 1
-			replicas?:    int & >=0
-			tolerations?: [...{...}]
 		}
-		"Deployment/argocd-server": {
-			containers: server: {
-				// Upstream: "quay.io/argoproj/argocd:v3.6.7@sha256:a7a33ec4006a976e962585ba7333777e5c065ba92e7860b4d5f8a91f6e826910"
-				image?: string
-				limits: [string]:   string | number | null
-				requests: [string]: string | number | null
-			}
-			// Upstream: {"kubernetes.io/os":"linux"}
-			nodeSelector?: {[string]: string}
-			// Upstream: 1
-			replicas?:    int & >=0
-			tolerations?: [...{...}]
-		}
-		"Job/argocd-redis-secret-init": {
-			containers: "secret-init": {
-				// Upstream: "quay.io/argoproj/argocd:v3.6.7@sha256:a7a33ec4006a976e962585ba7333777e5c065ba92e7860b4d5f8a91f6e826910"
-				image?: string
-				limits: [string]:   string | number | null
-				requests: [string]: string | number | null
-			}
-			// Upstream: {"kubernetes.io/os":"linux"}
-			nodeSelector?: {[string]: string}
-			tolerations?:  [...{...}]
-		}
-		"StatefulSet/argocd-application-controller": {
+		"apps/v1/StatefulSet": "argocd/argocd-application-controller": {
 			containers: "application-controller": {
 				// Upstream: "quay.io/argoproj/argocd:v3.6.7@sha256:a7a33ec4006a976e962585ba7333777e5c065ba92e7860b4d5f8a91f6e826910"
 				image?: string
@@ -92,6 +83,17 @@ package argo_cd
 			replicas?:    int & >=0
 			tolerations?: [...{...}]
 		}
+		"batch/v1/Job": "argocd/argocd-redis-secret-init": {
+			containers: "secret-init": {
+				// Upstream: "quay.io/argoproj/argocd:v3.6.7@sha256:a7a33ec4006a976e962585ba7333777e5c065ba92e7860b4d5f8a91f6e826910"
+				image?: string
+				limits: [string]:   string | number | null
+				requests: [string]: string | number | null
+			}
+			// Upstream: {"kubernetes.io/os":"linux"}
+			nodeSelector?: {[string]: string}
+			tolerations?:  [...{...}]
+		}
 	}
 }
 
@@ -100,456 +102,7 @@ package argo_cd
 	_config: _
 	_values: {}
 	_resources: {
-		ClusterRole: {
-			"argocd-application-controller": {
-				apiVersion: "rbac.authorization.k8s.io/v1"
-				kind:       "ClusterRole"
-				metadata: {
-					labels: {
-						"app.kubernetes.io/component":  "application-controller"
-						"app.kubernetes.io/instance":   "argocd"
-						"app.kubernetes.io/managed-by": "Helm"
-						"app.kubernetes.io/name":       "argocd-application-controller"
-						"app.kubernetes.io/part-of":    "argocd"
-						"app.kubernetes.io/version":    "v3.6.7"
-						"helm.sh/chart":                "argo-cd-10.20.14"
-					}
-					name: "argocd-application-controller"
-				}
-				rules: [{
-					apiGroups: ["*"]
-					resources: ["*"]
-					verbs:     ["*"]
-				}, {
-					nonResourceURLs: ["*"]
-					verbs:           ["*"]
-				}]
-			}
-			"argocd-server": {
-				apiVersion: "rbac.authorization.k8s.io/v1"
-				kind:       "ClusterRole"
-				metadata: {
-					labels: {
-						"app.kubernetes.io/component":  "server"
-						"app.kubernetes.io/instance":   "argocd"
-						"app.kubernetes.io/managed-by": "Helm"
-						"app.kubernetes.io/name":       "argocd-server"
-						"app.kubernetes.io/part-of":    "argocd"
-						"app.kubernetes.io/version":    "v3.6.7"
-						"helm.sh/chart":                "argo-cd-10.20.14"
-					}
-					name: "argocd-server"
-				}
-				rules: [{
-					apiGroups: ["*"]
-					resources: ["*"]
-					verbs:     ["delete", "get", "patch"]
-				}, {
-					apiGroups: ["*"]
-					resources: ["*/finalizers"]
-					verbs:     ["update"]
-				}, {
-					apiGroups: [""]
-					resources: ["events"]
-					verbs:     ["list", "create"]
-				}, {
-					apiGroups: [""]
-					resources: ["pods", "pods/log"]
-					verbs:     ["get"]
-				}, {
-					apiGroups: ["argoproj.io"]
-					resources: ["applications", "applicationsets"]
-					verbs:     ["get", "list", "update", "watch"]
-				}, {
-					apiGroups: ["batch"]
-					resources: ["jobs"]
-					verbs:     ["create"]
-				}, {
-					apiGroups: ["argoproj.io"]
-					resources: ["workflows"]
-					verbs:     ["create"]
-				}]
-			}
-		}
-		ClusterRoleBinding: {
-			"argocd-application-controller": {
-				apiVersion: "rbac.authorization.k8s.io/v1"
-				kind:       "ClusterRoleBinding"
-				metadata: {
-					labels: {
-						"app.kubernetes.io/component":  "application-controller"
-						"app.kubernetes.io/instance":   "argocd"
-						"app.kubernetes.io/managed-by": "Helm"
-						"app.kubernetes.io/name":       "argocd-application-controller"
-						"app.kubernetes.io/part-of":    "argocd"
-						"app.kubernetes.io/version":    "v3.6.7"
-						"helm.sh/chart":                "argo-cd-10.20.14"
-					}
-					name: "argocd-application-controller"
-				}
-				roleRef: {
-					apiGroup: "rbac.authorization.k8s.io"
-					kind:     "ClusterRole"
-					name:     "argocd-application-controller"
-				}
-				subjects: [{
-					kind:      "ServiceAccount"
-					name:      "argocd-application-controller"
-					namespace: "argocd"
-				}]
-			}
-			"argocd-server": {
-				apiVersion: "rbac.authorization.k8s.io/v1"
-				kind:       "ClusterRoleBinding"
-				metadata: {
-					labels: {
-						"app.kubernetes.io/component":  "server"
-						"app.kubernetes.io/instance":   "argocd"
-						"app.kubernetes.io/managed-by": "Helm"
-						"app.kubernetes.io/name":       "argocd-server"
-						"app.kubernetes.io/part-of":    "argocd"
-						"app.kubernetes.io/version":    "v3.6.7"
-						"helm.sh/chart":                "argo-cd-10.20.14"
-					}
-					name: "argocd-server"
-				}
-				roleRef: {
-					apiGroup: "rbac.authorization.k8s.io"
-					kind:     "ClusterRole"
-					name:     "argocd-server"
-				}
-				subjects: [{
-					kind:      "ServiceAccount"
-					name:      "argocd-server"
-					namespace: "argocd"
-				}]
-			}
-		}
-		ConfigMap: {
-			"argocd/argocd-cm": {
-				apiVersion: "v1"
-				data: {
-					"admin.enabled":                          "true"
-					"application.instanceLabelKey":           "argocd.argoproj.io/instance"
-					"application.sync.impersonation.enabled": "false"
-					"exec.enabled":                           "false"
-					"resource.customizations.ignoreResourceUpdates.ConfigMap": """
-						jqPathExpressions:
-						  # Ignore the cluster-autoscaler status
-						  - '.metadata.annotations."cluster-autoscaler.kubernetes.io/last-updated"'
-						  # Ignore the annotation of the legacy Leases election
-						  - '.metadata.annotations."control-plane.alpha.kubernetes.io/leader"'
-
-						"""
-					"resource.customizations.ignoreResourceUpdates.Endpoints": """
-						jsonPointers:
-						  - /metadata
-						  - /subsets
-
-						"""
-					"resource.customizations.ignoreResourceUpdates.all": """
-						jsonPointers:
-						  - /status
-
-						"""
-					"resource.customizations.ignoreResourceUpdates.apps_ReplicaSet": """
-						jqPathExpressions:
-						  - '.metadata.annotations."deployment.kubernetes.io/desired-replicas"'
-						  - '.metadata.annotations."deployment.kubernetes.io/max-replicas"'
-						  - '.metadata.annotations."rollout.argoproj.io/desired-replicas"'
-
-						"""
-					"resource.customizations.ignoreResourceUpdates.argoproj.io_Application": """
-						jqPathExpressions:
-						  - '.metadata.annotations."notified.notifications.argoproj.io"'
-						  - '.metadata.annotations."argocd.argoproj.io/refresh"'
-						  - '.metadata.annotations."argocd.argoproj.io/refresh-timestamp"'
-						  - '.metadata.annotations."argocd.argoproj.io/hydrate"'
-						  - '.metadata.annotations."argocd.argoproj.io/hydrate-timestamp"'
-						  - '.operation'
-
-						"""
-					"resource.customizations.ignoreResourceUpdates.argoproj.io_Rollout": """
-						jqPathExpressions:
-						  - '.metadata.annotations."notified.notifications.argoproj.io"'
-
-						"""
-					"resource.customizations.ignoreResourceUpdates.autoscaling_HorizontalPodAutoscaler": """
-						jqPathExpressions:
-						  - '.metadata.annotations."autoscaling.alpha.kubernetes.io/behavior"'
-						  - '.metadata.annotations."autoscaling.alpha.kubernetes.io/conditions"'
-						  - '.metadata.annotations."autoscaling.alpha.kubernetes.io/metrics"'
-						  - '.metadata.annotations."autoscaling.alpha.kubernetes.io/current-metrics"'
-
-						"""
-					"resource.customizations.ignoreResourceUpdates.discovery.k8s.io_EndpointSlice": """
-						jsonPointers:
-						  - /metadata
-						  - /endpoints
-						  - /ports
-
-						"""
-					"resource.exclusions": """
-						### Network resources created by the Kubernetes control plane and excluded to reduce the number of watched events and UI clutter
-						- apiGroups:
-						  - ''
-						  - discovery.k8s.io
-						  kinds:
-						  - Endpoints
-						  - EndpointSlice
-						### Internal Kubernetes resources excluded reduce the number of watched events
-						- apiGroups:
-						  - coordination.k8s.io
-						  kinds:
-						  - Lease
-						### Internal Kubernetes Authz/Authn resources excluded reduce the number of watched events
-						- apiGroups:
-						  - authentication.k8s.io
-						  - authorization.k8s.io
-						  kinds:
-						  - SelfSubjectReview
-						  - TokenReview
-						  - LocalSubjectAccessReview
-						  - SelfSubjectAccessReview
-						  - SelfSubjectRulesReview
-						  - SubjectAccessReview
-						### Intermediate Certificate Request excluded reduce the number of watched events
-						- apiGroups:
-						  - certificates.k8s.io
-						  kinds:
-						  - CertificateSigningRequest
-						- apiGroups:
-						  - cert-manager.io
-						  kinds:
-						  - CertificateRequest
-						### Cilium internal resources excluded reduce the number of watched events and UI Clutter
-						- apiGroups:
-						  - cilium.io
-						  kinds:
-						  - CiliumIdentity
-						  - CiliumEndpoint
-						  - CiliumEndpointSlice
-						### Kyverno intermediate and reporting resources excluded reduce the number of watched events and improve performance
-						- apiGroups:
-						  - kyverno.io
-						  - reports.kyverno.io
-						  - wgpolicyk8s.io
-						  kinds:
-						  - PolicyReport
-						  - ClusterPolicyReport
-						  - EphemeralReport
-						  - ClusterEphemeralReport
-						  - AdmissionReport
-						  - ClusterAdmissionReport
-						  - BackgroundScanReport
-						  - ClusterBackgroundScanReport
-						  - UpdateRequest
-
-						"""
-					"statusbadge.enabled":           "false"
-					"timeout.hard.reconciliation":   "0s"
-					"timeout.reconciliation":        "120s"
-					"timeout.reconciliation.jitter": "60s"
-					url:                             "https://argocd.example.com"
-				}
-				kind: "ConfigMap"
-				metadata: {
-					labels: {
-						"app.kubernetes.io/component":  "server"
-						"app.kubernetes.io/instance":   "argocd"
-						"app.kubernetes.io/managed-by": "Helm"
-						"app.kubernetes.io/name":       "argocd-cm"
-						"app.kubernetes.io/part-of":    "argocd"
-						"app.kubernetes.io/version":    "v3.6.7"
-						"helm.sh/chart":                "argo-cd-10.20.14"
-					}
-					name:      "argocd-cm"
-					namespace: "argocd"
-				}
-			}
-			"argocd/argocd-cmd-params-cm": {
-				apiVersion: "v1"
-				data: {
-					"applicationsetcontroller.enable.leader.election": "false"
-					"applicationsetcontroller.log.format":             "text"
-					"applicationsetcontroller.log.level":              "info"
-					"commitserver.log.format":                         "text"
-					"commitserver.log.level":                          "info"
-					"controller.log.format":                           "text"
-					"controller.log.level":                            "info"
-					"controller.sync.timeout.seconds":                 "1800"
-					"dexserver.log.format":                            "text"
-					"dexserver.log.level":                             "info"
-					"notificationscontroller.log.format":              "text"
-					"notificationscontroller.log.level":               "info"
-					"redis.server":                                    "argocd-redis:6379"
-					"repo.server":                                     "argocd-repo-server:8081"
-					"reposerver.log.format":                           "text"
-					"reposerver.log.level":                            "info"
-					"server.log.format":                               "text"
-					"server.log.level":                                "info"
-					"server.repo.server.strict.tls":                   "false"
-				}
-				kind: "ConfigMap"
-				metadata: {
-					labels: {
-						"app.kubernetes.io/component":  "server"
-						"app.kubernetes.io/instance":   "argocd"
-						"app.kubernetes.io/managed-by": "Helm"
-						"app.kubernetes.io/name":       "argocd-cmd-params-cm"
-						"app.kubernetes.io/part-of":    "argocd"
-						"app.kubernetes.io/version":    "v3.6.7"
-						"helm.sh/chart":                "argo-cd-10.20.14"
-					}
-					name:      "argocd-cmd-params-cm"
-					namespace: "argocd"
-				}
-			}
-			"argocd/argocd-gpg-keys-cm": {
-				apiVersion: "v1"
-				kind:       "ConfigMap"
-				metadata: {
-					labels: {
-						"app.kubernetes.io/instance":   "argocd"
-						"app.kubernetes.io/managed-by": "Helm"
-						"app.kubernetes.io/name":       "argocd-gpg-keys-cm"
-						"app.kubernetes.io/part-of":    "argocd"
-						"app.kubernetes.io/version":    "v3.6.7"
-						"helm.sh/chart":                "argo-cd-10.20.14"
-					}
-					name:      "argocd-gpg-keys-cm"
-					namespace: "argocd"
-				}
-			}
-			"argocd/argocd-rbac-cm": {
-				apiVersion: "v1"
-				data: {
-					"policy.csv":       ""
-					"policy.default":   ""
-					"policy.matchMode": "glob"
-					scopes:             "[groups]"
-				}
-				kind: "ConfigMap"
-				metadata: {
-					labels: {
-						"app.kubernetes.io/component":  "server"
-						"app.kubernetes.io/instance":   "argocd"
-						"app.kubernetes.io/managed-by": "Helm"
-						"app.kubernetes.io/name":       "argocd-rbac-cm"
-						"app.kubernetes.io/part-of":    "argocd"
-						"app.kubernetes.io/version":    "v3.6.7"
-						"helm.sh/chart":                "argo-cd-10.20.14"
-					}
-					name:      "argocd-rbac-cm"
-					namespace: "argocd"
-				}
-			}
-			"argocd/argocd-redis-health-configmap": {
-				apiVersion: "v1"
-				data: {
-					"redis_liveness.sh": """
-						response=$(
-						  redis-cli \\
-						    -a "${REDIS_PASSWORD}" --no-auth-warning \\
-						    -h localhost \\
-						    -p 6379 \\
-						    ping
-						)
-						if [ "$response" != "PONG" ] && [ "${response:0:7}" != "LOADING" ] ; then
-						  echo "$response"
-						  exit 1
-						fi
-						echo "response=$response"
-
-						"""
-					"redis_readiness.sh": """
-						response=$(
-						  redis-cli \\
-						    -a "${REDIS_PASSWORD}" --no-auth-warning \\
-						    -h localhost \\
-						    -p 6379 \\
-						    ping
-						)
-						if [ "$response" != "PONG" ] ; then
-						  echo "$response"
-						  exit 1
-						fi
-						echo "response=$response"
-
-						"""
-				}
-				kind: "ConfigMap"
-				metadata: {
-					labels: {
-						"app.kubernetes.io/component":  "redis"
-						"app.kubernetes.io/instance":   "argocd"
-						"app.kubernetes.io/managed-by": "Helm"
-						"app.kubernetes.io/name":       "argocd-redis"
-						"app.kubernetes.io/part-of":    "argocd"
-						"app.kubernetes.io/version":    "v3.6.7"
-						"helm.sh/chart":                "argo-cd-10.20.14"
-					}
-					name:      "argocd-redis-health-configmap"
-					namespace: "argocd"
-				}
-			}
-			"argocd/argocd-ssh-known-hosts-cm": {
-				apiVersion: "v1"
-				data: ssh_known_hosts: """
-					[altssh.bitbucket.org]:443 ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBPIQmuzMBuKdWeF4+a2sjSSpBK0iqitSQ+5BM9KhpexuGt20JpTVM7u5BDZngncgrqDMbWdxMWWOGtZ9UgbqgZE=
-					[altssh.bitbucket.org]:443 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIIazEu89wgQZ4bqs3d63QSMzYVa0MuJ2e2gKTKqu+UUO
-					[altssh.bitbucket.org]:443 ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABgQDQeJzhupRu0u0cdegZIa8e86EG2qOCsIsD1Xw0xSeiPDlCr7kq97NLmMbpKTX6Esc30NuoqEEHCuc7yWtwp8dI76EEEB1VqY9QJq6vk+aySyboD5QF61I/1WeTwu+deCbgKMGbUijeXhtfbxSxm6JwGrXrhBdofTsbKRUsrN1WoNgUa8uqN1Vx6WAJw1JHPhglEGGHea6QICwJOAr/6mrui/oB7pkaWKHj3z7d1IC4KWLtY47elvjbaTlkN04Kc/5LFEirorGYVbt15kAUlqGM65pk6ZBxtaO3+30LVlORZkxOh+LKL/BvbZ/iRNhItLqNyieoQj/uh/7Iv4uyH/cV/0b4WDSd3DptigWq84lJubb9t/DnZlrJazxyDCulTmKdOR7vs9gMTo+uoIrPSb8ScTtvw65+odKAlBj59dhnVp9zd7QUojOpXlL62Aw56U4oO+FALuevvMjiWeavKhJqlR7i5n9srYcrNV7ttmDw7kf/97P5zauIhxcjX+xHv4M=
-					[ssh.github.com]:443 ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBEmKSENjQEezOmxkZMy7opKgwFB9nkt5YRrYMjNuG5N87uRgg6CLrbo5wAdT/y6v0mKV0U2w0WZ2YB/++Tpockg=
-					[ssh.github.com]:443 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl
-					[ssh.github.com]:443 ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABgQCj7ndNxQowgcQnjshcLrqPEiiphnt+VTTvDP6mHBL9j1aNUkY4Ue1gvwnGLVlOhGeYrnZaMgRK6+PKCUXaDbC7qtbW8gIkhL7aGCsOr/C56SJMy/BCZfxd1nWzAOxSDPgVsmerOBYfNqltV9/hWCqBywINIR+5dIg6JTJ72pcEpEjcYgXkE2YEFXV1JHnsKgbLWNlhScqb2UmyRkQyytRLtL+38TGxkxCflmO+5Z8CSSNY7GidjMIZ7Q4zMjA2n1nGrlTDkzwDCsw+wqFPGQA179cnfGWOWRVruj16z6XyvxvjJwbz0wQZ75XK5tKSb7FNyeIEs4TT4jk+S4dhPeAUC5y+bDYirYgM4GC7uEnztnZyaVWQ7B381AK4Qdrwt51ZqExKbQpTUNn+EjqoTwvqNj4kqx5QUCI0ThS/YkOxJCXmPUWZbhjpCg56i+2aB6CmK2JGhn57K5mj0MNdBXA4/WnwH6XoPWJzK5Nyu2zB3nAZp+S5hpQs+p1vN1/wsjk=
-					bitbucket.org ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBPIQmuzMBuKdWeF4+a2sjSSpBK0iqitSQ+5BM9KhpexuGt20JpTVM7u5BDZngncgrqDMbWdxMWWOGtZ9UgbqgZE=
-					bitbucket.org ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIIazEu89wgQZ4bqs3d63QSMzYVa0MuJ2e2gKTKqu+UUO
-					bitbucket.org ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABgQDQeJzhupRu0u0cdegZIa8e86EG2qOCsIsD1Xw0xSeiPDlCr7kq97NLmMbpKTX6Esc30NuoqEEHCuc7yWtwp8dI76EEEB1VqY9QJq6vk+aySyboD5QF61I/1WeTwu+deCbgKMGbUijeXhtfbxSxm6JwGrXrhBdofTsbKRUsrN1WoNgUa8uqN1Vx6WAJw1JHPhglEGGHea6QICwJOAr/6mrui/oB7pkaWKHj3z7d1IC4KWLtY47elvjbaTlkN04Kc/5LFEirorGYVbt15kAUlqGM65pk6ZBxtaO3+30LVlORZkxOh+LKL/BvbZ/iRNhItLqNyieoQj/uh/7Iv4uyH/cV/0b4WDSd3DptigWq84lJubb9t/DnZlrJazxyDCulTmKdOR7vs9gMTo+uoIrPSb8ScTtvw65+odKAlBj59dhnVp9zd7QUojOpXlL62Aw56U4oO+FALuevvMjiWeavKhJqlR7i5n9srYcrNV7ttmDw7kf/97P5zauIhxcjX+xHv4M=
-					github.com ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBEmKSENjQEezOmxkZMy7opKgwFB9nkt5YRrYMjNuG5N87uRgg6CLrbo5wAdT/y6v0mKV0U2w0WZ2YB/++Tpockg=
-					github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl
-					github.com ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABgQCj7ndNxQowgcQnjshcLrqPEiiphnt+VTTvDP6mHBL9j1aNUkY4Ue1gvwnGLVlOhGeYrnZaMgRK6+PKCUXaDbC7qtbW8gIkhL7aGCsOr/C56SJMy/BCZfxd1nWzAOxSDPgVsmerOBYfNqltV9/hWCqBywINIR+5dIg6JTJ72pcEpEjcYgXkE2YEFXV1JHnsKgbLWNlhScqb2UmyRkQyytRLtL+38TGxkxCflmO+5Z8CSSNY7GidjMIZ7Q4zMjA2n1nGrlTDkzwDCsw+wqFPGQA179cnfGWOWRVruj16z6XyvxvjJwbz0wQZ75XK5tKSb7FNyeIEs4TT4jk+S4dhPeAUC5y+bDYirYgM4GC7uEnztnZyaVWQ7B381AK4Qdrwt51ZqExKbQpTUNn+EjqoTwvqNj4kqx5QUCI0ThS/YkOxJCXmPUWZbhjpCg56i+2aB6CmK2JGhn57K5mj0MNdBXA4/WnwH6XoPWJzK5Nyu2zB3nAZp+S5hpQs+p1vN1/wsjk=
-					gitlab.com ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBFSMqzJeV9rUzU4kWitGjeR4PWSa29SPqJ1fVkhtj3Hw9xjLVXVYrU9QlYWrOLXBpQ6KWjbjTDTdDkoohFzgbEY=
-					gitlab.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAfuCHKVTjquxvt6CM6tdG4SLp1Btn/nOeHHE5UOzRdf
-					gitlab.com ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQCsj2bNKTBSpIYDEGk9KxsGh3mySTRgMtXL583qmBpzeQ+jqCMRgBqB98u3z++J1sKlXHWfM9dyhSevkMwSbhoR8XIq/U0tCNyokEi/ueaBMCvbcTHhO7FcwzY92WK4Yt0aGROY5qX2UKSeOvuP4D6TPqKF1onrSzH9bx9XUf2lEdWT/ia1NEKjunUqu1xOB/StKDHMoX4/OKyIzuS0q/T1zOATthvasJFoPrAjkohTyaDUz2LN5JoH839hViyEG82yB+MjcFV5MU3N1l1QL3cVUCh93xSaua1N85qivl+siMkPGbO5xR/En4iEY6K2XPASUEMaieWVNTRCtJ4S8H+9
-					ssh.bitbucket.org ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBPIQmuzMBuKdWeF4+a2sjSSpBK0iqitSQ+5BM9KhpexuGt20JpTVM7u5BDZngncgrqDMbWdxMWWOGtZ9UgbqgZE=
-					ssh.bitbucket.org ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIIazEu89wgQZ4bqs3d63QSMzYVa0MuJ2e2gKTKqu+UUO
-					ssh.bitbucket.org ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABgQDQeJzhupRu0u0cdegZIa8e86EG2qOCsIsD1Xw0xSeiPDlCr7kq97NLmMbpKTX6Esc30NuoqEEHCuc7yWtwp8dI76EEEB1VqY9QJq6vk+aySyboD5QF61I/1WeTwu+deCbgKMGbUijeXhtfbxSxm6JwGrXrhBdofTsbKRUsrN1WoNgUa8uqN1Vx6WAJw1JHPhglEGGHea6QICwJOAr/6mrui/oB7pkaWKHj3z7d1IC4KWLtY47elvjbaTlkN04Kc/5LFEirorGYVbt15kAUlqGM65pk6ZBxtaO3+30LVlORZkxOh+LKL/BvbZ/iRNhItLqNyieoQj/uh/7Iv4uyH/cV/0b4WDSd3DptigWq84lJubb9t/DnZlrJazxyDCulTmKdOR7vs9gMTo+uoIrPSb8ScTtvw65+odKAlBj59dhnVp9zd7QUojOpXlL62Aw56U4oO+FALuevvMjiWeavKhJqlR7i5n9srYcrNV7ttmDw7kf/97P5zauIhxcjX+xHv4M=
-					ssh.dev.azure.com ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQC7Hr1oTWqNqOlzGJOfGJ4NakVyIzf1rXYd4d7wo6jBlkLvCA4odBlL0mDUyZ0/QUfTTqeu+tm22gOsv+VrVTMk6vwRU75gY/y9ut5Mb3bR5BV58dKXyq9A9UeB5Cakehn5Zgm6x1mKoVyf+FFn26iYqXJRgzIZZcZ5V6hrE0Qg39kZm4az48o0AUbf6Sp4SLdvnuMa2sVNwHBboS7EJkm57XQPVU3/QpyNLHbWDdzwtrlS+ez30S3AdYhLKEOxAG8weOnyrtLJAUen9mTkol8oII1edf7mWWbWVf0nBmly21+nZcmCTISQBtdcyPaEno7fFQMDD26/s0lfKob4Kw8H
-					vs-ssh.visualstudio.com ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQC7Hr1oTWqNqOlzGJOfGJ4NakVyIzf1rXYd4d7wo6jBlkLvCA4odBlL0mDUyZ0/QUfTTqeu+tm22gOsv+VrVTMk6vwRU75gY/y9ut5Mb3bR5BV58dKXyq9A9UeB5Cakehn5Zgm6x1mKoVyf+FFn26iYqXJRgzIZZcZ5V6hrE0Qg39kZm4az48o0AUbf6Sp4SLdvnuMa2sVNwHBboS7EJkm57XQPVU3/QpyNLHbWDdzwtrlS+ez30S3AdYhLKEOxAG8weOnyrtLJAUen9mTkol8oII1edf7mWWbWVf0nBmly21+nZcmCTISQBtdcyPaEno7fFQMDD26/s0lfKob4Kw8H
-
-					"""
-				kind: "ConfigMap"
-				metadata: {
-					labels: {
-						"app.kubernetes.io/instance":   "argocd"
-						"app.kubernetes.io/managed-by": "Helm"
-						"app.kubernetes.io/name":       "argocd-ssh-known-hosts-cm"
-						"app.kubernetes.io/part-of":    "argocd"
-						"app.kubernetes.io/version":    "v3.6.7"
-						"helm.sh/chart":                "argo-cd-10.20.14"
-					}
-					name:      "argocd-ssh-known-hosts-cm"
-					namespace: "argocd"
-				}
-			}
-			"argocd/argocd-tls-certs-cm": {
-				apiVersion: "v1"
-				kind:       "ConfigMap"
-				metadata: {
-					labels: {
-						"app.kubernetes.io/instance":   "argocd"
-						"app.kubernetes.io/managed-by": "Helm"
-						"app.kubernetes.io/name":       "argocd-tls-certs-cm"
-						"app.kubernetes.io/part-of":    "argocd"
-						"app.kubernetes.io/version":    "v3.6.7"
-						"helm.sh/chart":                "argo-cd-10.20.14"
-					}
-					name:      "argocd-tls-certs-cm"
-					namespace: "argocd"
-				}
-			}
-		}
-		Deployment: {
+		"apps/v1/Deployment": {
 			"argocd/argocd-applicationset-controller": {
 				apiVersion: "apps/v1"
 				kind:       "Deployment"
@@ -557,7 +110,7 @@ package argo_cd
 					labels: {
 						"app.kubernetes.io/component":  "applicationset-controller"
 						"app.kubernetes.io/instance":   "argocd"
-						"app.kubernetes.io/managed-by": "Helm"
+						"app.kubernetes.io/managed-by": "Holos"
 						"app.kubernetes.io/name":       "argocd-applicationset-controller"
 						"app.kubernetes.io/part-of":    "argocd"
 						"app.kubernetes.io/version":    "v3.6.7"
@@ -567,7 +120,7 @@ package argo_cd
 					namespace: "argocd"
 				}
 				spec: {
-					replicas:             [if _config.workloads["Deployment/argocd-applicationset-controller"].replicas != _|_ {_config.workloads["Deployment/argocd-applicationset-controller"].replicas}, 1][0]
+					replicas:             [if _config.workloads["apps/v1/Deployment"]["argocd/argocd-applicationset-controller"].replicas != _|_ {_config.workloads["apps/v1/Deployment"]["argocd/argocd-applicationset-controller"].replicas}, 1][0]
 					revisionHistoryLimit: 3
 					selector: matchLabels: {
 						"app.kubernetes.io/instance": "argocd"
@@ -579,7 +132,7 @@ package argo_cd
 							labels: {
 								"app.kubernetes.io/component":  "applicationset-controller"
 								"app.kubernetes.io/instance":   "argocd"
-								"app.kubernetes.io/managed-by": "Helm"
+								"app.kubernetes.io/managed-by": "Holos"
 								"app.kubernetes.io/name":       "argocd-applicationset-controller"
 								"app.kubernetes.io/part-of":    "argocd"
 								"app.kubernetes.io/version":    "v3.6.7"
@@ -838,7 +391,7 @@ package argo_cd
 										optional: true
 									}
 								}]
-								image:           [if _config.workloads["Deployment/argocd-applicationset-controller"].containers["applicationset-controller"].image != _|_ {_config.workloads["Deployment/argocd-applicationset-controller"].containers["applicationset-controller"].image}, "quay.io/argoproj/argocd:v3.6.7@sha256:a7a33ec4006a976e962585ba7333777e5c065ba92e7860b4d5f8a91f6e826910"][0]
+								image:           [if _config.workloads["apps/v1/Deployment"]["argocd/argocd-applicationset-controller"].containers["applicationset-controller"].image != _|_ {_config.workloads["apps/v1/Deployment"]["argocd/argocd-applicationset-controller"].containers["applicationset-controller"].image}, "quay.io/argoproj/argocd:v3.6.7@sha256:a7a33ec4006a976e962585ba7333777e5c065ba92e7860b4d5f8a91f6e826910"][0]
 								imagePullPolicy: "IfNotPresent"
 								name:            "applicationset-controller"
 								ports: [{
@@ -854,7 +407,7 @@ package argo_cd
 									name:          "webhook"
 									protocol:      "TCP"
 								}]
-								resources: (_#ContainerResources & {config: _config.workloads["Deployment/argocd-applicationset-controller"].containers["applicationset-controller"], upstream: {}}).out
+								resources: (_#ContainerResources & {config: _config.workloads["apps/v1/Deployment"]["argocd/argocd-applicationset-controller"].containers["applicationset-controller"], upstream: {}}).out
 								securityContext: {
 									allowPrivilegeEscalation: false
 									capabilities: drop: ["ALL"]
@@ -886,14 +439,14 @@ package argo_cd
 								}]
 							}]
 							dnsPolicy: "ClusterFirst"
-							nodeSelector: [if _config.workloads["Deployment/argocd-applicationset-controller"].nodeSelector != _|_ {_config.workloads["Deployment/argocd-applicationset-controller"].nodeSelector}, {
+							nodeSelector: [if _config.workloads["apps/v1/Deployment"]["argocd/argocd-applicationset-controller"].nodeSelector != _|_ {_config.workloads["apps/v1/Deployment"]["argocd/argocd-applicationset-controller"].nodeSelector}, {
 								"kubernetes.io/os": "linux"
 							}][0]
 							securityContext: seccompProfile: type: "RuntimeDefault"
 							serviceAccountName:            "argocd-applicationset-controller"
 							terminationGracePeriodSeconds: 30
-							if _config.workloads["Deployment/argocd-applicationset-controller"].tolerations != _|_ {
-								tolerations: _config.workloads["Deployment/argocd-applicationset-controller"].tolerations
+							if _config.workloads["apps/v1/Deployment"]["argocd/argocd-applicationset-controller"].tolerations != _|_ {
+								tolerations: _config.workloads["apps/v1/Deployment"]["argocd/argocd-applicationset-controller"].tolerations
 							}
 							volumes: [{
 								configMap: name: "argocd-ssh-known-hosts-cm"
@@ -951,7 +504,7 @@ package argo_cd
 					labels: {
 						"app.kubernetes.io/component":  "redis"
 						"app.kubernetes.io/instance":   "argocd"
-						"app.kubernetes.io/managed-by": "Helm"
+						"app.kubernetes.io/managed-by": "Holos"
 						"app.kubernetes.io/name":       "argocd-redis"
 						"app.kubernetes.io/part-of":    "argocd"
 						"app.kubernetes.io/version":    "v3.6.7"
@@ -961,14 +514,14 @@ package argo_cd
 					namespace: "argocd"
 				}
 				spec: {
-					replicas:             [if _config.workloads["Deployment/argocd-redis"].replicas != _|_ {_config.workloads["Deployment/argocd-redis"].replicas}, 1][0]
+					replicas:             [if _config.workloads["apps/v1/Deployment"]["argocd/argocd-redis"].replicas != _|_ {_config.workloads["apps/v1/Deployment"]["argocd/argocd-redis"].replicas}, 1][0]
 					revisionHistoryLimit: 3
 					selector: matchLabels: "app.kubernetes.io/name": "argocd-redis"
 					template: {
 						metadata: labels: {
 							"app.kubernetes.io/component":  "redis"
 							"app.kubernetes.io/instance":   "argocd"
-							"app.kubernetes.io/managed-by": "Helm"
+							"app.kubernetes.io/managed-by": "Holos"
 							"app.kubernetes.io/name":       "argocd-redis"
 							"app.kubernetes.io/part-of":    "argocd"
 							"app.kubernetes.io/version":    "v3.6.7"
@@ -991,7 +544,7 @@ package argo_cd
 										name: "argocd-redis"
 									}
 								}]
-								image:           [if _config.workloads["Deployment/argocd-redis"].containers["redis"].image != _|_ {_config.workloads["Deployment/argocd-redis"].containers["redis"].image}, "ecr-public.aws.com/docker/library/redis:8.6.4-alpine@sha256:2cc044fc5a07c9b701f8f1255a309ae9ad7856e694ac03513bf3648c01e40763"][0]
+								image:           [if _config.workloads["apps/v1/Deployment"]["argocd/argocd-redis"].containers["redis"].image != _|_ {_config.workloads["apps/v1/Deployment"]["argocd/argocd-redis"].containers["redis"].image}, "ecr-public.aws.com/docker/library/redis:8.6.4-alpine@sha256:2cc044fc5a07c9b701f8f1255a309ae9ad7856e694ac03513bf3648c01e40763"][0]
 								imagePullPolicy: "IfNotPresent"
 								name:            "redis"
 								ports: [{
@@ -999,7 +552,7 @@ package argo_cd
 									name:          "redis"
 									protocol:      "TCP"
 								}]
-								resources: (_#ContainerResources & {config: _config.workloads["Deployment/argocd-redis"].containers["redis"], upstream: {}}).out
+								resources: (_#ContainerResources & {config: _config.workloads["apps/v1/Deployment"]["argocd/argocd-redis"].containers["redis"], upstream: {}}).out
 								securityContext: {
 									allowPrivilegeEscalation: false
 									capabilities: drop: ["ALL"]
@@ -1011,7 +564,7 @@ package argo_cd
 								}]
 							}]
 							dnsPolicy: "ClusterFirst"
-							nodeSelector: [if _config.workloads["Deployment/argocd-redis"].nodeSelector != _|_ {_config.workloads["Deployment/argocd-redis"].nodeSelector}, {
+							nodeSelector: [if _config.workloads["apps/v1/Deployment"]["argocd/argocd-redis"].nodeSelector != _|_ {_config.workloads["apps/v1/Deployment"]["argocd/argocd-redis"].nodeSelector}, {
 								"kubernetes.io/os": "linux"
 							}][0]
 							securityContext: {
@@ -1021,8 +574,8 @@ package argo_cd
 							}
 							serviceAccountName:            "default"
 							terminationGracePeriodSeconds: 30
-							if _config.workloads["Deployment/argocd-redis"].tolerations != _|_ {
-								tolerations: _config.workloads["Deployment/argocd-redis"].tolerations
+							if _config.workloads["apps/v1/Deployment"]["argocd/argocd-redis"].tolerations != _|_ {
+								tolerations: _config.workloads["apps/v1/Deployment"]["argocd/argocd-redis"].tolerations
 							}
 							volumes: [{
 								configMap: {
@@ -1042,7 +595,7 @@ package argo_cd
 					labels: {
 						"app.kubernetes.io/component":  "repo-server"
 						"app.kubernetes.io/instance":   "argocd"
-						"app.kubernetes.io/managed-by": "Helm"
+						"app.kubernetes.io/managed-by": "Holos"
 						"app.kubernetes.io/name":       "argocd-repo-server"
 						"app.kubernetes.io/part-of":    "argocd"
 						"app.kubernetes.io/version":    "v3.6.7"
@@ -1052,7 +605,7 @@ package argo_cd
 					namespace: "argocd"
 				}
 				spec: {
-					replicas:             [if _config.workloads["Deployment/argocd-repo-server"].replicas != _|_ {_config.workloads["Deployment/argocd-repo-server"].replicas}, 1][0]
+					replicas:             [if _config.workloads["apps/v1/Deployment"]["argocd/argocd-repo-server"].replicas != _|_ {_config.workloads["apps/v1/Deployment"]["argocd/argocd-repo-server"].replicas}, 1][0]
 					revisionHistoryLimit: 3
 					selector: matchLabels: {
 						"app.kubernetes.io/instance": "argocd"
@@ -1067,7 +620,7 @@ package argo_cd
 							labels: {
 								"app.kubernetes.io/component":  "repo-server"
 								"app.kubernetes.io/instance":   "argocd"
-								"app.kubernetes.io/managed-by": "Helm"
+								"app.kubernetes.io/managed-by": "Holos"
 								"app.kubernetes.io/name":       "argocd-repo-server"
 								"app.kubernetes.io/part-of":    "argocd"
 								"app.kubernetes.io/version":    "v3.6.7"
@@ -1433,7 +986,7 @@ package argo_cd
 									name:  "HELM_DATA_HOME"
 									value: "/helm-working-dir"
 								}]
-								image:           [if _config.workloads["Deployment/argocd-repo-server"].containers["repo-server"].image != _|_ {_config.workloads["Deployment/argocd-repo-server"].containers["repo-server"].image}, "quay.io/argoproj/argocd:v3.6.7@sha256:a7a33ec4006a976e962585ba7333777e5c065ba92e7860b4d5f8a91f6e826910"][0]
+								image:           [if _config.workloads["apps/v1/Deployment"]["argocd/argocd-repo-server"].containers["repo-server"].image != _|_ {_config.workloads["apps/v1/Deployment"]["argocd/argocd-repo-server"].containers["repo-server"].image}, "quay.io/argoproj/argocd:v3.6.7@sha256:a7a33ec4006a976e962585ba7333777e5c065ba92e7860b4d5f8a91f6e826910"][0]
 								imagePullPolicy: "IfNotPresent"
 								livenessProbe: {
 									failureThreshold: 3
@@ -1467,7 +1020,7 @@ package argo_cd
 									successThreshold:    1
 									timeoutSeconds:      1
 								}
-								resources: (_#ContainerResources & {config: _config.workloads["Deployment/argocd-repo-server"].containers["repo-server"], upstream: {}}).out
+								resources: (_#ContainerResources & {config: _config.workloads["apps/v1/Deployment"]["argocd/argocd-repo-server"].containers["repo-server"], upstream: {}}).out
 								securityContext: {
 									allowPrivilegeEscalation: false
 									capabilities: drop: ["ALL"]
@@ -1505,10 +1058,10 @@ package argo_cd
 							initContainers: [{
 								args:            ["/bin/cp --update=none /usr/local/bin/argocd /var/run/argocd/argocd && /bin/ln -sf /var/run/argocd/argocd /var/run/argocd/argocd-cmp-server"]
 								command:         ["sh", "-c"]
-								image:           [if _config.workloads["Deployment/argocd-repo-server"].containers["copyutil"].image != _|_ {_config.workloads["Deployment/argocd-repo-server"].containers["copyutil"].image}, "quay.io/argoproj/argocd:v3.6.7@sha256:a7a33ec4006a976e962585ba7333777e5c065ba92e7860b4d5f8a91f6e826910"][0]
+								image:           [if _config.workloads["apps/v1/Deployment"]["argocd/argocd-repo-server"].containers["copyutil"].image != _|_ {_config.workloads["apps/v1/Deployment"]["argocd/argocd-repo-server"].containers["copyutil"].image}, "quay.io/argoproj/argocd:v3.6.7@sha256:a7a33ec4006a976e962585ba7333777e5c065ba92e7860b4d5f8a91f6e826910"][0]
 								imagePullPolicy: "IfNotPresent"
 								name:            "copyutil"
-								resources:       (_#ContainerResources & {config: _config.workloads["Deployment/argocd-repo-server"].containers["copyutil"], upstream: {}}).out
+								resources:       (_#ContainerResources & {config: _config.workloads["apps/v1/Deployment"]["argocd/argocd-repo-server"].containers["copyutil"], upstream: {}}).out
 								securityContext: {
 									allowPrivilegeEscalation: false
 									capabilities: drop: ["ALL"]
@@ -1521,14 +1074,14 @@ package argo_cd
 									name:      "var-files"
 								}]
 							}]
-							nodeSelector: [if _config.workloads["Deployment/argocd-repo-server"].nodeSelector != _|_ {_config.workloads["Deployment/argocd-repo-server"].nodeSelector}, {
+							nodeSelector: [if _config.workloads["apps/v1/Deployment"]["argocd/argocd-repo-server"].nodeSelector != _|_ {_config.workloads["apps/v1/Deployment"]["argocd/argocd-repo-server"].nodeSelector}, {
 								"kubernetes.io/os": "linux"
 							}][0]
 							securityContext: seccompProfile: type: "RuntimeDefault"
 							serviceAccountName:            "argocd-repo-server"
 							terminationGracePeriodSeconds: 30
-							if _config.workloads["Deployment/argocd-repo-server"].tolerations != _|_ {
-								tolerations: _config.workloads["Deployment/argocd-repo-server"].tolerations
+							if _config.workloads["apps/v1/Deployment"]["argocd/argocd-repo-server"].tolerations != _|_ {
+								tolerations: _config.workloads["apps/v1/Deployment"]["argocd/argocd-repo-server"].tolerations
 							}
 							volumes: [{
 								emptyDir: {}
@@ -1585,7 +1138,7 @@ package argo_cd
 					labels: {
 						"app.kubernetes.io/component":  "server"
 						"app.kubernetes.io/instance":   "argocd"
-						"app.kubernetes.io/managed-by": "Helm"
+						"app.kubernetes.io/managed-by": "Holos"
 						"app.kubernetes.io/name":       "argocd-server"
 						"app.kubernetes.io/part-of":    "argocd"
 						"app.kubernetes.io/version":    "v3.6.7"
@@ -1595,7 +1148,7 @@ package argo_cd
 					namespace: "argocd"
 				}
 				spec: {
-					replicas:             [if _config.workloads["Deployment/argocd-server"].replicas != _|_ {_config.workloads["Deployment/argocd-server"].replicas}, 1][0]
+					replicas:             [if _config.workloads["apps/v1/Deployment"]["argocd/argocd-server"].replicas != _|_ {_config.workloads["apps/v1/Deployment"]["argocd/argocd-server"].replicas}, 1][0]
 					revisionHistoryLimit: 3
 					selector: matchLabels: {
 						"app.kubernetes.io/instance": "argocd"
@@ -1610,7 +1163,7 @@ package argo_cd
 							labels: {
 								"app.kubernetes.io/component":  "server"
 								"app.kubernetes.io/instance":   "argocd"
-								"app.kubernetes.io/managed-by": "Helm"
+								"app.kubernetes.io/managed-by": "Holos"
 								"app.kubernetes.io/name":       "argocd-server"
 								"app.kubernetes.io/part-of":    "argocd"
 								"app.kubernetes.io/version":    "v3.6.7"
@@ -2037,7 +1590,7 @@ package argo_cd
 										optional: true
 									}
 								}]
-								image:           [if _config.workloads["Deployment/argocd-server"].containers["server"].image != _|_ {_config.workloads["Deployment/argocd-server"].containers["server"].image}, "quay.io/argoproj/argocd:v3.6.7@sha256:a7a33ec4006a976e962585ba7333777e5c065ba92e7860b4d5f8a91f6e826910"][0]
+								image:           [if _config.workloads["apps/v1/Deployment"]["argocd/argocd-server"].containers["server"].image != _|_ {_config.workloads["apps/v1/Deployment"]["argocd/argocd-server"].containers["server"].image}, "quay.io/argoproj/argocd:v3.6.7@sha256:a7a33ec4006a976e962585ba7333777e5c065ba92e7860b4d5f8a91f6e826910"][0]
 								imagePullPolicy: "IfNotPresent"
 								livenessProbe: {
 									failureThreshold: 3
@@ -2071,7 +1624,7 @@ package argo_cd
 									successThreshold:    1
 									timeoutSeconds:      1
 								}
-								resources: (_#ContainerResources & {config: _config.workloads["Deployment/argocd-server"].containers["server"], upstream: {}}).out
+								resources: (_#ContainerResources & {config: _config.workloads["apps/v1/Deployment"]["argocd/argocd-server"].containers["server"], upstream: {}}).out
 								securityContext: {
 									allowPrivilegeEscalation: false
 									capabilities: drop: ["ALL"]
@@ -2106,14 +1659,14 @@ package argo_cd
 								}]
 							}]
 							dnsPolicy: "ClusterFirst"
-							nodeSelector: [if _config.workloads["Deployment/argocd-server"].nodeSelector != _|_ {_config.workloads["Deployment/argocd-server"].nodeSelector}, {
+							nodeSelector: [if _config.workloads["apps/v1/Deployment"]["argocd/argocd-server"].nodeSelector != _|_ {_config.workloads["apps/v1/Deployment"]["argocd/argocd-server"].nodeSelector}, {
 								"kubernetes.io/os": "linux"
 							}][0]
 							securityContext: seccompProfile: type: "RuntimeDefault"
 							serviceAccountName:            "argocd-server"
 							terminationGracePeriodSeconds: 30
-							if _config.workloads["Deployment/argocd-server"].tolerations != _|_ {
-								tolerations: _config.workloads["Deployment/argocd-server"].tolerations
+							if _config.workloads["apps/v1/Deployment"]["argocd/argocd-server"].tolerations != _|_ {
+								tolerations: _config.workloads["apps/v1/Deployment"]["argocd/argocd-server"].tolerations
 							}
 							volumes: [{
 								emptyDir: {}
@@ -2181,803 +1734,14 @@ package argo_cd
 				}
 			}
 		}
-		Job: "argocd/argocd-redis-secret-init": {
-			apiVersion: "batch/v1"
-			kind:       "Job"
-			metadata: {
-				annotations: {
-					"argocd.argoproj.io/hook":               "Sync"
-					"argocd.argoproj.io/hook-delete-policy": "BeforeHookCreation,HookSucceeded"
-				}
-				labels: {
-					"app.kubernetes.io/component":  "redis-secret-init"
-					"app.kubernetes.io/instance":   "argocd"
-					"app.kubernetes.io/managed-by": "Helm"
-					"app.kubernetes.io/name":       "argocd-redis-secret-init"
-					"app.kubernetes.io/part-of":    "argocd"
-					"app.kubernetes.io/version":    "v3.6.7"
-					"helm.sh/chart":                "argo-cd-10.20.14"
-				}
-				name:      "argocd-redis-secret-init"
-				namespace: "argocd"
-			}
-			spec: template: {
-				metadata: labels: {
-					"app.kubernetes.io/component":  "redis-secret-init"
-					"app.kubernetes.io/instance":   "argocd"
-					"app.kubernetes.io/managed-by": "Helm"
-					"app.kubernetes.io/name":       "argocd-redis-secret-init"
-					"app.kubernetes.io/part-of":    "argocd"
-					"app.kubernetes.io/version":    "v3.6.7"
-					"helm.sh/chart":                "argo-cd-10.20.14"
-				}
-				spec: {
-					affinity: podAntiAffinity: preferredDuringSchedulingIgnoredDuringExecution: [{
-						podAffinityTerm: {
-							labelSelector: matchLabels: "app.kubernetes.io/name": "argocd-redis-secret-init"
-							topologyKey: "kubernetes.io/hostname"
-						}
-						weight: 100
-					}]
-					containers: [{
-						command:         ["argocd", "admin", "redis-initial-password"]
-						image:           [if _config.workloads["Job/argocd-redis-secret-init"].containers["secret-init"].image != _|_ {_config.workloads["Job/argocd-redis-secret-init"].containers["secret-init"].image}, "quay.io/argoproj/argocd:v3.6.7@sha256:a7a33ec4006a976e962585ba7333777e5c065ba92e7860b4d5f8a91f6e826910"][0]
-						imagePullPolicy: "IfNotPresent"
-						name:            "secret-init"
-						resources:       (_#ContainerResources & {config: _config.workloads["Job/argocd-redis-secret-init"].containers["secret-init"], upstream: {}}).out
-						securityContext: {
-							allowPrivilegeEscalation: false
-							capabilities: drop: ["ALL"]
-							readOnlyRootFilesystem: true
-							runAsNonRoot:           true
-							seccompProfile: type: "RuntimeDefault"
-						}
-					}]
-					dnsPolicy: "ClusterFirst"
-					nodeSelector: [if _config.workloads["Job/argocd-redis-secret-init"].nodeSelector != _|_ {_config.workloads["Job/argocd-redis-secret-init"].nodeSelector}, {
-						"kubernetes.io/os": "linux"
-					}][0]
-					restartPolicy: "OnFailure"
-					securityContext: seccompProfile: type: "RuntimeDefault"
-					serviceAccountName: "argocd-redis-secret-init"
-					if _config.workloads["Job/argocd-redis-secret-init"].tolerations != _|_ {
-						tolerations: _config.workloads["Job/argocd-redis-secret-init"].tolerations
-					}
-				}
-			}
-		}
-		Namespace: argocd: {
-			apiVersion: "v1"
-			kind:       "Namespace"
-			metadata: name: "argocd"
-		}
-		NetworkPolicy: {
-			"argocd/argocd-application-controller": {
-				apiVersion: "networking.k8s.io/v1"
-				kind:       "NetworkPolicy"
-				metadata: {
-					labels: {
-						"app.kubernetes.io/component":  "application-controller"
-						"app.kubernetes.io/instance":   "argocd"
-						"app.kubernetes.io/managed-by": "Helm"
-						"app.kubernetes.io/name":       "argocd-application-controller"
-						"app.kubernetes.io/part-of":    "argocd"
-						"app.kubernetes.io/version":    "v3.6.7"
-						"helm.sh/chart":                "argo-cd-10.20.14"
-					}
-					name:      "argocd-application-controller"
-					namespace: "argocd"
-				}
-				spec: {
-					ingress: [{
-						from: [{
-							namespaceSelector: {}
-						}]
-						ports: [{
-							port: "metrics"
-						}]
-					}]
-					podSelector: matchLabels: {
-						"app.kubernetes.io/instance": "argocd"
-						"app.kubernetes.io/name":     "argocd-application-controller"
-					}
-					policyTypes: ["Ingress"]
-				}
-			}
-			"argocd/argocd-redis": {
-				apiVersion: "networking.k8s.io/v1"
-				kind:       "NetworkPolicy"
-				metadata: {
-					labels: {
-						"app.kubernetes.io/component":  "redis"
-						"app.kubernetes.io/instance":   "argocd"
-						"app.kubernetes.io/managed-by": "Helm"
-						"app.kubernetes.io/name":       "argocd-redis"
-						"app.kubernetes.io/part-of":    "argocd"
-						"app.kubernetes.io/version":    "v3.6.7"
-						"helm.sh/chart":                "argo-cd-10.20.14"
-					}
-					name:      "argocd-redis"
-					namespace: "argocd"
-				}
-				spec: {
-					ingress: [{
-						from: [{
-							podSelector: matchLabels: {
-								"app.kubernetes.io/instance": "argocd"
-								"app.kubernetes.io/name":     "argocd-server"
-							}
-						}, {
-							podSelector: matchLabels: {
-								"app.kubernetes.io/instance": "argocd"
-								"app.kubernetes.io/name":     "argocd-repo-server"
-							}
-						}, {
-							podSelector: matchLabels: {
-								"app.kubernetes.io/instance": "argocd"
-								"app.kubernetes.io/name":     "argocd-application-controller"
-							}
-						}]
-						ports: [{
-							port:     "redis"
-							protocol: "TCP"
-						}]
-					}]
-					podSelector: matchLabels: {
-						"app.kubernetes.io/instance": "argocd"
-						"app.kubernetes.io/name":     "argocd-redis"
-					}
-					policyTypes: ["Ingress"]
-				}
-			}
-			"argocd/argocd-repo-server": {
-				apiVersion: "networking.k8s.io/v1"
-				kind:       "NetworkPolicy"
-				metadata: {
-					labels: {
-						"app.kubernetes.io/component":  "repo-server"
-						"app.kubernetes.io/instance":   "argocd"
-						"app.kubernetes.io/managed-by": "Helm"
-						"app.kubernetes.io/name":       "argocd-repo-server"
-						"app.kubernetes.io/part-of":    "argocd"
-						"app.kubernetes.io/version":    "v3.6.7"
-						"helm.sh/chart":                "argo-cd-10.20.14"
-					}
-					name:      "argocd-repo-server"
-					namespace: "argocd"
-				}
-				spec: {
-					ingress: [{
-						from: [{
-							podSelector: matchLabels: {
-								"app.kubernetes.io/instance": "argocd"
-								"app.kubernetes.io/name":     "argocd-server"
-							}
-						}, {
-							podSelector: matchLabels: {
-								"app.kubernetes.io/instance": "argocd"
-								"app.kubernetes.io/name":     "argocd-application-controller"
-							}
-						}, {
-							podSelector: matchLabels: {
-								"app.kubernetes.io/instance": "argocd"
-								"app.kubernetes.io/name":     "argocd-applicationset-controller"
-							}
-						}]
-						ports: [{
-							port:     "repo-server"
-							protocol: "TCP"
-						}]
-					}, {
-						from: [{
-							namespaceSelector: {}
-						}]
-						ports: [{
-							port: "metrics"
-						}]
-					}]
-					podSelector: matchLabels: {
-						"app.kubernetes.io/instance": "argocd"
-						"app.kubernetes.io/name":     "argocd-repo-server"
-					}
-					policyTypes: ["Ingress"]
-				}
-			}
-			"argocd/argocd-server": {
-				apiVersion: "networking.k8s.io/v1"
-				kind:       "NetworkPolicy"
-				metadata: {
-					labels: {
-						"app.kubernetes.io/component":  "server"
-						"app.kubernetes.io/instance":   "argocd"
-						"app.kubernetes.io/managed-by": "Helm"
-						"app.kubernetes.io/name":       "argocd-server"
-						"app.kubernetes.io/part-of":    "argocd"
-						"app.kubernetes.io/version":    "v3.6.7"
-						"helm.sh/chart":                "argo-cd-10.20.14"
-					}
-					name:      "argocd-server"
-					namespace: "argocd"
-				}
-				spec: {
-					ingress: [{}]
-					podSelector: matchLabels: {
-						"app.kubernetes.io/instance": "argocd"
-						"app.kubernetes.io/name":     "argocd-server"
-					}
-					policyTypes: ["Ingress"]
-				}
-			}
-		}
-		Role: {
-			"argocd/argocd-application-controller": {
-				apiVersion: "rbac.authorization.k8s.io/v1"
-				kind:       "Role"
-				metadata: {
-					labels: {
-						"app.kubernetes.io/component":  "application-controller"
-						"app.kubernetes.io/instance":   "argocd"
-						"app.kubernetes.io/managed-by": "Helm"
-						"app.kubernetes.io/name":       "argocd-application-controller"
-						"app.kubernetes.io/part-of":    "argocd"
-						"app.kubernetes.io/version":    "v3.6.7"
-						"helm.sh/chart":                "argo-cd-10.20.14"
-					}
-					name:      "argocd-application-controller"
-					namespace: "argocd"
-				}
-				rules: [{
-					apiGroups: [""]
-					resources: ["secrets", "configmaps"]
-					verbs:     ["get", "list", "watch"]
-				}, {
-					apiGroups: ["argoproj.io"]
-					resources: ["applications", "applicationsets", "appprojects"]
-					verbs:     ["create", "get", "list", "watch", "update", "patch", "delete"]
-				}, {
-					apiGroups: [""]
-					resources: ["events"]
-					verbs:     ["create", "list"]
-				}, {
-					apiGroups: ["apps"]
-					resources: ["deployments"]
-					verbs:     ["get", "list", "watch"]
-				}]
-			}
-			"argocd/argocd-applicationset-controller": {
-				apiVersion: "rbac.authorization.k8s.io/v1"
-				kind:       "Role"
-				metadata: {
-					labels: {
-						"app.kubernetes.io/component":  "applicationset-controller"
-						"app.kubernetes.io/instance":   "argocd"
-						"app.kubernetes.io/managed-by": "Helm"
-						"app.kubernetes.io/name":       "argocd-applicationset-controller"
-						"app.kubernetes.io/part-of":    "argocd"
-						"app.kubernetes.io/version":    "v3.6.7"
-						"helm.sh/chart":                "argo-cd-10.20.14"
-					}
-					name:      "argocd-applicationset-controller"
-					namespace: "argocd"
-				}
-				rules: [{
-					apiGroups: ["argoproj.io"]
-					resources: ["applications", "applicationsets", "applicationsets/finalizers"]
-					verbs:     ["create", "delete", "get", "list", "patch", "update", "watch"]
-				}, {
-					apiGroups: ["argoproj.io"]
-					resources: ["applicationsets/status"]
-					verbs:     ["get", "patch", "update"]
-				}, {
-					apiGroups: ["argoproj.io"]
-					resources: ["appprojects"]
-					verbs:     ["get", "list", "watch"]
-				}, {
-					apiGroups: [""]
-					resources: ["events"]
-					verbs:     ["create", "get", "list", "patch", "watch"]
-				}, {
-					apiGroups: [""]
-					resources: ["configmaps"]
-					verbs:     ["create", "update", "delete", "get", "list", "patch", "watch"]
-				}, {
-					apiGroups: [""]
-					resources: ["secrets"]
-					verbs:     ["get", "list", "watch"]
-				}, {
-					apiGroups: ["apps", "extensions"]
-					resources: ["deployments"]
-					verbs:     ["get", "list", "watch"]
-				}, {
-					apiGroups: ["coordination.k8s.io"]
-					resources: ["leases"]
-					verbs:     ["create"]
-				}, {
-					apiGroups:     ["coordination.k8s.io"]
-					resourceNames: ["58ac56fa.applicationsets.argoproj.io"]
-					resources:     ["leases"]
-					verbs:         ["get", "update", "create"]
-				}]
-			}
-			"argocd/argocd-redis-secret-init": {
-				apiVersion: "rbac.authorization.k8s.io/v1"
-				kind:       "Role"
-				metadata: {
-					labels: {
-						"app.kubernetes.io/component":  "redis-secret-init"
-						"app.kubernetes.io/instance":   "argocd"
-						"app.kubernetes.io/managed-by": "Helm"
-						"app.kubernetes.io/name":       "argocd-redis-secret-init"
-						"app.kubernetes.io/part-of":    "argocd"
-						"app.kubernetes.io/version":    "v3.6.7"
-						"helm.sh/chart":                "argo-cd-10.20.14"
-					}
-					name:      "argocd-redis-secret-init"
-					namespace: "argocd"
-				}
-				rules: [{
-					apiGroups:     [""]
-					resourceNames: ["argocd-redis"]
-					resources:     ["secrets"]
-					verbs:         ["get"]
-				}, {
-					apiGroups: [""]
-					resources: ["secrets"]
-					verbs:     ["create"]
-				}]
-			}
-			"argocd/argocd-repo-server": {
-				apiVersion: "rbac.authorization.k8s.io/v1"
-				kind:       "Role"
-				metadata: {
-					labels: {
-						"app.kubernetes.io/component":  "repo-server"
-						"app.kubernetes.io/instance":   "argocd"
-						"app.kubernetes.io/managed-by": "Helm"
-						"app.kubernetes.io/name":       "argocd-repo-server"
-						"app.kubernetes.io/part-of":    "argocd"
-						"app.kubernetes.io/version":    "v3.6.7"
-						"helm.sh/chart":                "argo-cd-10.20.14"
-					}
-					name:      "argocd-repo-server"
-					namespace: "argocd"
-				}
-				rules: null
-			}
-			"argocd/argocd-server": {
-				apiVersion: "rbac.authorization.k8s.io/v1"
-				kind:       "Role"
-				metadata: {
-					labels: {
-						"app.kubernetes.io/component":  "server"
-						"app.kubernetes.io/instance":   "argocd"
-						"app.kubernetes.io/managed-by": "Helm"
-						"app.kubernetes.io/name":       "argocd-server"
-						"app.kubernetes.io/part-of":    "argocd"
-						"app.kubernetes.io/version":    "v3.6.7"
-						"helm.sh/chart":                "argo-cd-10.20.14"
-					}
-					name:      "argocd-server"
-					namespace: "argocd"
-				}
-				rules: [{
-					apiGroups: [""]
-					resources: ["secrets", "configmaps"]
-					verbs:     ["create", "get", "list", "watch", "update", "patch", "delete"]
-				}, {
-					apiGroups: ["argoproj.io"]
-					resources: ["applications", "applicationsets", "appprojects"]
-					verbs:     ["create", "get", "list", "watch", "update", "delete", "patch"]
-				}, {
-					apiGroups: [""]
-					resources: ["events"]
-					verbs:     ["create", "list"]
-				}]
-			}
-		}
-		RoleBinding: {
-			"argocd/argocd-application-controller": {
-				apiVersion: "rbac.authorization.k8s.io/v1"
-				kind:       "RoleBinding"
-				metadata: {
-					labels: {
-						"app.kubernetes.io/component":  "application-controller"
-						"app.kubernetes.io/instance":   "argocd"
-						"app.kubernetes.io/managed-by": "Helm"
-						"app.kubernetes.io/name":       "argocd-application-controller"
-						"app.kubernetes.io/part-of":    "argocd"
-						"app.kubernetes.io/version":    "v3.6.7"
-						"helm.sh/chart":                "argo-cd-10.20.14"
-					}
-					name:      "argocd-application-controller"
-					namespace: "argocd"
-				}
-				roleRef: {
-					apiGroup: "rbac.authorization.k8s.io"
-					kind:     "Role"
-					name:     "argocd-application-controller"
-				}
-				subjects: [{
-					kind:      "ServiceAccount"
-					name:      "argocd-application-controller"
-					namespace: "argocd"
-				}]
-			}
-			"argocd/argocd-applicationset-controller": {
-				apiVersion: "rbac.authorization.k8s.io/v1"
-				kind:       "RoleBinding"
-				metadata: {
-					labels: {
-						"app.kubernetes.io/component":  "applicationset-controller"
-						"app.kubernetes.io/instance":   "argocd"
-						"app.kubernetes.io/managed-by": "Helm"
-						"app.kubernetes.io/name":       "argocd-applicationset-controller"
-						"app.kubernetes.io/part-of":    "argocd"
-						"app.kubernetes.io/version":    "v3.6.7"
-						"helm.sh/chart":                "argo-cd-10.20.14"
-					}
-					name:      "argocd-applicationset-controller"
-					namespace: "argocd"
-				}
-				roleRef: {
-					apiGroup: "rbac.authorization.k8s.io"
-					kind:     "Role"
-					name:     "argocd-applicationset-controller"
-				}
-				subjects: [{
-					kind:      "ServiceAccount"
-					name:      "argocd-applicationset-controller"
-					namespace: "argocd"
-				}]
-			}
-			"argocd/argocd-redis-secret-init": {
-				apiVersion: "rbac.authorization.k8s.io/v1"
-				kind:       "RoleBinding"
-				metadata: {
-					labels: {
-						"app.kubernetes.io/component":  "redis-secret-init"
-						"app.kubernetes.io/instance":   "argocd"
-						"app.kubernetes.io/managed-by": "Helm"
-						"app.kubernetes.io/name":       "argocd-redis-secret-init"
-						"app.kubernetes.io/part-of":    "argocd"
-						"app.kubernetes.io/version":    "v3.6.7"
-						"helm.sh/chart":                "argo-cd-10.20.14"
-					}
-					name:      "argocd-redis-secret-init"
-					namespace: "argocd"
-				}
-				roleRef: {
-					apiGroup: "rbac.authorization.k8s.io"
-					kind:     "Role"
-					name:     "argocd-redis-secret-init"
-				}
-				subjects: [{
-					kind:      "ServiceAccount"
-					name:      "argocd-redis-secret-init"
-					namespace: "argocd"
-				}]
-			}
-			"argocd/argocd-repo-server": {
-				apiVersion: "rbac.authorization.k8s.io/v1"
-				kind:       "RoleBinding"
-				metadata: {
-					labels: {
-						"app.kubernetes.io/component":  "repo-server"
-						"app.kubernetes.io/instance":   "argocd"
-						"app.kubernetes.io/managed-by": "Helm"
-						"app.kubernetes.io/name":       "argocd-repo-server"
-						"app.kubernetes.io/part-of":    "argocd"
-						"app.kubernetes.io/version":    "v3.6.7"
-						"helm.sh/chart":                "argo-cd-10.20.14"
-					}
-					name:      "argocd-repo-server"
-					namespace: "argocd"
-				}
-				roleRef: {
-					apiGroup: "rbac.authorization.k8s.io"
-					kind:     "Role"
-					name:     "argocd-repo-server"
-				}
-				subjects: [{
-					kind:      "ServiceAccount"
-					name:      "argocd-repo-server"
-					namespace: "argocd"
-				}]
-			}
-			"argocd/argocd-server": {
-				apiVersion: "rbac.authorization.k8s.io/v1"
-				kind:       "RoleBinding"
-				metadata: {
-					labels: {
-						"app.kubernetes.io/component":  "server"
-						"app.kubernetes.io/instance":   "argocd"
-						"app.kubernetes.io/managed-by": "Helm"
-						"app.kubernetes.io/name":       "argocd-server"
-						"app.kubernetes.io/part-of":    "argocd"
-						"app.kubernetes.io/version":    "v3.6.7"
-						"helm.sh/chart":                "argo-cd-10.20.14"
-					}
-					name:      "argocd-server"
-					namespace: "argocd"
-				}
-				roleRef: {
-					apiGroup: "rbac.authorization.k8s.io"
-					kind:     "Role"
-					name:     "argocd-server"
-				}
-				subjects: [{
-					kind:      "ServiceAccount"
-					name:      "argocd-server"
-					namespace: "argocd"
-				}]
-			}
-		}
-		Secret: "argocd/argocd-secret": {
-			apiVersion: "v1"
-			kind:       "Secret"
-			metadata: {
-				labels: {
-					"app.kubernetes.io/component":  "server"
-					"app.kubernetes.io/instance":   "argocd"
-					"app.kubernetes.io/managed-by": "Helm"
-					"app.kubernetes.io/name":       "argocd-secret"
-					"app.kubernetes.io/part-of":    "argocd"
-					"app.kubernetes.io/version":    "v3.6.7"
-					"helm.sh/chart":                "argo-cd-10.20.14"
-				}
-				name:      "argocd-secret"
-				namespace: "argocd"
-			}
-			type: "Opaque"
-		}
-		Service: {
-			"argocd/argocd-application-controller": {
-				apiVersion: "v1"
-				kind:       "Service"
-				metadata: {
-					labels: {
-						"app.kubernetes.io/component":  "application-controller"
-						"app.kubernetes.io/instance":   "argocd"
-						"app.kubernetes.io/managed-by": "Helm"
-						"app.kubernetes.io/name":       "argocd-application-controller"
-						"app.kubernetes.io/part-of":    "argocd"
-						"app.kubernetes.io/version":    "v3.6.7"
-						"helm.sh/chart":                "argo-cd-10.20.14"
-					}
-					name:      "argocd-application-controller"
-					namespace: "argocd"
-				}
-				spec: {
-					clusterIP: "None"
-					selector: {
-						"app.kubernetes.io/instance": "argocd"
-						"app.kubernetes.io/name":     "argocd-application-controller"
-					}
-				}
-			}
-			"argocd/argocd-applicationset-controller": {
-				apiVersion: "v1"
-				kind:       "Service"
-				metadata: {
-					labels: {
-						"app.kubernetes.io/component":  "applicationset-controller"
-						"app.kubernetes.io/instance":   "argocd"
-						"app.kubernetes.io/managed-by": "Helm"
-						"app.kubernetes.io/name":       "argocd-applicationset-controller"
-						"app.kubernetes.io/part-of":    "argocd"
-						"app.kubernetes.io/version":    "v3.6.7"
-						"helm.sh/chart":                "argo-cd-10.20.14"
-					}
-					name:      "argocd-applicationset-controller"
-					namespace: "argocd"
-				}
-				spec: {
-					ports: [{
-						name:       "http-webhook"
-						port:       7000
-						targetPort: "webhook"
-					}]
-					selector: {
-						"app.kubernetes.io/instance": "argocd"
-						"app.kubernetes.io/name":     "argocd-applicationset-controller"
-					}
-					type: "ClusterIP"
-				}
-			}
-			"argocd/argocd-redis": {
-				apiVersion: "v1"
-				kind:       "Service"
-				metadata: {
-					labels: {
-						"app.kubernetes.io/component":  "redis"
-						"app.kubernetes.io/instance":   "argocd"
-						"app.kubernetes.io/managed-by": "Helm"
-						"app.kubernetes.io/name":       "argocd-redis"
-						"app.kubernetes.io/part-of":    "argocd"
-						"app.kubernetes.io/version":    "v3.6.7"
-						"helm.sh/chart":                "argo-cd-10.20.14"
-					}
-					name:      "argocd-redis"
-					namespace: "argocd"
-				}
-				spec: {
-					ports: [{
-						name:       "redis"
-						port:       6379
-						targetPort: "redis"
-					}]
-					selector: {
-						"app.kubernetes.io/instance": "argocd"
-						"app.kubernetes.io/name":     "argocd-redis"
-					}
-				}
-			}
-			"argocd/argocd-repo-server": {
-				apiVersion: "v1"
-				kind:       "Service"
-				metadata: {
-					labels: {
-						"app.kubernetes.io/component":  "repo-server"
-						"app.kubernetes.io/instance":   "argocd"
-						"app.kubernetes.io/managed-by": "Helm"
-						"app.kubernetes.io/name":       "argocd-repo-server"
-						"app.kubernetes.io/part-of":    "argocd"
-						"app.kubernetes.io/version":    "v3.6.7"
-						"helm.sh/chart":                "argo-cd-10.20.14"
-					}
-					name:      "argocd-repo-server"
-					namespace: "argocd"
-				}
-				spec: {
-					ports: [{
-						name:       "tcp-repo-server"
-						port:       8081
-						protocol:   "TCP"
-						targetPort: "repo-server"
-					}]
-					selector: {
-						"app.kubernetes.io/instance": "argocd"
-						"app.kubernetes.io/name":     "argocd-repo-server"
-					}
-				}
-			}
-			"argocd/argocd-server": {
-				apiVersion: "v1"
-				kind:       "Service"
-				metadata: {
-					labels: {
-						"app.kubernetes.io/component":  "server"
-						"app.kubernetes.io/instance":   "argocd"
-						"app.kubernetes.io/managed-by": "Helm"
-						"app.kubernetes.io/name":       "argocd-server"
-						"app.kubernetes.io/part-of":    "argocd"
-						"app.kubernetes.io/version":    "v3.6.7"
-						"helm.sh/chart":                "argo-cd-10.20.14"
-					}
-					name:      "argocd-server"
-					namespace: "argocd"
-				}
-				spec: {
-					ports: [{
-						name:       "http"
-						port:       80
-						protocol:   "TCP"
-						targetPort: 8080
-					}, {
-						name:       "https"
-						port:       443
-						protocol:   "TCP"
-						targetPort: 8080
-					}]
-					selector: {
-						"app.kubernetes.io/instance": "argocd"
-						"app.kubernetes.io/name":     "argocd-server"
-					}
-					sessionAffinity: "None"
-					type:            "ClusterIP"
-				}
-			}
-		}
-		ServiceAccount: {
-			"argocd/argocd-application-controller": {
-				apiVersion:                   "v1"
-				automountServiceAccountToken: true
-				kind:                         "ServiceAccount"
-				metadata: {
-					labels: {
-						"app.kubernetes.io/component":  "application-controller"
-						"app.kubernetes.io/instance":   "argocd"
-						"app.kubernetes.io/managed-by": "Helm"
-						"app.kubernetes.io/name":       "argocd-application-controller"
-						"app.kubernetes.io/part-of":    "argocd"
-						"app.kubernetes.io/version":    "v3.6.7"
-						"helm.sh/chart":                "argo-cd-10.20.14"
-					}
-					name:      "argocd-application-controller"
-					namespace: "argocd"
-				}
-			}
-			"argocd/argocd-applicationset-controller": {
-				apiVersion:                   "v1"
-				automountServiceAccountToken: true
-				kind:                         "ServiceAccount"
-				metadata: {
-					labels: {
-						"app.kubernetes.io/component":  "applicationset-controller"
-						"app.kubernetes.io/instance":   "argocd"
-						"app.kubernetes.io/managed-by": "Helm"
-						"app.kubernetes.io/name":       "argocd-applicationset-controller"
-						"app.kubernetes.io/part-of":    "argocd"
-						"app.kubernetes.io/version":    "v3.6.7"
-						"helm.sh/chart":                "argo-cd-10.20.14"
-					}
-					name:      "argocd-applicationset-controller"
-					namespace: "argocd"
-				}
-			}
-			"argocd/argocd-redis-secret-init": {
-				apiVersion:                   "v1"
-				automountServiceAccountToken: true
-				kind:                         "ServiceAccount"
-				metadata: {
-					labels: {
-						"app.kubernetes.io/component":  "redis-secret-init"
-						"app.kubernetes.io/instance":   "argocd"
-						"app.kubernetes.io/managed-by": "Helm"
-						"app.kubernetes.io/name":       "argocd-redis-secret-init"
-						"app.kubernetes.io/part-of":    "argocd"
-						"app.kubernetes.io/version":    "v3.6.7"
-						"helm.sh/chart":                "argo-cd-10.20.14"
-					}
-					name:      "argocd-redis-secret-init"
-					namespace: "argocd"
-				}
-			}
-			"argocd/argocd-repo-server": {
-				apiVersion:                   "v1"
-				automountServiceAccountToken: false
-				kind:                         "ServiceAccount"
-				metadata: {
-					labels: {
-						"app.kubernetes.io/component":  "repo-server"
-						"app.kubernetes.io/instance":   "argocd"
-						"app.kubernetes.io/managed-by": "Helm"
-						"app.kubernetes.io/name":       "argocd-repo-server"
-						"app.kubernetes.io/part-of":    "argocd"
-						"app.kubernetes.io/version":    "v3.6.7"
-						"helm.sh/chart":                "argo-cd-10.20.14"
-					}
-					name:      "argocd-repo-server"
-					namespace: "argocd"
-				}
-			}
-			"argocd/argocd-server": {
-				apiVersion:                   "v1"
-				automountServiceAccountToken: true
-				kind:                         "ServiceAccount"
-				metadata: {
-					labels: {
-						"app.kubernetes.io/component":  "server"
-						"app.kubernetes.io/instance":   "argocd"
-						"app.kubernetes.io/managed-by": "Helm"
-						"app.kubernetes.io/name":       "argocd-server"
-						"app.kubernetes.io/part-of":    "argocd"
-						"app.kubernetes.io/version":    "v3.6.7"
-						"helm.sh/chart":                "argo-cd-10.20.14"
-					}
-					name:      "argocd-server"
-					namespace: "argocd"
-				}
-			}
-		}
-		StatefulSet: "argocd/argocd-application-controller": {
+		"apps/v1/StatefulSet": "argocd/argocd-application-controller": {
 			apiVersion: "apps/v1"
 			kind:       "StatefulSet"
 			metadata: {
 				labels: {
 					"app.kubernetes.io/component":  "application-controller"
 					"app.kubernetes.io/instance":   "argocd"
-					"app.kubernetes.io/managed-by": "Helm"
+					"app.kubernetes.io/managed-by": "Holos"
 					"app.kubernetes.io/name":       "argocd-application-controller"
 					"app.kubernetes.io/part-of":    "argocd"
 					"app.kubernetes.io/version":    "v3.6.7"
@@ -2987,7 +1751,7 @@ package argo_cd
 				namespace: "argocd"
 			}
 			spec: {
-				replicas:             [if _config.workloads["StatefulSet/argocd-application-controller"].replicas != _|_ {_config.workloads["StatefulSet/argocd-application-controller"].replicas}, 1][0]
+				replicas:             [if _config.workloads["apps/v1/StatefulSet"]["argocd/argocd-application-controller"].replicas != _|_ {_config.workloads["apps/v1/StatefulSet"]["argocd/argocd-application-controller"].replicas}, 1][0]
 				revisionHistoryLimit: 5
 				selector: matchLabels: {
 					"app.kubernetes.io/instance": "argocd"
@@ -3003,7 +1767,7 @@ package argo_cd
 						labels: {
 							"app.kubernetes.io/component":  "application-controller"
 							"app.kubernetes.io/instance":   "argocd"
-							"app.kubernetes.io/managed-by": "Helm"
+							"app.kubernetes.io/managed-by": "Holos"
 							"app.kubernetes.io/name":       "argocd-application-controller"
 							"app.kubernetes.io/part-of":    "argocd"
 							"app.kubernetes.io/version":    "v3.6.7"
@@ -3422,7 +2186,7 @@ package argo_cd
 								name:  "KUBECACHEDIR"
 								value: "/tmp/kubecache"
 							}]
-							image:           [if _config.workloads["StatefulSet/argocd-application-controller"].containers["application-controller"].image != _|_ {_config.workloads["StatefulSet/argocd-application-controller"].containers["application-controller"].image}, "quay.io/argoproj/argocd:v3.6.7@sha256:a7a33ec4006a976e962585ba7333777e5c065ba92e7860b4d5f8a91f6e826910"][0]
+							image:           [if _config.workloads["apps/v1/StatefulSet"]["argocd/argocd-application-controller"].containers["application-controller"].image != _|_ {_config.workloads["apps/v1/StatefulSet"]["argocd/argocd-application-controller"].containers["application-controller"].image}, "quay.io/argoproj/argocd:v3.6.7@sha256:a7a33ec4006a976e962585ba7333777e5c065ba92e7860b4d5f8a91f6e826910"][0]
 							imagePullPolicy: "IfNotPresent"
 							name:            "application-controller"
 							ports: [{
@@ -3441,7 +2205,7 @@ package argo_cd
 								successThreshold:    1
 								timeoutSeconds:      1
 							}
-							resources: (_#ContainerResources & {config: _config.workloads["StatefulSet/argocd-application-controller"].containers["application-controller"], upstream: {}}).out
+							resources: (_#ContainerResources & {config: _config.workloads["apps/v1/StatefulSet"]["argocd/argocd-application-controller"].containers["application-controller"], upstream: {}}).out
 							securityContext: {
 								allowPrivilegeEscalation: false
 								capabilities: drop: ["ALL"]
@@ -3468,14 +2232,14 @@ package argo_cd
 							workingDir: "/home/argocd"
 						}]
 						dnsPolicy: "ClusterFirst"
-						nodeSelector: [if _config.workloads["StatefulSet/argocd-application-controller"].nodeSelector != _|_ {_config.workloads["StatefulSet/argocd-application-controller"].nodeSelector}, {
+						nodeSelector: [if _config.workloads["apps/v1/StatefulSet"]["argocd/argocd-application-controller"].nodeSelector != _|_ {_config.workloads["apps/v1/StatefulSet"]["argocd/argocd-application-controller"].nodeSelector}, {
 							"kubernetes.io/os": "linux"
 						}][0]
 						securityContext: seccompProfile: type: "RuntimeDefault"
 						serviceAccountName:            "argocd-application-controller"
 						terminationGracePeriodSeconds: 30
-						if _config.workloads["StatefulSet/argocd-application-controller"].tolerations != _|_ {
-							tolerations: _config.workloads["StatefulSet/argocd-application-controller"].tolerations
+						if _config.workloads["apps/v1/StatefulSet"]["argocd/argocd-application-controller"].tolerations != _|_ {
+							tolerations: _config.workloads["apps/v1/StatefulSet"]["argocd/argocd-application-controller"].tolerations
 						}
 						volumes: [{
 							emptyDir: {}
@@ -3517,6 +2281,1244 @@ package argo_cd
 							name: "tls-certs"
 						}]
 					}
+				}
+			}
+		}
+		"batch/v1/Job": "argocd/argocd-redis-secret-init": {
+			apiVersion: "batch/v1"
+			kind:       "Job"
+			metadata: {
+				annotations: {
+					"argocd.argoproj.io/hook":               "Sync"
+					"argocd.argoproj.io/hook-delete-policy": "BeforeHookCreation,HookSucceeded"
+				}
+				labels: {
+					"app.kubernetes.io/component":  "redis-secret-init"
+					"app.kubernetes.io/instance":   "argocd"
+					"app.kubernetes.io/managed-by": "Holos"
+					"app.kubernetes.io/name":       "argocd-redis-secret-init"
+					"app.kubernetes.io/part-of":    "argocd"
+					"app.kubernetes.io/version":    "v3.6.7"
+					"helm.sh/chart":                "argo-cd-10.20.14"
+				}
+				name:      "argocd-redis-secret-init"
+				namespace: "argocd"
+			}
+			spec: template: {
+				metadata: labels: {
+					"app.kubernetes.io/component":  "redis-secret-init"
+					"app.kubernetes.io/instance":   "argocd"
+					"app.kubernetes.io/managed-by": "Holos"
+					"app.kubernetes.io/name":       "argocd-redis-secret-init"
+					"app.kubernetes.io/part-of":    "argocd"
+					"app.kubernetes.io/version":    "v3.6.7"
+					"helm.sh/chart":                "argo-cd-10.20.14"
+				}
+				spec: {
+					affinity: podAntiAffinity: preferredDuringSchedulingIgnoredDuringExecution: [{
+						podAffinityTerm: {
+							labelSelector: matchLabels: "app.kubernetes.io/name": "argocd-redis-secret-init"
+							topologyKey: "kubernetes.io/hostname"
+						}
+						weight: 100
+					}]
+					containers: [{
+						command:         ["argocd", "admin", "redis-initial-password"]
+						image:           [if _config.workloads["batch/v1/Job"]["argocd/argocd-redis-secret-init"].containers["secret-init"].image != _|_ {_config.workloads["batch/v1/Job"]["argocd/argocd-redis-secret-init"].containers["secret-init"].image}, "quay.io/argoproj/argocd:v3.6.7@sha256:a7a33ec4006a976e962585ba7333777e5c065ba92e7860b4d5f8a91f6e826910"][0]
+						imagePullPolicy: "IfNotPresent"
+						name:            "secret-init"
+						resources:       (_#ContainerResources & {config: _config.workloads["batch/v1/Job"]["argocd/argocd-redis-secret-init"].containers["secret-init"], upstream: {}}).out
+						securityContext: {
+							allowPrivilegeEscalation: false
+							capabilities: drop: ["ALL"]
+							readOnlyRootFilesystem: true
+							runAsNonRoot:           true
+							seccompProfile: type: "RuntimeDefault"
+						}
+					}]
+					dnsPolicy: "ClusterFirst"
+					nodeSelector: [if _config.workloads["batch/v1/Job"]["argocd/argocd-redis-secret-init"].nodeSelector != _|_ {_config.workloads["batch/v1/Job"]["argocd/argocd-redis-secret-init"].nodeSelector}, {
+						"kubernetes.io/os": "linux"
+					}][0]
+					restartPolicy: "OnFailure"
+					securityContext: seccompProfile: type: "RuntimeDefault"
+					serviceAccountName: "argocd-redis-secret-init"
+					if _config.workloads["batch/v1/Job"]["argocd/argocd-redis-secret-init"].tolerations != _|_ {
+						tolerations: _config.workloads["batch/v1/Job"]["argocd/argocd-redis-secret-init"].tolerations
+					}
+				}
+			}
+		}
+		"networking.k8s.io/v1/NetworkPolicy": {
+			"argocd/argocd-application-controller": {
+				apiVersion: "networking.k8s.io/v1"
+				kind:       "NetworkPolicy"
+				metadata: {
+					labels: {
+						"app.kubernetes.io/component":  "application-controller"
+						"app.kubernetes.io/instance":   "argocd"
+						"app.kubernetes.io/managed-by": "Holos"
+						"app.kubernetes.io/name":       "argocd-application-controller"
+						"app.kubernetes.io/part-of":    "argocd"
+						"app.kubernetes.io/version":    "v3.6.7"
+						"helm.sh/chart":                "argo-cd-10.20.14"
+					}
+					name:      "argocd-application-controller"
+					namespace: "argocd"
+				}
+				spec: {
+					ingress: [{
+						from: [{
+							namespaceSelector: {}
+						}]
+						ports: [{
+							port: "metrics"
+						}]
+					}]
+					podSelector: matchLabels: {
+						"app.kubernetes.io/instance": "argocd"
+						"app.kubernetes.io/name":     "argocd-application-controller"
+					}
+					policyTypes: ["Ingress"]
+				}
+			}
+			"argocd/argocd-redis": {
+				apiVersion: "networking.k8s.io/v1"
+				kind:       "NetworkPolicy"
+				metadata: {
+					labels: {
+						"app.kubernetes.io/component":  "redis"
+						"app.kubernetes.io/instance":   "argocd"
+						"app.kubernetes.io/managed-by": "Holos"
+						"app.kubernetes.io/name":       "argocd-redis"
+						"app.kubernetes.io/part-of":    "argocd"
+						"app.kubernetes.io/version":    "v3.6.7"
+						"helm.sh/chart":                "argo-cd-10.20.14"
+					}
+					name:      "argocd-redis"
+					namespace: "argocd"
+				}
+				spec: {
+					ingress: [{
+						from: [{
+							podSelector: matchLabels: {
+								"app.kubernetes.io/instance": "argocd"
+								"app.kubernetes.io/name":     "argocd-server"
+							}
+						}, {
+							podSelector: matchLabels: {
+								"app.kubernetes.io/instance": "argocd"
+								"app.kubernetes.io/name":     "argocd-repo-server"
+							}
+						}, {
+							podSelector: matchLabels: {
+								"app.kubernetes.io/instance": "argocd"
+								"app.kubernetes.io/name":     "argocd-application-controller"
+							}
+						}]
+						ports: [{
+							port:     "redis"
+							protocol: "TCP"
+						}]
+					}]
+					podSelector: matchLabels: {
+						"app.kubernetes.io/instance": "argocd"
+						"app.kubernetes.io/name":     "argocd-redis"
+					}
+					policyTypes: ["Ingress"]
+				}
+			}
+			"argocd/argocd-repo-server": {
+				apiVersion: "networking.k8s.io/v1"
+				kind:       "NetworkPolicy"
+				metadata: {
+					labels: {
+						"app.kubernetes.io/component":  "repo-server"
+						"app.kubernetes.io/instance":   "argocd"
+						"app.kubernetes.io/managed-by": "Holos"
+						"app.kubernetes.io/name":       "argocd-repo-server"
+						"app.kubernetes.io/part-of":    "argocd"
+						"app.kubernetes.io/version":    "v3.6.7"
+						"helm.sh/chart":                "argo-cd-10.20.14"
+					}
+					name:      "argocd-repo-server"
+					namespace: "argocd"
+				}
+				spec: {
+					ingress: [{
+						from: [{
+							podSelector: matchLabels: {
+								"app.kubernetes.io/instance": "argocd"
+								"app.kubernetes.io/name":     "argocd-server"
+							}
+						}, {
+							podSelector: matchLabels: {
+								"app.kubernetes.io/instance": "argocd"
+								"app.kubernetes.io/name":     "argocd-application-controller"
+							}
+						}, {
+							podSelector: matchLabels: {
+								"app.kubernetes.io/instance": "argocd"
+								"app.kubernetes.io/name":     "argocd-applicationset-controller"
+							}
+						}]
+						ports: [{
+							port:     "repo-server"
+							protocol: "TCP"
+						}]
+					}, {
+						from: [{
+							namespaceSelector: {}
+						}]
+						ports: [{
+							port: "metrics"
+						}]
+					}]
+					podSelector: matchLabels: {
+						"app.kubernetes.io/instance": "argocd"
+						"app.kubernetes.io/name":     "argocd-repo-server"
+					}
+					policyTypes: ["Ingress"]
+				}
+			}
+			"argocd/argocd-server": {
+				apiVersion: "networking.k8s.io/v1"
+				kind:       "NetworkPolicy"
+				metadata: {
+					labels: {
+						"app.kubernetes.io/component":  "server"
+						"app.kubernetes.io/instance":   "argocd"
+						"app.kubernetes.io/managed-by": "Holos"
+						"app.kubernetes.io/name":       "argocd-server"
+						"app.kubernetes.io/part-of":    "argocd"
+						"app.kubernetes.io/version":    "v3.6.7"
+						"helm.sh/chart":                "argo-cd-10.20.14"
+					}
+					name:      "argocd-server"
+					namespace: "argocd"
+				}
+				spec: {
+					ingress: [{}]
+					podSelector: matchLabels: {
+						"app.kubernetes.io/instance": "argocd"
+						"app.kubernetes.io/name":     "argocd-server"
+					}
+					policyTypes: ["Ingress"]
+				}
+			}
+		}
+		"rbac.authorization.k8s.io/v1/ClusterRole": {
+			"argocd-application-controller": {
+				apiVersion: "rbac.authorization.k8s.io/v1"
+				kind:       "ClusterRole"
+				metadata: {
+					labels: {
+						"app.kubernetes.io/component":  "application-controller"
+						"app.kubernetes.io/instance":   "argocd"
+						"app.kubernetes.io/managed-by": "Holos"
+						"app.kubernetes.io/name":       "argocd-application-controller"
+						"app.kubernetes.io/part-of":    "argocd"
+						"app.kubernetes.io/version":    "v3.6.7"
+						"helm.sh/chart":                "argo-cd-10.20.14"
+					}
+					name: "argocd-application-controller"
+				}
+				rules: [{
+					apiGroups: ["*"]
+					resources: ["*"]
+					verbs:     ["*"]
+				}, {
+					nonResourceURLs: ["*"]
+					verbs:           ["*"]
+				}]
+			}
+			"argocd-server": {
+				apiVersion: "rbac.authorization.k8s.io/v1"
+				kind:       "ClusterRole"
+				metadata: {
+					labels: {
+						"app.kubernetes.io/component":  "server"
+						"app.kubernetes.io/instance":   "argocd"
+						"app.kubernetes.io/managed-by": "Holos"
+						"app.kubernetes.io/name":       "argocd-server"
+						"app.kubernetes.io/part-of":    "argocd"
+						"app.kubernetes.io/version":    "v3.6.7"
+						"helm.sh/chart":                "argo-cd-10.20.14"
+					}
+					name: "argocd-server"
+				}
+				rules: [{
+					apiGroups: ["*"]
+					resources: ["*"]
+					verbs:     ["delete", "get", "patch"]
+				}, {
+					apiGroups: ["*"]
+					resources: ["*/finalizers"]
+					verbs:     ["update"]
+				}, {
+					apiGroups: [""]
+					resources: ["events"]
+					verbs:     ["list", "create"]
+				}, {
+					apiGroups: [""]
+					resources: ["pods", "pods/log"]
+					verbs:     ["get"]
+				}, {
+					apiGroups: ["argoproj.io"]
+					resources: ["applications", "applicationsets"]
+					verbs:     ["get", "list", "update", "watch"]
+				}, {
+					apiGroups: ["batch"]
+					resources: ["jobs"]
+					verbs:     ["create"]
+				}, {
+					apiGroups: ["argoproj.io"]
+					resources: ["workflows"]
+					verbs:     ["create"]
+				}]
+			}
+		}
+		"rbac.authorization.k8s.io/v1/ClusterRoleBinding": {
+			"argocd-application-controller": {
+				apiVersion: "rbac.authorization.k8s.io/v1"
+				kind:       "ClusterRoleBinding"
+				metadata: {
+					labels: {
+						"app.kubernetes.io/component":  "application-controller"
+						"app.kubernetes.io/instance":   "argocd"
+						"app.kubernetes.io/managed-by": "Holos"
+						"app.kubernetes.io/name":       "argocd-application-controller"
+						"app.kubernetes.io/part-of":    "argocd"
+						"app.kubernetes.io/version":    "v3.6.7"
+						"helm.sh/chart":                "argo-cd-10.20.14"
+					}
+					name: "argocd-application-controller"
+				}
+				roleRef: {
+					apiGroup: "rbac.authorization.k8s.io"
+					kind:     "ClusterRole"
+					name:     "argocd-application-controller"
+				}
+				subjects: [{
+					kind:      "ServiceAccount"
+					name:      "argocd-application-controller"
+					namespace: "argocd"
+				}]
+			}
+			"argocd-server": {
+				apiVersion: "rbac.authorization.k8s.io/v1"
+				kind:       "ClusterRoleBinding"
+				metadata: {
+					labels: {
+						"app.kubernetes.io/component":  "server"
+						"app.kubernetes.io/instance":   "argocd"
+						"app.kubernetes.io/managed-by": "Holos"
+						"app.kubernetes.io/name":       "argocd-server"
+						"app.kubernetes.io/part-of":    "argocd"
+						"app.kubernetes.io/version":    "v3.6.7"
+						"helm.sh/chart":                "argo-cd-10.20.14"
+					}
+					name: "argocd-server"
+				}
+				roleRef: {
+					apiGroup: "rbac.authorization.k8s.io"
+					kind:     "ClusterRole"
+					name:     "argocd-server"
+				}
+				subjects: [{
+					kind:      "ServiceAccount"
+					name:      "argocd-server"
+					namespace: "argocd"
+				}]
+			}
+		}
+		"rbac.authorization.k8s.io/v1/Role": {
+			"argocd/argocd-application-controller": {
+				apiVersion: "rbac.authorization.k8s.io/v1"
+				kind:       "Role"
+				metadata: {
+					labels: {
+						"app.kubernetes.io/component":  "application-controller"
+						"app.kubernetes.io/instance":   "argocd"
+						"app.kubernetes.io/managed-by": "Holos"
+						"app.kubernetes.io/name":       "argocd-application-controller"
+						"app.kubernetes.io/part-of":    "argocd"
+						"app.kubernetes.io/version":    "v3.6.7"
+						"helm.sh/chart":                "argo-cd-10.20.14"
+					}
+					name:      "argocd-application-controller"
+					namespace: "argocd"
+				}
+				rules: [{
+					apiGroups: [""]
+					resources: ["secrets", "configmaps"]
+					verbs:     ["get", "list", "watch"]
+				}, {
+					apiGroups: ["argoproj.io"]
+					resources: ["applications", "applicationsets", "appprojects"]
+					verbs:     ["create", "get", "list", "watch", "update", "patch", "delete"]
+				}, {
+					apiGroups: [""]
+					resources: ["events"]
+					verbs:     ["create", "list"]
+				}, {
+					apiGroups: ["apps"]
+					resources: ["deployments"]
+					verbs:     ["get", "list", "watch"]
+				}]
+			}
+			"argocd/argocd-applicationset-controller": {
+				apiVersion: "rbac.authorization.k8s.io/v1"
+				kind:       "Role"
+				metadata: {
+					labels: {
+						"app.kubernetes.io/component":  "applicationset-controller"
+						"app.kubernetes.io/instance":   "argocd"
+						"app.kubernetes.io/managed-by": "Holos"
+						"app.kubernetes.io/name":       "argocd-applicationset-controller"
+						"app.kubernetes.io/part-of":    "argocd"
+						"app.kubernetes.io/version":    "v3.6.7"
+						"helm.sh/chart":                "argo-cd-10.20.14"
+					}
+					name:      "argocd-applicationset-controller"
+					namespace: "argocd"
+				}
+				rules: [{
+					apiGroups: ["argoproj.io"]
+					resources: ["applications", "applicationsets", "applicationsets/finalizers"]
+					verbs:     ["create", "delete", "get", "list", "patch", "update", "watch"]
+				}, {
+					apiGroups: ["argoproj.io"]
+					resources: ["applicationsets/status"]
+					verbs:     ["get", "patch", "update"]
+				}, {
+					apiGroups: ["argoproj.io"]
+					resources: ["appprojects"]
+					verbs:     ["get", "list", "watch"]
+				}, {
+					apiGroups: [""]
+					resources: ["events"]
+					verbs:     ["create", "get", "list", "patch", "watch"]
+				}, {
+					apiGroups: [""]
+					resources: ["configmaps"]
+					verbs:     ["create", "update", "delete", "get", "list", "patch", "watch"]
+				}, {
+					apiGroups: [""]
+					resources: ["secrets"]
+					verbs:     ["get", "list", "watch"]
+				}, {
+					apiGroups: ["apps", "extensions"]
+					resources: ["deployments"]
+					verbs:     ["get", "list", "watch"]
+				}, {
+					apiGroups: ["coordination.k8s.io"]
+					resources: ["leases"]
+					verbs:     ["create"]
+				}, {
+					apiGroups:     ["coordination.k8s.io"]
+					resourceNames: ["58ac56fa.applicationsets.argoproj.io"]
+					resources:     ["leases"]
+					verbs:         ["get", "update", "create"]
+				}]
+			}
+			"argocd/argocd-redis-secret-init": {
+				apiVersion: "rbac.authorization.k8s.io/v1"
+				kind:       "Role"
+				metadata: {
+					labels: {
+						"app.kubernetes.io/component":  "redis-secret-init"
+						"app.kubernetes.io/instance":   "argocd"
+						"app.kubernetes.io/managed-by": "Holos"
+						"app.kubernetes.io/name":       "argocd-redis-secret-init"
+						"app.kubernetes.io/part-of":    "argocd"
+						"app.kubernetes.io/version":    "v3.6.7"
+						"helm.sh/chart":                "argo-cd-10.20.14"
+					}
+					name:      "argocd-redis-secret-init"
+					namespace: "argocd"
+				}
+				rules: [{
+					apiGroups:     [""]
+					resourceNames: ["argocd-redis"]
+					resources:     ["secrets"]
+					verbs:         ["get"]
+				}, {
+					apiGroups: [""]
+					resources: ["secrets"]
+					verbs:     ["create"]
+				}]
+			}
+			"argocd/argocd-repo-server": {
+				apiVersion: "rbac.authorization.k8s.io/v1"
+				kind:       "Role"
+				metadata: {
+					labels: {
+						"app.kubernetes.io/component":  "repo-server"
+						"app.kubernetes.io/instance":   "argocd"
+						"app.kubernetes.io/managed-by": "Holos"
+						"app.kubernetes.io/name":       "argocd-repo-server"
+						"app.kubernetes.io/part-of":    "argocd"
+						"app.kubernetes.io/version":    "v3.6.7"
+						"helm.sh/chart":                "argo-cd-10.20.14"
+					}
+					name:      "argocd-repo-server"
+					namespace: "argocd"
+				}
+				rules: null
+			}
+			"argocd/argocd-server": {
+				apiVersion: "rbac.authorization.k8s.io/v1"
+				kind:       "Role"
+				metadata: {
+					labels: {
+						"app.kubernetes.io/component":  "server"
+						"app.kubernetes.io/instance":   "argocd"
+						"app.kubernetes.io/managed-by": "Holos"
+						"app.kubernetes.io/name":       "argocd-server"
+						"app.kubernetes.io/part-of":    "argocd"
+						"app.kubernetes.io/version":    "v3.6.7"
+						"helm.sh/chart":                "argo-cd-10.20.14"
+					}
+					name:      "argocd-server"
+					namespace: "argocd"
+				}
+				rules: [{
+					apiGroups: [""]
+					resources: ["secrets", "configmaps"]
+					verbs:     ["create", "get", "list", "watch", "update", "patch", "delete"]
+				}, {
+					apiGroups: ["argoproj.io"]
+					resources: ["applications", "applicationsets", "appprojects"]
+					verbs:     ["create", "get", "list", "watch", "update", "delete", "patch"]
+				}, {
+					apiGroups: [""]
+					resources: ["events"]
+					verbs:     ["create", "list"]
+				}]
+			}
+		}
+		"rbac.authorization.k8s.io/v1/RoleBinding": {
+			"argocd/argocd-application-controller": {
+				apiVersion: "rbac.authorization.k8s.io/v1"
+				kind:       "RoleBinding"
+				metadata: {
+					labels: {
+						"app.kubernetes.io/component":  "application-controller"
+						"app.kubernetes.io/instance":   "argocd"
+						"app.kubernetes.io/managed-by": "Holos"
+						"app.kubernetes.io/name":       "argocd-application-controller"
+						"app.kubernetes.io/part-of":    "argocd"
+						"app.kubernetes.io/version":    "v3.6.7"
+						"helm.sh/chart":                "argo-cd-10.20.14"
+					}
+					name:      "argocd-application-controller"
+					namespace: "argocd"
+				}
+				roleRef: {
+					apiGroup: "rbac.authorization.k8s.io"
+					kind:     "Role"
+					name:     "argocd-application-controller"
+				}
+				subjects: [{
+					kind:      "ServiceAccount"
+					name:      "argocd-application-controller"
+					namespace: "argocd"
+				}]
+			}
+			"argocd/argocd-applicationset-controller": {
+				apiVersion: "rbac.authorization.k8s.io/v1"
+				kind:       "RoleBinding"
+				metadata: {
+					labels: {
+						"app.kubernetes.io/component":  "applicationset-controller"
+						"app.kubernetes.io/instance":   "argocd"
+						"app.kubernetes.io/managed-by": "Holos"
+						"app.kubernetes.io/name":       "argocd-applicationset-controller"
+						"app.kubernetes.io/part-of":    "argocd"
+						"app.kubernetes.io/version":    "v3.6.7"
+						"helm.sh/chart":                "argo-cd-10.20.14"
+					}
+					name:      "argocd-applicationset-controller"
+					namespace: "argocd"
+				}
+				roleRef: {
+					apiGroup: "rbac.authorization.k8s.io"
+					kind:     "Role"
+					name:     "argocd-applicationset-controller"
+				}
+				subjects: [{
+					kind:      "ServiceAccount"
+					name:      "argocd-applicationset-controller"
+					namespace: "argocd"
+				}]
+			}
+			"argocd/argocd-redis-secret-init": {
+				apiVersion: "rbac.authorization.k8s.io/v1"
+				kind:       "RoleBinding"
+				metadata: {
+					labels: {
+						"app.kubernetes.io/component":  "redis-secret-init"
+						"app.kubernetes.io/instance":   "argocd"
+						"app.kubernetes.io/managed-by": "Holos"
+						"app.kubernetes.io/name":       "argocd-redis-secret-init"
+						"app.kubernetes.io/part-of":    "argocd"
+						"app.kubernetes.io/version":    "v3.6.7"
+						"helm.sh/chart":                "argo-cd-10.20.14"
+					}
+					name:      "argocd-redis-secret-init"
+					namespace: "argocd"
+				}
+				roleRef: {
+					apiGroup: "rbac.authorization.k8s.io"
+					kind:     "Role"
+					name:     "argocd-redis-secret-init"
+				}
+				subjects: [{
+					kind:      "ServiceAccount"
+					name:      "argocd-redis-secret-init"
+					namespace: "argocd"
+				}]
+			}
+			"argocd/argocd-repo-server": {
+				apiVersion: "rbac.authorization.k8s.io/v1"
+				kind:       "RoleBinding"
+				metadata: {
+					labels: {
+						"app.kubernetes.io/component":  "repo-server"
+						"app.kubernetes.io/instance":   "argocd"
+						"app.kubernetes.io/managed-by": "Holos"
+						"app.kubernetes.io/name":       "argocd-repo-server"
+						"app.kubernetes.io/part-of":    "argocd"
+						"app.kubernetes.io/version":    "v3.6.7"
+						"helm.sh/chart":                "argo-cd-10.20.14"
+					}
+					name:      "argocd-repo-server"
+					namespace: "argocd"
+				}
+				roleRef: {
+					apiGroup: "rbac.authorization.k8s.io"
+					kind:     "Role"
+					name:     "argocd-repo-server"
+				}
+				subjects: [{
+					kind:      "ServiceAccount"
+					name:      "argocd-repo-server"
+					namespace: "argocd"
+				}]
+			}
+			"argocd/argocd-server": {
+				apiVersion: "rbac.authorization.k8s.io/v1"
+				kind:       "RoleBinding"
+				metadata: {
+					labels: {
+						"app.kubernetes.io/component":  "server"
+						"app.kubernetes.io/instance":   "argocd"
+						"app.kubernetes.io/managed-by": "Holos"
+						"app.kubernetes.io/name":       "argocd-server"
+						"app.kubernetes.io/part-of":    "argocd"
+						"app.kubernetes.io/version":    "v3.6.7"
+						"helm.sh/chart":                "argo-cd-10.20.14"
+					}
+					name:      "argocd-server"
+					namespace: "argocd"
+				}
+				roleRef: {
+					apiGroup: "rbac.authorization.k8s.io"
+					kind:     "Role"
+					name:     "argocd-server"
+				}
+				subjects: [{
+					kind:      "ServiceAccount"
+					name:      "argocd-server"
+					namespace: "argocd"
+				}]
+			}
+		}
+		"v1/ConfigMap": {
+			"argocd/argocd-cm": {
+				apiVersion: "v1"
+				data: {
+					"admin.enabled":                          "true"
+					"application.instanceLabelKey":           "argocd.argoproj.io/instance"
+					"application.sync.impersonation.enabled": "false"
+					"exec.enabled":                           "false"
+					"resource.customizations.ignoreResourceUpdates.ConfigMap": """
+						jqPathExpressions:
+						  # Ignore the cluster-autoscaler status
+						  - '.metadata.annotations."cluster-autoscaler.kubernetes.io/last-updated"'
+						  # Ignore the annotation of the legacy Leases election
+						  - '.metadata.annotations."control-plane.alpha.kubernetes.io/leader"'
+
+						"""
+					"resource.customizations.ignoreResourceUpdates.Endpoints": """
+						jsonPointers:
+						  - /metadata
+						  - /subsets
+
+						"""
+					"resource.customizations.ignoreResourceUpdates.all": """
+						jsonPointers:
+						  - /status
+
+						"""
+					"resource.customizations.ignoreResourceUpdates.apps_ReplicaSet": """
+						jqPathExpressions:
+						  - '.metadata.annotations."deployment.kubernetes.io/desired-replicas"'
+						  - '.metadata.annotations."deployment.kubernetes.io/max-replicas"'
+						  - '.metadata.annotations."rollout.argoproj.io/desired-replicas"'
+
+						"""
+					"resource.customizations.ignoreResourceUpdates.argoproj.io_Application": """
+						jqPathExpressions:
+						  - '.metadata.annotations."notified.notifications.argoproj.io"'
+						  - '.metadata.annotations."argocd.argoproj.io/refresh"'
+						  - '.metadata.annotations."argocd.argoproj.io/refresh-timestamp"'
+						  - '.metadata.annotations."argocd.argoproj.io/hydrate"'
+						  - '.metadata.annotations."argocd.argoproj.io/hydrate-timestamp"'
+						  - '.operation'
+
+						"""
+					"resource.customizations.ignoreResourceUpdates.argoproj.io_Rollout": """
+						jqPathExpressions:
+						  - '.metadata.annotations."notified.notifications.argoproj.io"'
+
+						"""
+					"resource.customizations.ignoreResourceUpdates.autoscaling_HorizontalPodAutoscaler": """
+						jqPathExpressions:
+						  - '.metadata.annotations."autoscaling.alpha.kubernetes.io/behavior"'
+						  - '.metadata.annotations."autoscaling.alpha.kubernetes.io/conditions"'
+						  - '.metadata.annotations."autoscaling.alpha.kubernetes.io/metrics"'
+						  - '.metadata.annotations."autoscaling.alpha.kubernetes.io/current-metrics"'
+
+						"""
+					"resource.customizations.ignoreResourceUpdates.discovery.k8s.io_EndpointSlice": """
+						jsonPointers:
+						  - /metadata
+						  - /endpoints
+						  - /ports
+
+						"""
+					"resource.exclusions": """
+						### Network resources created by the Kubernetes control plane and excluded to reduce the number of watched events and UI clutter
+						- apiGroups:
+						  - ''
+						  - discovery.k8s.io
+						  kinds:
+						  - Endpoints
+						  - EndpointSlice
+						### Internal Kubernetes resources excluded reduce the number of watched events
+						- apiGroups:
+						  - coordination.k8s.io
+						  kinds:
+						  - Lease
+						### Internal Kubernetes Authz/Authn resources excluded reduce the number of watched events
+						- apiGroups:
+						  - authentication.k8s.io
+						  - authorization.k8s.io
+						  kinds:
+						  - SelfSubjectReview
+						  - TokenReview
+						  - LocalSubjectAccessReview
+						  - SelfSubjectAccessReview
+						  - SelfSubjectRulesReview
+						  - SubjectAccessReview
+						### Intermediate Certificate Request excluded reduce the number of watched events
+						- apiGroups:
+						  - certificates.k8s.io
+						  kinds:
+						  - CertificateSigningRequest
+						- apiGroups:
+						  - cert-manager.io
+						  kinds:
+						  - CertificateRequest
+						### Cilium internal resources excluded reduce the number of watched events and UI Clutter
+						- apiGroups:
+						  - cilium.io
+						  kinds:
+						  - CiliumIdentity
+						  - CiliumEndpoint
+						  - CiliumEndpointSlice
+						### Kyverno intermediate and reporting resources excluded reduce the number of watched events and improve performance
+						- apiGroups:
+						  - kyverno.io
+						  - reports.kyverno.io
+						  - wgpolicyk8s.io
+						  kinds:
+						  - PolicyReport
+						  - ClusterPolicyReport
+						  - EphemeralReport
+						  - ClusterEphemeralReport
+						  - AdmissionReport
+						  - ClusterAdmissionReport
+						  - BackgroundScanReport
+						  - ClusterBackgroundScanReport
+						  - UpdateRequest
+
+						"""
+					"statusbadge.enabled":           "false"
+					"timeout.hard.reconciliation":   "0s"
+					"timeout.reconciliation":        "120s"
+					"timeout.reconciliation.jitter": "60s"
+					url:                             "https://argocd.example.com"
+				}
+				kind: "ConfigMap"
+				metadata: {
+					labels: {
+						"app.kubernetes.io/component":  "server"
+						"app.kubernetes.io/instance":   "argocd"
+						"app.kubernetes.io/managed-by": "Holos"
+						"app.kubernetes.io/name":       "argocd-cm"
+						"app.kubernetes.io/part-of":    "argocd"
+						"app.kubernetes.io/version":    "v3.6.7"
+						"helm.sh/chart":                "argo-cd-10.20.14"
+					}
+					name:      "argocd-cm"
+					namespace: "argocd"
+				}
+			}
+			"argocd/argocd-cmd-params-cm": {
+				apiVersion: "v1"
+				data: {
+					"applicationsetcontroller.enable.leader.election": "false"
+					"applicationsetcontroller.log.format":             "text"
+					"applicationsetcontroller.log.level":              "info"
+					"commitserver.log.format":                         "text"
+					"commitserver.log.level":                          "info"
+					"controller.log.format":                           "text"
+					"controller.log.level":                            "info"
+					"controller.sync.timeout.seconds":                 "1800"
+					"dexserver.log.format":                            "text"
+					"dexserver.log.level":                             "info"
+					"notificationscontroller.log.format":              "text"
+					"notificationscontroller.log.level":               "info"
+					"redis.server":                                    "argocd-redis:6379"
+					"repo.server":                                     "argocd-repo-server:8081"
+					"reposerver.log.format":                           "text"
+					"reposerver.log.level":                            "info"
+					"server.log.format":                               "text"
+					"server.log.level":                                "info"
+					"server.repo.server.strict.tls":                   "false"
+				}
+				kind: "ConfigMap"
+				metadata: {
+					labels: {
+						"app.kubernetes.io/component":  "server"
+						"app.kubernetes.io/instance":   "argocd"
+						"app.kubernetes.io/managed-by": "Holos"
+						"app.kubernetes.io/name":       "argocd-cmd-params-cm"
+						"app.kubernetes.io/part-of":    "argocd"
+						"app.kubernetes.io/version":    "v3.6.7"
+						"helm.sh/chart":                "argo-cd-10.20.14"
+					}
+					name:      "argocd-cmd-params-cm"
+					namespace: "argocd"
+				}
+			}
+			"argocd/argocd-gpg-keys-cm": {
+				apiVersion: "v1"
+				kind:       "ConfigMap"
+				metadata: {
+					labels: {
+						"app.kubernetes.io/instance":   "argocd"
+						"app.kubernetes.io/managed-by": "Holos"
+						"app.kubernetes.io/name":       "argocd-gpg-keys-cm"
+						"app.kubernetes.io/part-of":    "argocd"
+						"app.kubernetes.io/version":    "v3.6.7"
+						"helm.sh/chart":                "argo-cd-10.20.14"
+					}
+					name:      "argocd-gpg-keys-cm"
+					namespace: "argocd"
+				}
+			}
+			"argocd/argocd-rbac-cm": {
+				apiVersion: "v1"
+				data: {
+					"policy.csv":       ""
+					"policy.default":   ""
+					"policy.matchMode": "glob"
+					scopes:             "[groups]"
+				}
+				kind: "ConfigMap"
+				metadata: {
+					labels: {
+						"app.kubernetes.io/component":  "server"
+						"app.kubernetes.io/instance":   "argocd"
+						"app.kubernetes.io/managed-by": "Holos"
+						"app.kubernetes.io/name":       "argocd-rbac-cm"
+						"app.kubernetes.io/part-of":    "argocd"
+						"app.kubernetes.io/version":    "v3.6.7"
+						"helm.sh/chart":                "argo-cd-10.20.14"
+					}
+					name:      "argocd-rbac-cm"
+					namespace: "argocd"
+				}
+			}
+			"argocd/argocd-redis-health-configmap": {
+				apiVersion: "v1"
+				data: {
+					"redis_liveness.sh": """
+						response=$(
+						  redis-cli \\
+						    -a "${REDIS_PASSWORD}" --no-auth-warning \\
+						    -h localhost \\
+						    -p 6379 \\
+						    ping
+						)
+						if [ "$response" != "PONG" ] && [ "${response:0:7}" != "LOADING" ] ; then
+						  echo "$response"
+						  exit 1
+						fi
+						echo "response=$response"
+
+						"""
+					"redis_readiness.sh": """
+						response=$(
+						  redis-cli \\
+						    -a "${REDIS_PASSWORD}" --no-auth-warning \\
+						    -h localhost \\
+						    -p 6379 \\
+						    ping
+						)
+						if [ "$response" != "PONG" ] ; then
+						  echo "$response"
+						  exit 1
+						fi
+						echo "response=$response"
+
+						"""
+				}
+				kind: "ConfigMap"
+				metadata: {
+					labels: {
+						"app.kubernetes.io/component":  "redis"
+						"app.kubernetes.io/instance":   "argocd"
+						"app.kubernetes.io/managed-by": "Holos"
+						"app.kubernetes.io/name":       "argocd-redis"
+						"app.kubernetes.io/part-of":    "argocd"
+						"app.kubernetes.io/version":    "v3.6.7"
+						"helm.sh/chart":                "argo-cd-10.20.14"
+					}
+					name:      "argocd-redis-health-configmap"
+					namespace: "argocd"
+				}
+			}
+			"argocd/argocd-ssh-known-hosts-cm": {
+				apiVersion: "v1"
+				data: ssh_known_hosts: """
+					[altssh.bitbucket.org]:443 ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBPIQmuzMBuKdWeF4+a2sjSSpBK0iqitSQ+5BM9KhpexuGt20JpTVM7u5BDZngncgrqDMbWdxMWWOGtZ9UgbqgZE=
+					[altssh.bitbucket.org]:443 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIIazEu89wgQZ4bqs3d63QSMzYVa0MuJ2e2gKTKqu+UUO
+					[altssh.bitbucket.org]:443 ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABgQDQeJzhupRu0u0cdegZIa8e86EG2qOCsIsD1Xw0xSeiPDlCr7kq97NLmMbpKTX6Esc30NuoqEEHCuc7yWtwp8dI76EEEB1VqY9QJq6vk+aySyboD5QF61I/1WeTwu+deCbgKMGbUijeXhtfbxSxm6JwGrXrhBdofTsbKRUsrN1WoNgUa8uqN1Vx6WAJw1JHPhglEGGHea6QICwJOAr/6mrui/oB7pkaWKHj3z7d1IC4KWLtY47elvjbaTlkN04Kc/5LFEirorGYVbt15kAUlqGM65pk6ZBxtaO3+30LVlORZkxOh+LKL/BvbZ/iRNhItLqNyieoQj/uh/7Iv4uyH/cV/0b4WDSd3DptigWq84lJubb9t/DnZlrJazxyDCulTmKdOR7vs9gMTo+uoIrPSb8ScTtvw65+odKAlBj59dhnVp9zd7QUojOpXlL62Aw56U4oO+FALuevvMjiWeavKhJqlR7i5n9srYcrNV7ttmDw7kf/97P5zauIhxcjX+xHv4M=
+					[ssh.github.com]:443 ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBEmKSENjQEezOmxkZMy7opKgwFB9nkt5YRrYMjNuG5N87uRgg6CLrbo5wAdT/y6v0mKV0U2w0WZ2YB/++Tpockg=
+					[ssh.github.com]:443 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl
+					[ssh.github.com]:443 ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABgQCj7ndNxQowgcQnjshcLrqPEiiphnt+VTTvDP6mHBL9j1aNUkY4Ue1gvwnGLVlOhGeYrnZaMgRK6+PKCUXaDbC7qtbW8gIkhL7aGCsOr/C56SJMy/BCZfxd1nWzAOxSDPgVsmerOBYfNqltV9/hWCqBywINIR+5dIg6JTJ72pcEpEjcYgXkE2YEFXV1JHnsKgbLWNlhScqb2UmyRkQyytRLtL+38TGxkxCflmO+5Z8CSSNY7GidjMIZ7Q4zMjA2n1nGrlTDkzwDCsw+wqFPGQA179cnfGWOWRVruj16z6XyvxvjJwbz0wQZ75XK5tKSb7FNyeIEs4TT4jk+S4dhPeAUC5y+bDYirYgM4GC7uEnztnZyaVWQ7B381AK4Qdrwt51ZqExKbQpTUNn+EjqoTwvqNj4kqx5QUCI0ThS/YkOxJCXmPUWZbhjpCg56i+2aB6CmK2JGhn57K5mj0MNdBXA4/WnwH6XoPWJzK5Nyu2zB3nAZp+S5hpQs+p1vN1/wsjk=
+					bitbucket.org ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBPIQmuzMBuKdWeF4+a2sjSSpBK0iqitSQ+5BM9KhpexuGt20JpTVM7u5BDZngncgrqDMbWdxMWWOGtZ9UgbqgZE=
+					bitbucket.org ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIIazEu89wgQZ4bqs3d63QSMzYVa0MuJ2e2gKTKqu+UUO
+					bitbucket.org ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABgQDQeJzhupRu0u0cdegZIa8e86EG2qOCsIsD1Xw0xSeiPDlCr7kq97NLmMbpKTX6Esc30NuoqEEHCuc7yWtwp8dI76EEEB1VqY9QJq6vk+aySyboD5QF61I/1WeTwu+deCbgKMGbUijeXhtfbxSxm6JwGrXrhBdofTsbKRUsrN1WoNgUa8uqN1Vx6WAJw1JHPhglEGGHea6QICwJOAr/6mrui/oB7pkaWKHj3z7d1IC4KWLtY47elvjbaTlkN04Kc/5LFEirorGYVbt15kAUlqGM65pk6ZBxtaO3+30LVlORZkxOh+LKL/BvbZ/iRNhItLqNyieoQj/uh/7Iv4uyH/cV/0b4WDSd3DptigWq84lJubb9t/DnZlrJazxyDCulTmKdOR7vs9gMTo+uoIrPSb8ScTtvw65+odKAlBj59dhnVp9zd7QUojOpXlL62Aw56U4oO+FALuevvMjiWeavKhJqlR7i5n9srYcrNV7ttmDw7kf/97P5zauIhxcjX+xHv4M=
+					github.com ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBEmKSENjQEezOmxkZMy7opKgwFB9nkt5YRrYMjNuG5N87uRgg6CLrbo5wAdT/y6v0mKV0U2w0WZ2YB/++Tpockg=
+					github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl
+					github.com ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABgQCj7ndNxQowgcQnjshcLrqPEiiphnt+VTTvDP6mHBL9j1aNUkY4Ue1gvwnGLVlOhGeYrnZaMgRK6+PKCUXaDbC7qtbW8gIkhL7aGCsOr/C56SJMy/BCZfxd1nWzAOxSDPgVsmerOBYfNqltV9/hWCqBywINIR+5dIg6JTJ72pcEpEjcYgXkE2YEFXV1JHnsKgbLWNlhScqb2UmyRkQyytRLtL+38TGxkxCflmO+5Z8CSSNY7GidjMIZ7Q4zMjA2n1nGrlTDkzwDCsw+wqFPGQA179cnfGWOWRVruj16z6XyvxvjJwbz0wQZ75XK5tKSb7FNyeIEs4TT4jk+S4dhPeAUC5y+bDYirYgM4GC7uEnztnZyaVWQ7B381AK4Qdrwt51ZqExKbQpTUNn+EjqoTwvqNj4kqx5QUCI0ThS/YkOxJCXmPUWZbhjpCg56i+2aB6CmK2JGhn57K5mj0MNdBXA4/WnwH6XoPWJzK5Nyu2zB3nAZp+S5hpQs+p1vN1/wsjk=
+					gitlab.com ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBFSMqzJeV9rUzU4kWitGjeR4PWSa29SPqJ1fVkhtj3Hw9xjLVXVYrU9QlYWrOLXBpQ6KWjbjTDTdDkoohFzgbEY=
+					gitlab.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAfuCHKVTjquxvt6CM6tdG4SLp1Btn/nOeHHE5UOzRdf
+					gitlab.com ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQCsj2bNKTBSpIYDEGk9KxsGh3mySTRgMtXL583qmBpzeQ+jqCMRgBqB98u3z++J1sKlXHWfM9dyhSevkMwSbhoR8XIq/U0tCNyokEi/ueaBMCvbcTHhO7FcwzY92WK4Yt0aGROY5qX2UKSeOvuP4D6TPqKF1onrSzH9bx9XUf2lEdWT/ia1NEKjunUqu1xOB/StKDHMoX4/OKyIzuS0q/T1zOATthvasJFoPrAjkohTyaDUz2LN5JoH839hViyEG82yB+MjcFV5MU3N1l1QL3cVUCh93xSaua1N85qivl+siMkPGbO5xR/En4iEY6K2XPASUEMaieWVNTRCtJ4S8H+9
+					ssh.bitbucket.org ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBPIQmuzMBuKdWeF4+a2sjSSpBK0iqitSQ+5BM9KhpexuGt20JpTVM7u5BDZngncgrqDMbWdxMWWOGtZ9UgbqgZE=
+					ssh.bitbucket.org ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIIazEu89wgQZ4bqs3d63QSMzYVa0MuJ2e2gKTKqu+UUO
+					ssh.bitbucket.org ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABgQDQeJzhupRu0u0cdegZIa8e86EG2qOCsIsD1Xw0xSeiPDlCr7kq97NLmMbpKTX6Esc30NuoqEEHCuc7yWtwp8dI76EEEB1VqY9QJq6vk+aySyboD5QF61I/1WeTwu+deCbgKMGbUijeXhtfbxSxm6JwGrXrhBdofTsbKRUsrN1WoNgUa8uqN1Vx6WAJw1JHPhglEGGHea6QICwJOAr/6mrui/oB7pkaWKHj3z7d1IC4KWLtY47elvjbaTlkN04Kc/5LFEirorGYVbt15kAUlqGM65pk6ZBxtaO3+30LVlORZkxOh+LKL/BvbZ/iRNhItLqNyieoQj/uh/7Iv4uyH/cV/0b4WDSd3DptigWq84lJubb9t/DnZlrJazxyDCulTmKdOR7vs9gMTo+uoIrPSb8ScTtvw65+odKAlBj59dhnVp9zd7QUojOpXlL62Aw56U4oO+FALuevvMjiWeavKhJqlR7i5n9srYcrNV7ttmDw7kf/97P5zauIhxcjX+xHv4M=
+					ssh.dev.azure.com ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQC7Hr1oTWqNqOlzGJOfGJ4NakVyIzf1rXYd4d7wo6jBlkLvCA4odBlL0mDUyZ0/QUfTTqeu+tm22gOsv+VrVTMk6vwRU75gY/y9ut5Mb3bR5BV58dKXyq9A9UeB5Cakehn5Zgm6x1mKoVyf+FFn26iYqXJRgzIZZcZ5V6hrE0Qg39kZm4az48o0AUbf6Sp4SLdvnuMa2sVNwHBboS7EJkm57XQPVU3/QpyNLHbWDdzwtrlS+ez30S3AdYhLKEOxAG8weOnyrtLJAUen9mTkol8oII1edf7mWWbWVf0nBmly21+nZcmCTISQBtdcyPaEno7fFQMDD26/s0lfKob4Kw8H
+					vs-ssh.visualstudio.com ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQC7Hr1oTWqNqOlzGJOfGJ4NakVyIzf1rXYd4d7wo6jBlkLvCA4odBlL0mDUyZ0/QUfTTqeu+tm22gOsv+VrVTMk6vwRU75gY/y9ut5Mb3bR5BV58dKXyq9A9UeB5Cakehn5Zgm6x1mKoVyf+FFn26iYqXJRgzIZZcZ5V6hrE0Qg39kZm4az48o0AUbf6Sp4SLdvnuMa2sVNwHBboS7EJkm57XQPVU3/QpyNLHbWDdzwtrlS+ez30S3AdYhLKEOxAG8weOnyrtLJAUen9mTkol8oII1edf7mWWbWVf0nBmly21+nZcmCTISQBtdcyPaEno7fFQMDD26/s0lfKob4Kw8H
+
+					"""
+				kind: "ConfigMap"
+				metadata: {
+					labels: {
+						"app.kubernetes.io/instance":   "argocd"
+						"app.kubernetes.io/managed-by": "Holos"
+						"app.kubernetes.io/name":       "argocd-ssh-known-hosts-cm"
+						"app.kubernetes.io/part-of":    "argocd"
+						"app.kubernetes.io/version":    "v3.6.7"
+						"helm.sh/chart":                "argo-cd-10.20.14"
+					}
+					name:      "argocd-ssh-known-hosts-cm"
+					namespace: "argocd"
+				}
+			}
+			"argocd/argocd-tls-certs-cm": {
+				apiVersion: "v1"
+				kind:       "ConfigMap"
+				metadata: {
+					labels: {
+						"app.kubernetes.io/instance":   "argocd"
+						"app.kubernetes.io/managed-by": "Holos"
+						"app.kubernetes.io/name":       "argocd-tls-certs-cm"
+						"app.kubernetes.io/part-of":    "argocd"
+						"app.kubernetes.io/version":    "v3.6.7"
+						"helm.sh/chart":                "argo-cd-10.20.14"
+					}
+					name:      "argocd-tls-certs-cm"
+					namespace: "argocd"
+				}
+			}
+		}
+		"v1/Namespace": argocd: {
+			apiVersion: "v1"
+			kind:       "Namespace"
+			metadata: name: "argocd"
+		}
+		"v1/Secret": "argocd/argocd-secret": {
+			apiVersion: "v1"
+			kind:       "Secret"
+			metadata: {
+				labels: {
+					"app.kubernetes.io/component":  "server"
+					"app.kubernetes.io/instance":   "argocd"
+					"app.kubernetes.io/managed-by": "Holos"
+					"app.kubernetes.io/name":       "argocd-secret"
+					"app.kubernetes.io/part-of":    "argocd"
+					"app.kubernetes.io/version":    "v3.6.7"
+					"helm.sh/chart":                "argo-cd-10.20.14"
+				}
+				name:      "argocd-secret"
+				namespace: "argocd"
+			}
+			type: "Opaque"
+		}
+		"v1/Service": {
+			"argocd/argocd-application-controller": {
+				apiVersion: "v1"
+				kind:       "Service"
+				metadata: {
+					labels: {
+						"app.kubernetes.io/component":  "application-controller"
+						"app.kubernetes.io/instance":   "argocd"
+						"app.kubernetes.io/managed-by": "Holos"
+						"app.kubernetes.io/name":       "argocd-application-controller"
+						"app.kubernetes.io/part-of":    "argocd"
+						"app.kubernetes.io/version":    "v3.6.7"
+						"helm.sh/chart":                "argo-cd-10.20.14"
+					}
+					name:      "argocd-application-controller"
+					namespace: "argocd"
+				}
+				spec: {
+					clusterIP: "None"
+					selector: {
+						"app.kubernetes.io/instance": "argocd"
+						"app.kubernetes.io/name":     "argocd-application-controller"
+					}
+				}
+			}
+			"argocd/argocd-applicationset-controller": {
+				apiVersion: "v1"
+				kind:       "Service"
+				metadata: {
+					labels: {
+						"app.kubernetes.io/component":  "applicationset-controller"
+						"app.kubernetes.io/instance":   "argocd"
+						"app.kubernetes.io/managed-by": "Holos"
+						"app.kubernetes.io/name":       "argocd-applicationset-controller"
+						"app.kubernetes.io/part-of":    "argocd"
+						"app.kubernetes.io/version":    "v3.6.7"
+						"helm.sh/chart":                "argo-cd-10.20.14"
+					}
+					name:      "argocd-applicationset-controller"
+					namespace: "argocd"
+				}
+				spec: {
+					ports: [{
+						name:       "http-webhook"
+						port:       7000
+						targetPort: "webhook"
+					}]
+					selector: {
+						"app.kubernetes.io/instance": "argocd"
+						"app.kubernetes.io/name":     "argocd-applicationset-controller"
+					}
+					type: "ClusterIP"
+				}
+			}
+			"argocd/argocd-redis": {
+				apiVersion: "v1"
+				kind:       "Service"
+				metadata: {
+					labels: {
+						"app.kubernetes.io/component":  "redis"
+						"app.kubernetes.io/instance":   "argocd"
+						"app.kubernetes.io/managed-by": "Holos"
+						"app.kubernetes.io/name":       "argocd-redis"
+						"app.kubernetes.io/part-of":    "argocd"
+						"app.kubernetes.io/version":    "v3.6.7"
+						"helm.sh/chart":                "argo-cd-10.20.14"
+					}
+					name:      "argocd-redis"
+					namespace: "argocd"
+				}
+				spec: {
+					ports: [{
+						name:       "redis"
+						port:       6379
+						targetPort: "redis"
+					}]
+					selector: {
+						"app.kubernetes.io/instance": "argocd"
+						"app.kubernetes.io/name":     "argocd-redis"
+					}
+				}
+			}
+			"argocd/argocd-repo-server": {
+				apiVersion: "v1"
+				kind:       "Service"
+				metadata: {
+					labels: {
+						"app.kubernetes.io/component":  "repo-server"
+						"app.kubernetes.io/instance":   "argocd"
+						"app.kubernetes.io/managed-by": "Holos"
+						"app.kubernetes.io/name":       "argocd-repo-server"
+						"app.kubernetes.io/part-of":    "argocd"
+						"app.kubernetes.io/version":    "v3.6.7"
+						"helm.sh/chart":                "argo-cd-10.20.14"
+					}
+					name:      "argocd-repo-server"
+					namespace: "argocd"
+				}
+				spec: {
+					ports: [{
+						name:       "tcp-repo-server"
+						port:       8081
+						protocol:   "TCP"
+						targetPort: "repo-server"
+					}]
+					selector: {
+						"app.kubernetes.io/instance": "argocd"
+						"app.kubernetes.io/name":     "argocd-repo-server"
+					}
+				}
+			}
+			"argocd/argocd-server": {
+				apiVersion: "v1"
+				kind:       "Service"
+				metadata: {
+					labels: {
+						"app.kubernetes.io/component":  "server"
+						"app.kubernetes.io/instance":   "argocd"
+						"app.kubernetes.io/managed-by": "Holos"
+						"app.kubernetes.io/name":       "argocd-server"
+						"app.kubernetes.io/part-of":    "argocd"
+						"app.kubernetes.io/version":    "v3.6.7"
+						"helm.sh/chart":                "argo-cd-10.20.14"
+					}
+					name:      "argocd-server"
+					namespace: "argocd"
+				}
+				spec: {
+					ports: [{
+						name:       "http"
+						port:       80
+						protocol:   "TCP"
+						targetPort: 8080
+					}, {
+						name:       "https"
+						port:       443
+						protocol:   "TCP"
+						targetPort: 8080
+					}]
+					selector: {
+						"app.kubernetes.io/instance": "argocd"
+						"app.kubernetes.io/name":     "argocd-server"
+					}
+					sessionAffinity: "None"
+					type:            "ClusterIP"
+				}
+			}
+		}
+		"v1/ServiceAccount": {
+			"argocd/argocd-application-controller": {
+				apiVersion:                   "v1"
+				automountServiceAccountToken: true
+				kind:                         "ServiceAccount"
+				metadata: {
+					labels: {
+						"app.kubernetes.io/component":  "application-controller"
+						"app.kubernetes.io/instance":   "argocd"
+						"app.kubernetes.io/managed-by": "Holos"
+						"app.kubernetes.io/name":       "argocd-application-controller"
+						"app.kubernetes.io/part-of":    "argocd"
+						"app.kubernetes.io/version":    "v3.6.7"
+						"helm.sh/chart":                "argo-cd-10.20.14"
+					}
+					name:      "argocd-application-controller"
+					namespace: "argocd"
+				}
+			}
+			"argocd/argocd-applicationset-controller": {
+				apiVersion:                   "v1"
+				automountServiceAccountToken: true
+				kind:                         "ServiceAccount"
+				metadata: {
+					labels: {
+						"app.kubernetes.io/component":  "applicationset-controller"
+						"app.kubernetes.io/instance":   "argocd"
+						"app.kubernetes.io/managed-by": "Holos"
+						"app.kubernetes.io/name":       "argocd-applicationset-controller"
+						"app.kubernetes.io/part-of":    "argocd"
+						"app.kubernetes.io/version":    "v3.6.7"
+						"helm.sh/chart":                "argo-cd-10.20.14"
+					}
+					name:      "argocd-applicationset-controller"
+					namespace: "argocd"
+				}
+			}
+			"argocd/argocd-redis-secret-init": {
+				apiVersion:                   "v1"
+				automountServiceAccountToken: true
+				kind:                         "ServiceAccount"
+				metadata: {
+					labels: {
+						"app.kubernetes.io/component":  "redis-secret-init"
+						"app.kubernetes.io/instance":   "argocd"
+						"app.kubernetes.io/managed-by": "Holos"
+						"app.kubernetes.io/name":       "argocd-redis-secret-init"
+						"app.kubernetes.io/part-of":    "argocd"
+						"app.kubernetes.io/version":    "v3.6.7"
+						"helm.sh/chart":                "argo-cd-10.20.14"
+					}
+					name:      "argocd-redis-secret-init"
+					namespace: "argocd"
+				}
+			}
+			"argocd/argocd-repo-server": {
+				apiVersion:                   "v1"
+				automountServiceAccountToken: false
+				kind:                         "ServiceAccount"
+				metadata: {
+					labels: {
+						"app.kubernetes.io/component":  "repo-server"
+						"app.kubernetes.io/instance":   "argocd"
+						"app.kubernetes.io/managed-by": "Holos"
+						"app.kubernetes.io/name":       "argocd-repo-server"
+						"app.kubernetes.io/part-of":    "argocd"
+						"app.kubernetes.io/version":    "v3.6.7"
+						"helm.sh/chart":                "argo-cd-10.20.14"
+					}
+					name:      "argocd-repo-server"
+					namespace: "argocd"
+				}
+			}
+			"argocd/argocd-server": {
+				apiVersion:                   "v1"
+				automountServiceAccountToken: true
+				kind:                         "ServiceAccount"
+				metadata: {
+					labels: {
+						"app.kubernetes.io/component":  "server"
+						"app.kubernetes.io/instance":   "argocd"
+						"app.kubernetes.io/managed-by": "Holos"
+						"app.kubernetes.io/name":       "argocd-server"
+						"app.kubernetes.io/part-of":    "argocd"
+						"app.kubernetes.io/version":    "v3.6.7"
+						"helm.sh/chart":                "argo-cd-10.20.14"
+					}
+					name:      "argocd-server"
+					namespace: "argocd"
 				}
 			}
 		}

@@ -20,7 +20,7 @@ const fixTaskSet = "with its defaults, a package writes one file for each object
 	`use the shared shape, and see "One file for each object" in README.md`
 
 // fullNames is the first version of the shared module that names a file by the full keys
-// of its object.
+// of its object, and that takes the objects of a package by these keys.
 const fullNames = "v0.2.0"
 
 // A fileName returns the name of the file of an object.

@@ -56,7 +56,7 @@ _#Name: =~"^[a-z0-9]([-.a-z0-9]*[a-z0-9])?$"
 
 	_resources: {
 		// A project of its own, so that these Applications read this repository alone.
-		AppProject: "argocd/platform": {
+		"argoproj.io/v1alpha1/AppProject": "argocd/platform": {
 			apiVersion: "argoproj.io/v1alpha1"
 			kind:       "AppProject"
 			metadata: {
@@ -70,7 +70,7 @@ _#Name: =~"^[a-z0-9]([-.a-z0-9]*[a-z0-9])?$"
 				clusterResourceWhitelist: [{group: "*", kind: "*"}]
 			}
 		}
-		Application: {
+		"argoproj.io/v1alpha1/Application": {
 			for Name, A in Applications {
 				"argocd/\(Name)": {
 					apiVersion: "argoproj.io/v1alpha1"

@@ -410,7 +410,7 @@ func TestRun(t *testing.T) {
 	objs, err := renderPackage(t, dir, `config: {
 		values: {host: *"a.example.com" | string, port: 9090}
 		values: host: "b.example.com"
-		workloads: "Deployment/demo": {
+		workloads: "apps/v1/Deployment": "demo/demo": {
 			replicas: *3 | int
 			nodeSelector: disk: "ssd"
 			containers: {
@@ -447,10 +447,111 @@ func TestRun(t *testing.T) {
 	for _, bad := range []string{
 		`config: values: prot: 1`,
 		`config: values: port: "9090"`,
-		`config: workloads: "Deployment/demo": containers: dmeo: image: "x"`,
+		`config: workloads: "apps/v1/Deployment": "demo/demo": containers: dmeo: image: "x"`,
 	} {
 		if _, err := renderPackage(t, dir, bad); err == nil {
 			t.Errorf("%s: no error", bad)
+		}
+	}
+}
+
+// TestWorkloads selects workloads by their two keys, with a chart and objects that share
+// names and kinds.
+func TestWorkloads(t *testing.T) {
+	serveShape(t)
+	const pod = "spec: {template: {spec: {containers: [{name: x, image: 'example.com/x:1'}]}}}"
+	dir := demo(t, nil)
+	edit(t, dir, "module:", "shape: "+fullNames+`
+extra:
+  - {apiVersion: apps/v1, kind: Deployment, metadata: {name: demo, namespace: other}, `+strings.Replace(pod, "{", "{replicas: 1, ", 1)+`}
+  - {apiVersion: batch/v1, kind: Job, metadata: {name: run, namespace: other}, `+pod+`}
+  - {apiVersion: batch.example.com/v1, kind: Job, metadata: {name: run, namespace: other}, spec: {tasks: 2}}
+module:`)
+	mustRun(t, dir)
+	for _, test := range []struct{ fields, want string }{
+		{`{}`, "demo/demo 1, other/demo 1"},
+		{`config: workloads: "apps/v1/Deployment": "other/demo": replicas: 2`, "demo/demo 1, other/demo 2"},
+		{`config: workloads: [=~"/Deployment$"]: [_]: replicas: 3`, "demo/demo 3, other/demo 3"},
+		{`config: workloads: "apps/v1/Deployment": [=~"^demo/"]: replicas: 4`, "demo/demo 4, other/demo 1"},
+		{`config: workloads: [=~"/StatefulSet$"]: [_]: replicas: 5`, "demo/demo 1, other/demo 1"},
+		// constraints takes the same keys and checks what workloads sets.
+		{`config: workloads: "apps/v1/Deployment": "demo/demo": replicas: 2
+		constraints: "apps/v1/Deployment": "demo/demo": {spec: {replicas: >=2, ...}, ...}`, "demo/demo 2, other/demo 1"},
+	} {
+		objs, err := renderPackage(t, dir, test.fields)
+		if err != nil {
+			t.Errorf("%s: %v", test.fields, err)
+			continue
+		}
+		var got []string
+		for _, name := range []string{"demo/demo", "other/demo"} {
+			got = append(got, fmt.Sprint(name, " ", get(t, objs["apps/v1/Deployment"][name], "spec.replicas")))
+		}
+		if s := strings.Join(got, ", "); s != test.want {
+			t.Errorf("%s: got the replicas %s, want %s", test.fields, s, test.want)
+		}
+	}
+	objs, err := renderPackage(t, dir, `config: workloads: "batch/v1/Job": "other/run": containers: x: limits: memory: "1Gi"`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := get(t, objs["batch/v1/Job"]["other/run"], "spec.template.spec.containers[0].resources.limits.memory"); got != "1Gi" {
+		t.Errorf("the Job has the memory limit %v, want 1Gi", got)
+	}
+	for _, test := range []struct{ fields, want string }{
+		{`config: workloads: "Deployment/demo": replicas: 2`, `workloads."Deployment/demo": field not allowed`},
+		{`config: workloads: Deployment: "demo/demo": replicas: 2`, "workloads.Deployment: field not allowed"},
+		{`config: workloads: "apps/v1/Deployment": "demo/dmeo": replicas: 2`, `"demo/dmeo": field not allowed`},
+		// The Job of another group is no workload.
+		{`config: workloads: "batch.example.com/v1/Job": "other/run": {}`, `"batch.example.com/v1/Job": field not allowed`},
+		{`constraints: "apps/v1/Deployment": "demo/demo": {spec: {replicas: >=2, ...}, ...}`, "out of bound >=2"},
+	} {
+		_, err := renderPackage(t, dir, test.fields)
+		wantError(t, err, test.want)
+	}
+}
+
+func TestManagedBy(t *testing.T) {
+	dir := demo(t, nil)
+	mustRun(t, dir)
+	objs, err := renderPackage(t, dir, `{}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const key = `labels."` + managedBy + `"`
+	d := objs["apps/v1/Deployment"]["demo/demo"]
+	crd := objs["apiextensions.k8s.io/v1/CustomResourceDefinition"]["demos.example.com"]
+	for _, got := range []any{get(t, d, "metadata."+key), get(t, d, "spec.template.metadata."+key), get(t, crd, "metadata."+key)} {
+		if got != "Holos" {
+			t.Errorf("an object is managed by %v, want Holos", got)
+		}
+	}
+	if got := get(t, d, "spec.template.metadata.labels.heritage"); got != "Helm" {
+		t.Errorf("the label heritage is %v, want Helm", got)
+	}
+	_, err = Run(t.Context(), Options{ResolveImage: testDigest, Dir: demo(t, map[string]any{"selectHelm": true})})
+	wantError(t, err, "apps/v1/Deployment demo/demo.spec.selector.matchLabels has the label "+managedBy)
+
+	for _, test := range []struct{ spec, want, err string }{
+		{`{labels: {app.kubernetes.io/managed-by: Helm}}`, `{labels: {app.kubernetes.io/managed-by: Holos}}`, ""},
+		{`{labels: {app.kubernetes.io/managed-by: Kustomize, helm.sh/chart: x}}`, `{labels: {app.kubernetes.io/managed-by: Kustomize, helm.sh/chart: x}}`, ""},
+		{`{selector: {matchExpressions: [{key: app, operator: In, values: [Helm]}]}}`, `{selector: {matchExpressions: [{key: app, operator: In, values: [Helm]}]}}`, ""},
+		{`{selector: {app.kubernetes.io/managed-by: Helm}}`, "", "v1/X x.spec.selector has"},
+		{`{selector: {matchExpressions: [{key: app.kubernetes.io/managed-by, operator: In, values: [Helm]}]}}`, "", "v1/X x.spec.selector.matchExpressions[0] has"},
+		{`{workloadSelector: {labels: {app.kubernetes.io/managed-by: Helm}}}`, "", "v1/X x.spec.workloadSelector.labels has"},
+	} {
+		parse := func(spec string) objects {
+			objs, err := parseObjects([]byte("{apiVersion: v1, kind: X, metadata: {name: x}, spec: " + spec + "}"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			return objs
+		}
+		got := parse(test.spec)
+		if err := got.setManagedBy(); test.err != "" {
+			wantError(t, err, test.err)
+		} else if d := diff(parse(test.want), got, nil); err != nil || len(d) > 0 {
+			t.Errorf("%s: got the error %v and the differences %v", test.spec, err, d)
 		}
 	}
 }
@@ -981,7 +1082,7 @@ func TestPatchesAndExtra(t *testing.T) {
 	}
 	fmt.Fprint(f, `
 patches:
-  Service:
+  v1/Service:
     demo/demo: {spec: {type: NodePort}}
 extra:
   - {apiVersion: v1, kind: Namespace, metadata: {name: demo}}
@@ -1013,7 +1114,7 @@ func TestPatchDeletes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	fmt.Fprintf(f, "\npatches:\n  Deployment:\n    demo/demo: {spec: {template: {spec: {containers: [%s]}}}}\n", sidecar)
+	fmt.Fprintf(f, "\npatches:\n  apps/v1/Deployment:\n    demo/demo: {spec: {template: {spec: {containers: [%s]}}}}\n", sidecar)
 	if err := f.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -1039,5 +1140,14 @@ func TestPatchDeletes(t *testing.T) {
 		old = test.list
 		_, err := Run(context.Background(), Options{Dir: dir, ResolveImage: testDigest})
 		wantError(t, err, test.want)
+	}
+
+	// The kind alone and another version are no key of the object.
+	kind := "apps/v1/Deployment"
+	for _, other := range []string{"Deployment", "apps/v1beta1/Deployment"} {
+		edit(t, dir, "  "+kind+":\n", "  "+other+":\n")
+		kind = other
+		_, err := Run(context.Background(), Options{Dir: dir, ResolveImage: testDigest})
+		wantError(t, err, "patches: upstream has no "+other+" demo/demo: it has apps/v1/Deployment")
 	}
 }

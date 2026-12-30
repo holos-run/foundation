@@ -7,7 +7,7 @@ package ztunnel
 #Config: {
 	// Upstream: "ztunnel"
 	name?: string
-	workloads: "DaemonSet/ztunnel": {
+	workloads: "apps/v1/DaemonSet": "istio-system/ztunnel": {
 		containers: "istio-proxy": {
 			// Upstream: "docker.io/istio/ztunnel:1.32.2-distroless@sha256:11bcd50b992c7ef3b446d356b8b0b39259cd7e3c046e21eb3a63f204e2d6c538"
 			image?: string
@@ -27,14 +27,14 @@ package ztunnel
 	_config: _
 	_values: {}
 	_resources: {
-		DaemonSet: "istio-system/ztunnel": {
+		"apps/v1/DaemonSet": "istio-system/ztunnel": {
 			apiVersion: "apps/v1"
 			kind:       "DaemonSet"
 			metadata: {
 				annotations: {}
 				labels: {
 					"app.kubernetes.io/instance":   "ztunnel"
-					"app.kubernetes.io/managed-by": "Helm"
+					"app.kubernetes.io/managed-by": "Holos"
 					"app.kubernetes.io/name":       "ztunnel"
 					"app.kubernetes.io/part-of":    "istio"
 					"app.kubernetes.io/version":    "1.32.2"
@@ -55,7 +55,7 @@ package ztunnel
 						labels: {
 							app:                            "ztunnel"
 							"app.kubernetes.io/instance":   "ztunnel"
-							"app.kubernetes.io/managed-by": "Helm"
+							"app.kubernetes.io/managed-by": "Holos"
 							"app.kubernetes.io/name":       "ztunnel"
 							"app.kubernetes.io/part-of":    "istio"
 							"app.kubernetes.io/version":    "1.32.2"
@@ -119,7 +119,7 @@ package ztunnel
 									resource: "requests.cpu"
 								}
 							}]
-							image: [if _config.workloads["DaemonSet/ztunnel"].containers["istio-proxy"].image != _|_ {_config.workloads["DaemonSet/ztunnel"].containers["istio-proxy"].image}, "docker.io/istio/ztunnel:1.32.2-distroless@sha256:11bcd50b992c7ef3b446d356b8b0b39259cd7e3c046e21eb3a63f204e2d6c538"][0]
+							image: [if _config.workloads["apps/v1/DaemonSet"]["istio-system/ztunnel"].containers["istio-proxy"].image != _|_ {_config.workloads["apps/v1/DaemonSet"]["istio-system/ztunnel"].containers["istio-proxy"].image}, "docker.io/istio/ztunnel:1.32.2-distroless@sha256:11bcd50b992c7ef3b446d356b8b0b39259cd7e3c046e21eb3a63f204e2d6c538"][0]
 							name:  "istio-proxy"
 							ports: [{
 								containerPort: 15020
@@ -130,7 +130,7 @@ package ztunnel
 								path: "/healthz/ready"
 								port: 15021
 							}
-							resources: (_#ContainerResources & {config: _config.workloads["DaemonSet/ztunnel"].containers["istio-proxy"], upstream: requests: {
+							resources: (_#ContainerResources & {config: _config.workloads["apps/v1/DaemonSet"]["istio-system/ztunnel"].containers["istio-proxy"], upstream: requests: {
 								cpu:    "200m"
 								memory: "512Mi"
 							}}).out
@@ -160,13 +160,13 @@ package ztunnel
 								name:      "tmp"
 							}]
 						}]
-						nodeSelector: [if _config.workloads["DaemonSet/ztunnel"].nodeSelector != _|_ {_config.workloads["DaemonSet/ztunnel"].nodeSelector}, {
+						nodeSelector: [if _config.workloads["apps/v1/DaemonSet"]["istio-system/ztunnel"].nodeSelector != _|_ {_config.workloads["apps/v1/DaemonSet"]["istio-system/ztunnel"].nodeSelector}, {
 							"kubernetes.io/os": "linux"
 						}][0]
 						priorityClassName:             "system-node-critical"
 						serviceAccountName:            "ztunnel"
 						terminationGracePeriodSeconds: 30
-						tolerations: [if _config.workloads["DaemonSet/ztunnel"].tolerations != _|_ {_config.workloads["DaemonSet/ztunnel"].tolerations}, [{
+						tolerations: [if _config.workloads["apps/v1/DaemonSet"]["istio-system/ztunnel"].tolerations != _|_ {_config.workloads["apps/v1/DaemonSet"]["istio-system/ztunnel"].tolerations}, [{
 							effect:   "NoSchedule"
 							operator: "Exists"
 						}, {
@@ -209,14 +209,14 @@ package ztunnel
 				}
 			}
 		}
-		ServiceAccount: "istio-system/ztunnel": {
+		"v1/ServiceAccount": "istio-system/ztunnel": {
 			apiVersion: "v1"
 			kind:       "ServiceAccount"
 			metadata: {
 				annotations: {}
 				labels: {
 					"app.kubernetes.io/instance":   "ztunnel"
-					"app.kubernetes.io/managed-by": "Helm"
+					"app.kubernetes.io/managed-by": "Holos"
 					"app.kubernetes.io/name":       "ztunnel"
 					"app.kubernetes.io/part-of":    "istio"
 					"app.kubernetes.io/version":    "1.32.2"

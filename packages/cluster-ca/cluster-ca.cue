@@ -31,7 +31,7 @@ package cluster_ca
 	_resources: {
 		// The CA signs itself. This issuer is in one namespace, since nothing else
 		// should use it.
-		Issuer: "cert-manager/cluster-ca-bootstrap": {
+		"cert-manager.io/v1/Issuer": "cert-manager/cluster-ca-bootstrap": {
 			apiVersion: "cert-manager.io/v1"
 			kind:       "Issuer"
 			metadata: {
@@ -40,7 +40,7 @@ package cluster_ca
 			}
 			spec: selfSigned: {}
 		}
-		Certificate: "cert-manager/cluster-ca": {
+		"cert-manager.io/v1/Certificate": "cert-manager/cluster-ca": {
 			apiVersion: "cert-manager.io/v1"
 			kind:       "Certificate"
 			metadata: {
@@ -64,7 +64,7 @@ package cluster_ca
 				}
 			}
 		}
-		ClusterIssuer: "cluster-ca": {
+		"cert-manager.io/v1/ClusterIssuer": "cluster-ca": {
 			apiVersion: "cert-manager.io/v1"
 			kind:       "ClusterIssuer"
 			metadata: name: "cluster-ca"

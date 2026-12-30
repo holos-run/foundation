@@ -24,7 +24,7 @@ import "packages.holos.run/coredns"
 
 components: "coredns": coredns.#Component & {
 	config: values: service: clusterIP: "10.96.0.10"
-	config: workloads: "Deployment/coredns": {
+	config: workloads: "apps/v1/Deployment": "kube-system/coredns": {
 		replicas: 2
 		containers: coredns: limits: memory: "256Mi"
 	}
@@ -34,8 +34,8 @@ components: "coredns": coredns.#Component & {
 
 - `config` has the parameters, and `#Config` lists them with upstream's values.
   Images, requests, limits, replicas, node selectors and tolerations are there by
-  rule, by the names of the workload and the container. A request or limit of
-  `null` leaves it out.
+  rule, by the [two keys](#workloads) of the workload and the name of the container. A
+  request or limit of `null` leaves it out.
 - `annotations` go on every object that does not set them itself.
 - `annotationsFor` go on the objects that you [select](#select-an-object), and win over all others.
 - `constraints` add fields to the objects that you select, such as labels, and
@@ -70,8 +70,8 @@ none, stops the render.
 
 ### Select an object
 
-`annotationsFor`, `patches` and `constraints` select an object by two keys. The platform policies
-that are planned for holos v1beta1 have the same two.
+`annotationsFor`, `patches`, `constraints` and [`config: workloads`](#workloads) select an object by
+two keys. The platform policies that are planned for holos v1beta1 have the same two.
 
 | Key | Form | Examples |
 | --- | --- | --- |
@@ -104,6 +104,33 @@ components: "coredns": coredns.#Component & {
 This is for a package on [the shared shape](#the-shared-shape) v0.2.0 or later. Before that, only the
 kind alone selects, a pattern does nothing, and there are no `constraints`. The names under
 `applications`, `loadBalancerIPPools` and `l2AnnouncementPolicies` make objects and select none.
+
+### Workloads
+
+`config: workloads` has the usual settings of each workload of a package, by the same two keys. It
+sets a value, and [`constraints`](#constraints) checks the result:
+
+```cue
+components: "coredns": coredns.#Component & {
+	config: workloads: "apps/v1/Deployment": "kube-system/coredns": replicas: 2
+	constraints: "apps/v1/Deployment": "kube-system/coredns": {spec: {replicas: >=2, ...}, ...}
+}
+```
+
+- **A constraint cannot change a value that upstream has,** such as the replicas. Another value stops
+  the render.
+- **It takes the full keys alone.** The kind alone and a misspelled name stop the render with
+  `field not allowed`.
+- **A pattern sets each workload that it matches,** and nothing when it matches none:
+  `config: workloads: [=~"/Deployment$"]: [_]: replicas: 2`. The render stops when one of them does not
+  have the setting, such as the replicas of a `DaemonSet`, or a container that the pattern names.
+- **The version is in the key.** So when upstream moves a workload to a new API version, a setting under
+  the old key stops the render.
+- A workload is a `Deployment`, `StatefulSet` or `DaemonSet` of the group `apps`, or a `Job` or
+  `CronJob` of the group `batch`.
+
+An older version of a package has one key with the kind and the name, `Deployment/coredns`. So do the
+packages that the meta-packages pull in, up to v0.3.0 of each.
 
 ### Constraints
 
@@ -465,7 +492,9 @@ import "packages.holos.run/foundation-shoal:foundation_shoal"
 _foundation: foundation_shoal.#MetaPackage & {
 	config: components: {
 		cilium: config: values: k8sServiceHost: "api.example.com"
-		coredns: config: workloads: "Deployment/coredns": replicas: 3
+		// v0.3.0 of foundation-shoal has the older key "Deployment/coredns" here, unless
+		// the site raises coredns to v0.5.0.
+		coredns: config: workloads: "apps/v1/Deployment": "kube-system/coredns": replicas: 3
 	}
 }
 
@@ -555,7 +584,15 @@ in each of them. An option can't set a parameter, and one that changes nothing i
 
 Neither can remove a container that the chart always has. For that, `patches` in
 `package.yaml` takes a list of `{name: <name>, $patch: delete}`, as
-[`packages/ceph-csi-rbd/package.yaml`](packages/ceph-csi-rbd/package.yaml) does.
+[`packages/ceph-csi-rbd/package.yaml`](packages/ceph-csi-rbd/package.yaml) does. These `patches` take
+the [full keys](#select-an-object) alone, and no pattern. When upstream moves an object to a new API
+version, the conversion stops and names the new key.
+
+Helm does not manage the objects of a package. So the converter changes the label
+`app.kubernetes.io/managed-by: Helm` to `Holos`, in pod templates and CRDs too. It adds the label to no
+object, and it leaves `helm.sh/chart` and the older `heritage`. It refuses a chart that has the label
+with `Helm` where it can be a selector. It does not see a selector in a text, such as a flag, so look for one
+when you add a package.
 
 `convert` asks the registry of each image that upstream names by a tag alone for the
 digest of that tag, and puts it behind the tag. It does so every time, so a new version

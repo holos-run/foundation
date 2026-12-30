@@ -17,7 +17,7 @@ package rustfs
 			dataStorageSize?: string & =~"^[1-9][0-9]*[MGT]i$"
 		}
 	}
-	workloads: "Deployment/rustfs": {
+	workloads: "apps/v1/Deployment": "rustfs/rustfs": {
 		containers: rustfs: {
 			// Upstream: "rustfs/rustfs:1.1.0@sha256:2b7ab5b97481d4670de29826b09999ec809ad94e1825cec39642023477742620"
 			image?: string
@@ -41,32 +41,13 @@ package rustfs
 		storageclass: dataStorageSize: [if _config.values.storageclass.dataStorageSize != _|_ {_config.values.storageclass.dataStorageSize}, "10Gi"][0]
 	}
 	_resources: {
-		ConfigMap: "rustfs/rustfs-config": {
-			apiVersion: "v1"
-			data: {
-				RUSTFS_ADDRESS:           ":9000"
-				RUSTFS_CONSOLE_ADDRESS:   ":9001"
-				RUSTFS_CONSOLE_ENABLE:    _values.config.rustfs.console_enable
-				RUSTFS_OBS_ENVIRONMENT:   "development"
-				RUSTFS_OBS_LOGGER_LEVEL:  "info"
-				RUSTFS_OBS_LOG_DIRECTORY: ""
-				RUSTFS_REGION:            "us-east-1"
-				RUSTFS_VOLUMES:           "/data"
-			}
-			kind: "ConfigMap"
-			metadata: {
-				labels:    {}
-				name:      "rustfs-config"
-				namespace: "rustfs"
-			}
-		}
-		Deployment: "rustfs/rustfs": {
+		"apps/v1/Deployment": "rustfs/rustfs": {
 			apiVersion: "apps/v1"
 			kind:       "Deployment"
 			metadata: {
 				labels: {
 					"app.kubernetes.io/instance":   "rustfs"
-					"app.kubernetes.io/managed-by": "Helm"
+					"app.kubernetes.io/managed-by": "Holos"
 					"app.kubernetes.io/name":       "rustfs"
 					"app.kubernetes.io/version":    "1.1.0"
 					"helm.sh/chart":                "rustfs-1.1.0"
@@ -75,7 +56,7 @@ package rustfs
 				namespace: "rustfs"
 			}
 			spec: {
-				replicas: [if _config.workloads["Deployment/rustfs"].replicas != _|_ {_config.workloads["Deployment/rustfs"].replicas}, 1][0]
+				replicas: [if _config.workloads["apps/v1/Deployment"]["rustfs/rustfs"].replicas != _|_ {_config.workloads["apps/v1/Deployment"]["rustfs/rustfs"].replicas}, 1][0]
 				selector: matchLabels: {
 					"app.kubernetes.io/instance": "rustfs"
 					"app.kubernetes.io/name":     "rustfs"
@@ -102,7 +83,7 @@ package rustfs
 							}, {
 								secretRef: name: "rustfs-root"
 							}]
-							image:           [if _config.workloads["Deployment/rustfs"].containers["rustfs"].image != _|_ {_config.workloads["Deployment/rustfs"].containers["rustfs"].image}, "rustfs/rustfs:1.1.0@sha256:2b7ab5b97481d4670de29826b09999ec809ad94e1825cec39642023477742620"][0]
+							image:           [if _config.workloads["apps/v1/Deployment"]["rustfs/rustfs"].containers["rustfs"].image != _|_ {_config.workloads["apps/v1/Deployment"]["rustfs/rustfs"].containers["rustfs"].image}, "rustfs/rustfs:1.1.0@sha256:2b7ab5b97481d4670de29826b09999ec809ad94e1825cec39642023477742620"][0]
 							imagePullPolicy: "IfNotPresent"
 							livenessProbe: {
 								failureThreshold: 3
@@ -136,7 +117,7 @@ package rustfs
 								successThreshold:    1
 								timeoutSeconds:      3
 							}
-							resources: (_#ContainerResources & {config: _config.workloads["Deployment/rustfs"].containers["rustfs"], upstream: {
+							resources: (_#ContainerResources & {config: _config.workloads["apps/v1/Deployment"]["rustfs/rustfs"].containers["rustfs"], upstream: {
 								limits: memory: "1Gi"
 								requests: {
 									cpu:    "100m"
@@ -159,8 +140,8 @@ package rustfs
 						}]
 						imagePullSecrets: []
 						initContainers:   []
-						if _config.workloads["Deployment/rustfs"].nodeSelector != _|_ {
-							nodeSelector: _config.workloads["Deployment/rustfs"].nodeSelector
+						if _config.workloads["apps/v1/Deployment"]["rustfs/rustfs"].nodeSelector != _|_ {
+							nodeSelector: _config.workloads["apps/v1/Deployment"]["rustfs/rustfs"].nodeSelector
 						}
 						priorityClassName: null
 						securityContext: {
@@ -170,8 +151,8 @@ package rustfs
 							seccompProfile: type: "RuntimeDefault"
 						}
 						serviceAccountName: "rustfs"
-						if _config.workloads["Deployment/rustfs"].tolerations != _|_ {
-							tolerations: _config.workloads["Deployment/rustfs"].tolerations
+						if _config.workloads["apps/v1/Deployment"]["rustfs/rustfs"].tolerations != _|_ {
+							tolerations: _config.workloads["apps/v1/Deployment"]["rustfs/rustfs"].tolerations
 						}
 						volumes: [{
 							emptyDir: {}
@@ -184,7 +165,7 @@ package rustfs
 				}
 			}
 		}
-		ExternalSecret: "rustfs/rustfs-root": {
+		"external-secrets.io/v1/ExternalSecret": "rustfs/rustfs-root": {
 			apiVersion: "external-secrets.io/v1"
 			kind:       "ExternalSecret"
 			metadata: {
@@ -207,15 +188,7 @@ package rustfs
 				}
 			}
 		}
-		Namespace: rustfs: {
-			apiVersion: "v1"
-			kind:       "Namespace"
-			metadata: {
-				annotations: "argocd.argoproj.io/sync-options": "Prune=false,Delete=false"
-				name: "rustfs"
-			}
-		}
-		Password: "rustfs/rustfs-root": {
+		"generators.external-secrets.io/v1alpha1/Password": "rustfs/rustfs-root": {
 			apiVersion: "generators.external-secrets.io/v1alpha1"
 			kind:       "Password"
 			metadata: {
@@ -231,7 +204,34 @@ package rustfs
 				symbols:     0
 			}
 		}
-		PersistentVolumeClaim: "rustfs/rustfs-data": {
+		"v1/ConfigMap": "rustfs/rustfs-config": {
+			apiVersion: "v1"
+			data: {
+				RUSTFS_ADDRESS:           ":9000"
+				RUSTFS_CONSOLE_ADDRESS:   ":9001"
+				RUSTFS_CONSOLE_ENABLE:    _values.config.rustfs.console_enable
+				RUSTFS_OBS_ENVIRONMENT:   "development"
+				RUSTFS_OBS_LOGGER_LEVEL:  "info"
+				RUSTFS_OBS_LOG_DIRECTORY: ""
+				RUSTFS_REGION:            "us-east-1"
+				RUSTFS_VOLUMES:           "/data"
+			}
+			kind: "ConfigMap"
+			metadata: {
+				labels:    {}
+				name:      "rustfs-config"
+				namespace: "rustfs"
+			}
+		}
+		"v1/Namespace": rustfs: {
+			apiVersion: "v1"
+			kind:       "Namespace"
+			metadata: {
+				annotations: "argocd.argoproj.io/sync-options": "Prune=false,Delete=false"
+				name: "rustfs"
+			}
+		}
+		"v1/PersistentVolumeClaim": "rustfs/rustfs-data": {
 			apiVersion: "v1"
 			kind:       "PersistentVolumeClaim"
 			metadata: {
@@ -248,13 +248,13 @@ package rustfs
 				resources: requests: storage: _values.storageclass.dataStorageSize
 			}
 		}
-		Service: "rustfs/rustfs-svc": {
+		"v1/Service": "rustfs/rustfs-svc": {
 			apiVersion: "v1"
 			kind:       "Service"
 			metadata: {
 				labels: {
 					"app.kubernetes.io/instance":   "rustfs"
-					"app.kubernetes.io/managed-by": "Helm"
+					"app.kubernetes.io/managed-by": "Holos"
 					"app.kubernetes.io/name":       "rustfs"
 					"app.kubernetes.io/version":    "1.1.0"
 					"helm.sh/chart":                "rustfs-1.1.0"
@@ -279,14 +279,14 @@ package rustfs
 				type: "ClusterIP"
 			}
 		}
-		ServiceAccount: "rustfs/rustfs": {
+		"v1/ServiceAccount": "rustfs/rustfs": {
 			apiVersion:                   "v1"
 			automountServiceAccountToken: false
 			kind:                         "ServiceAccount"
 			metadata: {
 				labels: {
 					"app.kubernetes.io/instance":   "rustfs"
-					"app.kubernetes.io/managed-by": "Helm"
+					"app.kubernetes.io/managed-by": "Holos"
 					"app.kubernetes.io/name":       "rustfs"
 					"app.kubernetes.io/version":    "1.1.0"
 					"helm.sh/chart":                "rustfs-1.1.0"

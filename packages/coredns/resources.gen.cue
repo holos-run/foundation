@@ -11,7 +11,7 @@ package coredns
 		// Upstream: "10.96.0.10"
 		clusterIP?: string
 	}
-	workloads: "Deployment/coredns": {
+	workloads: "apps/v1/Deployment": "kube-system/coredns": {
 		containers: coredns: {
 			// Upstream: "coredns/coredns:1.14.7@sha256:7efd3c635b03efd68c4e8398fc45f0d993d0e9ab016f72c1cefb0fd6d01aa286"
 			image?: string
@@ -32,101 +32,13 @@ package coredns
 	_config: _
 	_values: service: clusterIP: [if _config.values.service.clusterIP != _|_ {_config.values.service.clusterIP}, "10.96.0.10"][0]
 	_resources: {
-		ClusterRole: coredns: {
-			apiVersion: "rbac.authorization.k8s.io/v1"
-			kind:       "ClusterRole"
-			metadata: {
-				labels: {
-					"app.kubernetes.io/instance":    "coredns"
-					"app.kubernetes.io/managed-by":  "Helm"
-					"app.kubernetes.io/name":        "coredns"
-					"helm.sh/chart":                 "coredns-1.50.10"
-					"k8s-app":                       "kube-dns"
-					"kubernetes.io/cluster-service": "true"
-					"kubernetes.io/name":            "CoreDNS"
-				}
-				name: "coredns"
-			}
-			rules: [{
-				apiGroups: [""]
-				resources: ["endpoints", "services", "pods", "namespaces"]
-				verbs:     ["list", "watch"]
-			}, {
-				apiGroups: ["discovery.k8s.io"]
-				resources: ["endpointslices"]
-				verbs:     ["list", "watch"]
-			}]
-		}
-		ClusterRoleBinding: coredns: {
-			apiVersion: "rbac.authorization.k8s.io/v1"
-			kind:       "ClusterRoleBinding"
-			metadata: {
-				labels: {
-					"app.kubernetes.io/instance":    "coredns"
-					"app.kubernetes.io/managed-by":  "Helm"
-					"app.kubernetes.io/name":        "coredns"
-					"helm.sh/chart":                 "coredns-1.50.10"
-					"k8s-app":                       "kube-dns"
-					"kubernetes.io/cluster-service": "true"
-					"kubernetes.io/name":            "CoreDNS"
-				}
-				name: "coredns"
-			}
-			roleRef: {
-				apiGroup: "rbac.authorization.k8s.io"
-				kind:     "ClusterRole"
-				name:     "coredns"
-			}
-			subjects: [{
-				kind:      "ServiceAccount"
-				name:      "coredns"
-				namespace: "kube-system"
-			}]
-		}
-		ConfigMap: "kube-system/coredns": {
-			apiVersion: "v1"
-			data: Corefile: """
-				.:53 {
-				    errors
-				    health {
-				        lameduck 10s
-				    }
-				    ready
-				    kubernetes cluster.local in-addr.arpa ip6.arpa {
-				        pods insecure
-				        fallthrough in-addr.arpa ip6.arpa
-				        ttl 30
-				    }
-				    prometheus 0.0.0.0:9153
-				    forward . /etc/resolv.conf
-				    cache 30
-				    loop
-				    reload
-				    loadbalance
-				}
-				"""
-			kind: "ConfigMap"
-			metadata: {
-				labels: {
-					"app.kubernetes.io/instance":    "coredns"
-					"app.kubernetes.io/managed-by":  "Helm"
-					"app.kubernetes.io/name":        "coredns"
-					"helm.sh/chart":                 "coredns-1.50.10"
-					"k8s-app":                       "kube-dns"
-					"kubernetes.io/cluster-service": "true"
-					"kubernetes.io/name":            "CoreDNS"
-				}
-				name:      "coredns"
-				namespace: "kube-system"
-			}
-		}
-		Deployment: "kube-system/coredns": {
+		"apps/v1/Deployment": "kube-system/coredns": {
 			apiVersion: "apps/v1"
 			kind:       "Deployment"
 			metadata: {
 				labels: {
 					"app.kubernetes.io/instance":    "coredns"
-					"app.kubernetes.io/managed-by":  "Helm"
+					"app.kubernetes.io/managed-by":  "Holos"
 					"app.kubernetes.io/name":        "coredns"
 					"app.kubernetes.io/version":     "1.14.7"
 					"helm.sh/chart":                 "coredns-1.50.10"
@@ -138,7 +50,7 @@ package coredns
 				namespace: "kube-system"
 			}
 			spec: {
-				replicas: [if _config.workloads["Deployment/coredns"].replicas != _|_ {_config.workloads["Deployment/coredns"].replicas}, 1][0]
+				replicas: [if _config.workloads["apps/v1/Deployment"]["kube-system/coredns"].replicas != _|_ {_config.workloads["apps/v1/Deployment"]["kube-system/coredns"].replicas}, 1][0]
 				selector: matchLabels: {
 					"app.kubernetes.io/instance": "coredns"
 					"app.kubernetes.io/name":     "coredns"
@@ -166,7 +78,7 @@ package coredns
 					spec: {
 						containers: [{
 							args:            ["-conf", "/etc/coredns/Corefile"]
-							image:           [if _config.workloads["Deployment/coredns"].containers["coredns"].image != _|_ {_config.workloads["Deployment/coredns"].containers["coredns"].image}, "coredns/coredns:1.14.7@sha256:7efd3c635b03efd68c4e8398fc45f0d993d0e9ab016f72c1cefb0fd6d01aa286"][0]
+							image:           [if _config.workloads["apps/v1/Deployment"]["kube-system/coredns"].containers["coredns"].image != _|_ {_config.workloads["apps/v1/Deployment"]["kube-system/coredns"].containers["coredns"].image}, "coredns/coredns:1.14.7@sha256:7efd3c635b03efd68c4e8398fc45f0d993d0e9ab016f72c1cefb0fd6d01aa286"][0]
 							imagePullPolicy: "IfNotPresent"
 							livenessProbe: {
 								failureThreshold: 5
@@ -206,7 +118,7 @@ package coredns
 								successThreshold:    1
 								timeoutSeconds:      5
 							}
-							resources: (_#ContainerResources & {config: _config.workloads["Deployment/coredns"].containers["coredns"], upstream: {
+							resources: (_#ContainerResources & {config: _config.workloads["apps/v1/Deployment"]["kube-system/coredns"].containers["coredns"], upstream: {
 								limits: {
 									cpu:    "100m"
 									memory: "128Mi"
@@ -235,14 +147,14 @@ package coredns
 							}]
 						}]
 						dnsPolicy: "Default"
-						if _config.workloads["Deployment/coredns"].nodeSelector != _|_ {
-							nodeSelector: _config.workloads["Deployment/coredns"].nodeSelector
+						if _config.workloads["apps/v1/Deployment"]["kube-system/coredns"].nodeSelector != _|_ {
+							nodeSelector: _config.workloads["apps/v1/Deployment"]["kube-system/coredns"].nodeSelector
 						}
 						priorityClassName:             "system-cluster-critical"
 						serviceAccountName:            "coredns"
 						terminationGracePeriodSeconds: 30
-						if _config.workloads["Deployment/coredns"].tolerations != _|_ {
-							tolerations: _config.workloads["Deployment/coredns"].tolerations
+						if _config.workloads["apps/v1/Deployment"]["kube-system/coredns"].tolerations != _|_ {
+							tolerations: _config.workloads["apps/v1/Deployment"]["kube-system/coredns"].tolerations
 						}
 						volumes: [{
 							configMap: {
@@ -258,13 +170,101 @@ package coredns
 				}
 			}
 		}
-		Service: "kube-system/kube-dns": {
+		"rbac.authorization.k8s.io/v1/ClusterRole": coredns: {
+			apiVersion: "rbac.authorization.k8s.io/v1"
+			kind:       "ClusterRole"
+			metadata: {
+				labels: {
+					"app.kubernetes.io/instance":    "coredns"
+					"app.kubernetes.io/managed-by":  "Holos"
+					"app.kubernetes.io/name":        "coredns"
+					"helm.sh/chart":                 "coredns-1.50.10"
+					"k8s-app":                       "kube-dns"
+					"kubernetes.io/cluster-service": "true"
+					"kubernetes.io/name":            "CoreDNS"
+				}
+				name: "coredns"
+			}
+			rules: [{
+				apiGroups: [""]
+				resources: ["endpoints", "services", "pods", "namespaces"]
+				verbs:     ["list", "watch"]
+			}, {
+				apiGroups: ["discovery.k8s.io"]
+				resources: ["endpointslices"]
+				verbs:     ["list", "watch"]
+			}]
+		}
+		"rbac.authorization.k8s.io/v1/ClusterRoleBinding": coredns: {
+			apiVersion: "rbac.authorization.k8s.io/v1"
+			kind:       "ClusterRoleBinding"
+			metadata: {
+				labels: {
+					"app.kubernetes.io/instance":    "coredns"
+					"app.kubernetes.io/managed-by":  "Holos"
+					"app.kubernetes.io/name":        "coredns"
+					"helm.sh/chart":                 "coredns-1.50.10"
+					"k8s-app":                       "kube-dns"
+					"kubernetes.io/cluster-service": "true"
+					"kubernetes.io/name":            "CoreDNS"
+				}
+				name: "coredns"
+			}
+			roleRef: {
+				apiGroup: "rbac.authorization.k8s.io"
+				kind:     "ClusterRole"
+				name:     "coredns"
+			}
+			subjects: [{
+				kind:      "ServiceAccount"
+				name:      "coredns"
+				namespace: "kube-system"
+			}]
+		}
+		"v1/ConfigMap": "kube-system/coredns": {
+			apiVersion: "v1"
+			data: Corefile: """
+				.:53 {
+				    errors
+				    health {
+				        lameduck 10s
+				    }
+				    ready
+				    kubernetes cluster.local in-addr.arpa ip6.arpa {
+				        pods insecure
+				        fallthrough in-addr.arpa ip6.arpa
+				        ttl 30
+				    }
+				    prometheus 0.0.0.0:9153
+				    forward . /etc/resolv.conf
+				    cache 30
+				    loop
+				    reload
+				    loadbalance
+				}
+				"""
+			kind: "ConfigMap"
+			metadata: {
+				labels: {
+					"app.kubernetes.io/instance":    "coredns"
+					"app.kubernetes.io/managed-by":  "Holos"
+					"app.kubernetes.io/name":        "coredns"
+					"helm.sh/chart":                 "coredns-1.50.10"
+					"k8s-app":                       "kube-dns"
+					"kubernetes.io/cluster-service": "true"
+					"kubernetes.io/name":            "CoreDNS"
+				}
+				name:      "coredns"
+				namespace: "kube-system"
+			}
+		}
+		"v1/Service": "kube-system/kube-dns": {
 			apiVersion: "v1"
 			kind:       "Service"
 			metadata: {
 				labels: {
 					"app.kubernetes.io/instance":    "coredns"
-					"app.kubernetes.io/managed-by":  "Helm"
+					"app.kubernetes.io/managed-by":  "Holos"
 					"app.kubernetes.io/name":        "coredns"
 					"helm.sh/chart":                 "coredns-1.50.10"
 					"k8s-app":                       "kube-dns"
@@ -295,13 +295,13 @@ package coredns
 				type: "ClusterIP"
 			}
 		}
-		ServiceAccount: "kube-system/coredns": {
+		"v1/ServiceAccount": "kube-system/coredns": {
 			apiVersion: "v1"
 			kind:       "ServiceAccount"
 			metadata: {
 				labels: {
 					"app.kubernetes.io/instance":    "coredns"
-					"app.kubernetes.io/managed-by":  "Helm"
+					"app.kubernetes.io/managed-by":  "Holos"
 					"app.kubernetes.io/name":        "coredns"
 					"helm.sh/chart":                 "coredns-1.50.10"
 					"k8s-app":                       "kube-dns"

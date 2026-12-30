@@ -22,7 +22,7 @@ package ceph_csi_rbd
 		}
 	}
 	workloads: {
-		"DaemonSet/ceph-csi-rbd-nodeplugin": {
+		"apps/v1/DaemonSet": "ceph-csi-rbd/ceph-csi-rbd-nodeplugin": {
 			containers: {
 				"csi-rbdplugin": {
 					// Upstream: "quay.io/cephcsi/cephcsi:v3.17.2@sha256:e93b8b689179bf4f5b501563e85780d2bc127b19bd9bbe36c52a6ceb0c51092d"
@@ -46,7 +46,7 @@ package ceph_csi_rbd
 			nodeSelector?: [string]: string
 			tolerations?: [...{...}]
 		}
-		"Deployment/ceph-csi-rbd-provisioner": {
+		"apps/v1/Deployment": "ceph-csi-rbd/ceph-csi-rbd-provisioner": {
 			containers: {
 				"csi-attacher": {
 					// Upstream: "registry.k8s.io/sig-storage/csi-attacher:v4.11.0@sha256:b74b05b39501565022883fc128002b4cb857a7bb6c858606bcb3fdedba0b0b80"
@@ -105,26 +105,483 @@ package ceph_csi_rbd
 		}
 	}
 	_resources: {
-		CSIDriver: "rbd.csi.ceph.com": {
-			apiVersion: "storage.k8s.io/v1"
-			kind:       "CSIDriver"
+		"apps/v1/DaemonSet": "ceph-csi-rbd/ceph-csi-rbd-nodeplugin": {
+			apiVersion: "apps/v1"
+			kind:       "DaemonSet"
 			metadata: {
 				labels: {
-					app:      "ceph-csi-rbd"
-					chart:    "ceph-csi-rbd-3.17.2"
-					heritage: "Helm"
-					release:  "ceph-csi-rbd"
+					app:       "ceph-csi-rbd"
+					chart:     "ceph-csi-rbd-3.17.2"
+					component: "nodeplugin"
+					heritage:  "Helm"
+					release:   "ceph-csi-rbd"
 				}
-				name: "rbd.csi.ceph.com"
+				name:      "ceph-csi-rbd-nodeplugin"
+				namespace: "ceph-csi-rbd"
 			}
 			spec: {
-				attachRequired: true
-				fsGroupPolicy:  "File"
-				podInfoOnMount: true
-				seLinuxMount:   true
+				selector: matchLabels: {
+					app:       "ceph-csi-rbd"
+					component: "nodeplugin"
+					release:   "ceph-csi-rbd"
+				}
+				template: {
+					metadata: labels: {
+						app:       "ceph-csi-rbd"
+						chart:     "ceph-csi-rbd-3.17.2"
+						component: "nodeplugin"
+						heritage:  "Helm"
+						release:   "ceph-csi-rbd"
+					}
+					spec: {
+						containers: [{
+							args: ["--nodeid=$(NODE_ID)", "--pluginpath=/var/lib/kubelet/plugins", "--stagingpath=/var/lib/kubelet/plugins/kubernetes.io/csi/", "--type=rbd", "--nodeserver=true", "--automaxprocs=true", "--pidlimit=-1", "--endpoint=$(CSI_ENDPOINT)", "--csi-addons-endpoint=$(CSI_ADDONS_ENDPOINT)", "--v=5", "--drivername=$(DRIVER_NAME)", "--enable-read-affinity=false", "--logslowopinterval=30s"]
+							env: [{
+								name: "POD_IP"
+								valueFrom: fieldRef: fieldPath: "status.podIP"
+							}, {
+								name: "POD_NAMESPACE"
+								valueFrom: fieldRef: fieldPath: "metadata.namespace"
+							}, {
+								name:  "DRIVER_NAME"
+								value: "rbd.csi.ceph.com"
+							}, {
+								name: "NODE_ID"
+								valueFrom: fieldRef: fieldPath: "spec.nodeName"
+							}, {
+								name:  "CSI_ENDPOINT"
+								value: "unix:///csi/csi.sock"
+							}, {
+								name:  "CSI_ADDONS_ENDPOINT"
+								value: "unix:///csi/csi-addons.sock"
+							}]
+							image:           [if _config.workloads["apps/v1/DaemonSet"]["ceph-csi-rbd/ceph-csi-rbd-nodeplugin"].containers["csi-rbdplugin"].image != _|_ {_config.workloads["apps/v1/DaemonSet"]["ceph-csi-rbd/ceph-csi-rbd-nodeplugin"].containers["csi-rbdplugin"].image}, "quay.io/cephcsi/cephcsi:v3.17.2@sha256:e93b8b689179bf4f5b501563e85780d2bc127b19bd9bbe36c52a6ceb0c51092d"][0]
+							imagePullPolicy: "IfNotPresent"
+							name:            "csi-rbdplugin"
+							resources:       (_#ContainerResources & {config: _config.workloads["apps/v1/DaemonSet"]["ceph-csi-rbd/ceph-csi-rbd-nodeplugin"].containers["csi-rbdplugin"], upstream: {}}).out
+							securityContext: {
+								allowPrivilegeEscalation: true
+								capabilities: add: ["SYS_ADMIN"]
+								privileged: true
+							}
+							volumeMounts: [{
+								mountPath: "/csi"
+								name:      "socket-dir"
+							}, {
+								mountPath: "/dev"
+								name:      "host-dev"
+							}, {
+								mountPath: "/run/mount"
+								name:      "host-mount"
+							}, {
+								mountPath: "/sys"
+								name:      "host-sys"
+							}, {
+								mountPath: "/etc/selinux"
+								name:      "etc-selinux"
+								readOnly:  true
+							}, {
+								mountPath: "/lib/modules"
+								name:      "lib-modules"
+								readOnly:  true
+							}, {
+								mountPath: "/etc/ceph-csi-config/"
+								name:      "ceph-csi-config"
+							}, {
+								mountPath: "/etc/ceph/"
+								name:      "ceph-config"
+							}, {
+								mountPath: "/etc/ceph-csi-encryption-kms-config/"
+								name:      "ceph-csi-encryption-kms-config"
+							}, {
+								mountPath:        "/var/lib/kubelet/plugins"
+								mountPropagation: "Bidirectional"
+								name:             "plugin-dir"
+							}, {
+								mountPath:        "/var/lib/kubelet/pods"
+								mountPropagation: "Bidirectional"
+								name:             "mountpoint-dir"
+							}, {
+								mountPath: "/tmp/csi/keys"
+								name:      "keys-tmp-dir"
+							}, {
+								mountPath: "/var/log/ceph"
+								name:      "ceph-logdir"
+							}, {
+								mountPath: "/run/secrets/tokens"
+								name:      "oidc-token"
+								readOnly:  true
+							}]
+						}, {
+							args: ["--v=5", "--csi-address=/csi/csi.sock", "--kubelet-registration-path=/var/lib/kubelet/plugins/rbd.csi.ceph.com/csi.sock", "--automaxprocs=true"]
+							env: [{
+								name: "KUBE_NODE_NAME"
+								valueFrom: fieldRef: fieldPath: "spec.nodeName"
+							}]
+							image:           [if _config.workloads["apps/v1/DaemonSet"]["ceph-csi-rbd/ceph-csi-rbd-nodeplugin"].containers["driver-registrar"].image != _|_ {_config.workloads["apps/v1/DaemonSet"]["ceph-csi-rbd/ceph-csi-rbd-nodeplugin"].containers["driver-registrar"].image}, "registry.k8s.io/sig-storage/csi-node-driver-registrar:v2.16.0@sha256:ab482308a4921e28a6df09a16ab99a457e9af9641ff44fb1be1a690d07ce8b70"][0]
+							imagePullPolicy: "IfNotPresent"
+							name:            "driver-registrar"
+							resources:       (_#ContainerResources & {config: _config.workloads["apps/v1/DaemonSet"]["ceph-csi-rbd/ceph-csi-rbd-nodeplugin"].containers["driver-registrar"], upstream: {}}).out
+							securityContext: {
+								allowPrivilegeEscalation: true
+								privileged:               true
+							}
+							volumeMounts: [{
+								mountPath: "/csi"
+								name:      "socket-dir"
+							}, {
+								mountPath: "/registration"
+								name:      "registration-dir"
+							}]
+						}, {
+							args: ["--type=liveness", "--endpoint=$(CSI_ENDPOINT)", "--metricsport=\(_values.nodeplugin.httpMetrics.containerPort)", "--metricspath=/metrics", "--polltime=60s", "--timeout=3s"]
+							env: [{
+								name:  "CSI_ENDPOINT"
+								value: "unix:///csi/csi.sock"
+							}, {
+								name: "POD_IP"
+								valueFrom: fieldRef: fieldPath: "status.podIP"
+							}]
+							image:           [if _config.workloads["apps/v1/DaemonSet"]["ceph-csi-rbd/ceph-csi-rbd-nodeplugin"].containers["liveness-prometheus"].image != _|_ {_config.workloads["apps/v1/DaemonSet"]["ceph-csi-rbd/ceph-csi-rbd-nodeplugin"].containers["liveness-prometheus"].image}, "quay.io/cephcsi/cephcsi:v3.17.2@sha256:e93b8b689179bf4f5b501563e85780d2bc127b19bd9bbe36c52a6ceb0c51092d"][0]
+							imagePullPolicy: "IfNotPresent"
+							name:            "liveness-prometheus"
+							ports: [{
+								containerPort: _values.nodeplugin.httpMetrics.containerPort
+								name:          "metrics"
+								protocol:      "TCP"
+							}]
+							resources: (_#ContainerResources & {config: _config.workloads["apps/v1/DaemonSet"]["ceph-csi-rbd/ceph-csi-rbd-nodeplugin"].containers["liveness-prometheus"], upstream: {}}).out
+							securityContext: {
+								allowPrivilegeEscalation: true
+								privileged:               true
+							}
+							volumeMounts: [{
+								mountPath: "/csi"
+								name:      "socket-dir"
+							}]
+						}]
+						dnsPolicy:   "ClusterFirstWithHostNet"
+						hostNetwork: true
+						hostPID:     true
+						if _config.workloads["apps/v1/DaemonSet"]["ceph-csi-rbd/ceph-csi-rbd-nodeplugin"].nodeSelector != _|_ {
+							nodeSelector: _config.workloads["apps/v1/DaemonSet"]["ceph-csi-rbd/ceph-csi-rbd-nodeplugin"].nodeSelector
+						}
+						priorityClassName:  "system-node-critical"
+						securityContext:    {}
+						serviceAccountName: "ceph-csi-rbd-nodeplugin"
+						if _config.workloads["apps/v1/DaemonSet"]["ceph-csi-rbd/ceph-csi-rbd-nodeplugin"].tolerations != _|_ {
+							tolerations: _config.workloads["apps/v1/DaemonSet"]["ceph-csi-rbd/ceph-csi-rbd-nodeplugin"].tolerations
+						}
+						volumes: [{
+							hostPath: {
+								path: "/var/lib/kubelet/plugins/rbd.csi.ceph.com"
+								type: "DirectoryOrCreate"
+							}
+							name: "socket-dir"
+						}, {
+							hostPath: {
+								path: "/var/lib/kubelet/plugins_registry"
+								type: "Directory"
+							}
+							name: "registration-dir"
+						}, {
+							hostPath: {
+								path: "/var/lib/kubelet/plugins"
+								type: "Directory"
+							}
+							name: "plugin-dir"
+						}, {
+							hostPath: {
+								path: "/var/lib/kubelet/pods"
+								type: "DirectoryOrCreate"
+							}
+							name: "mountpoint-dir"
+						}, {
+							hostPath: {
+								path: "/var/log/ceph"
+								type: "DirectoryOrCreate"
+							}
+							name: "ceph-logdir"
+						}, {
+							hostPath: path: "/dev"
+							name: "host-dev"
+						}, {
+							hostPath: path: "/run/mount"
+							name: "host-mount"
+						}, {
+							hostPath: path: "/sys"
+							name: "host-sys"
+						}, {
+							hostPath: path: "/etc/selinux"
+							name: "etc-selinux"
+						}, {
+							hostPath: path: "/lib/modules"
+							name: "lib-modules"
+						}, {
+							configMap: name: "ceph-config"
+							name: "ceph-config"
+						}, {
+							configMap: name: "ceph-csi-config"
+							name: "ceph-csi-config"
+						}, {
+							configMap: name: "ceph-csi-encryption-kms-config"
+							name: "ceph-csi-encryption-kms-config"
+						}, {
+							emptyDir: medium: "Memory"
+							name: "keys-tmp-dir"
+						}, {
+							name: "oidc-token"
+							projected: sources: [{
+								serviceAccountToken: {
+									audience:          "ceph-csi-kms"
+									expirationSeconds: 3600
+									path:              "oidc-token"
+								}
+							}]
+						}]
+					}
+				}
+				updateStrategy: type: "RollingUpdate"
 			}
 		}
-		ClusterRole: {
+		"apps/v1/Deployment": "ceph-csi-rbd/ceph-csi-rbd-provisioner": {
+			apiVersion: "apps/v1"
+			kind:       "Deployment"
+			metadata: {
+				labels: {
+					app:       "ceph-csi-rbd"
+					chart:     "ceph-csi-rbd-3.17.2"
+					component: "provisioner"
+					heritage:  "Helm"
+					release:   "ceph-csi-rbd"
+				}
+				name:      "ceph-csi-rbd-provisioner"
+				namespace: "ceph-csi-rbd"
+			}
+			spec: {
+				replicas: [if _config.workloads["apps/v1/Deployment"]["ceph-csi-rbd/ceph-csi-rbd-provisioner"].replicas != _|_ {_config.workloads["apps/v1/Deployment"]["ceph-csi-rbd/ceph-csi-rbd-provisioner"].replicas}, 3][0]
+				selector: matchLabels: {
+					app:       "ceph-csi-rbd"
+					component: "provisioner"
+					release:   "ceph-csi-rbd"
+				}
+				strategy: {
+					rollingUpdate: maxUnavailable: "50%"
+					type: "RollingUpdate"
+				}
+				template: {
+					metadata: labels: {
+						app:       "ceph-csi-rbd"
+						chart:     "ceph-csi-rbd-3.17.2"
+						component: "provisioner"
+						heritage:  "Helm"
+						release:   "ceph-csi-rbd"
+					}
+					spec: {
+						affinity: podAntiAffinity: requiredDuringSchedulingIgnoredDuringExecution: [{
+							labelSelector: matchExpressions: [{
+								key:      "app"
+								operator: "In"
+								values:   ["ceph-csi-rbd"]
+							}, {
+								key:      "component"
+								operator: "In"
+								values:   ["provisioner"]
+							}]
+							topologyKey: "kubernetes.io/hostname"
+						}]
+						containers: [{
+							args: ["--nodeid=$(NODE_ID)", "--type=rbd", "--controllerserver=true", "--automaxprocs=true", "--pidlimit=-1", "--endpoint=$(CSI_ENDPOINT)", "--csi-addons-endpoint=$(CSI_ADDONS_ENDPOINT)", "--v=5", "--drivername=$(DRIVER_NAME)", "--rbdhardmaxclonedepth=8", "--rbdsoftmaxclonedepth=4", "--maxsnapshotsonimage=450", "--minsnapshotsonimage=250", "--setmetadata=true", "--logslowopinterval=30s"]
+							env: [{
+								name: "POD_IP"
+								valueFrom: fieldRef: fieldPath: "status.podIP"
+							}, {
+								name: "POD_NAMESPACE"
+								valueFrom: fieldRef: fieldPath: "metadata.namespace"
+							}, {
+								name:  "DRIVER_NAME"
+								value: "rbd.csi.ceph.com"
+							}, {
+								name: "NODE_ID"
+								valueFrom: fieldRef: fieldPath: "spec.nodeName"
+							}, {
+								name:  "CSI_ENDPOINT"
+								value: "unix:///csi/csi-provisioner.sock"
+							}, {
+								name:  "CSI_ADDONS_ENDPOINT"
+								value: "unix:///csi/csi-addons.sock"
+							}]
+							image:           [if _config.workloads["apps/v1/Deployment"]["ceph-csi-rbd/ceph-csi-rbd-provisioner"].containers["csi-rbdplugin"].image != _|_ {_config.workloads["apps/v1/Deployment"]["ceph-csi-rbd/ceph-csi-rbd-provisioner"].containers["csi-rbdplugin"].image}, "quay.io/cephcsi/cephcsi:v3.17.2@sha256:e93b8b689179bf4f5b501563e85780d2bc127b19bd9bbe36c52a6ceb0c51092d"][0]
+							imagePullPolicy: "IfNotPresent"
+							name:            "csi-rbdplugin"
+							resources:       (_#ContainerResources & {config: _config.workloads["apps/v1/Deployment"]["ceph-csi-rbd/ceph-csi-rbd-provisioner"].containers["csi-rbdplugin"], upstream: {}}).out
+							volumeMounts: [{
+								mountPath: "/csi"
+								name:      "socket-dir"
+							}, {
+								mountPath: "/dev"
+								name:      "host-dev"
+							}, {
+								mountPath: "/sys"
+								name:      "host-sys"
+							}, {
+								mountPath: "/lib/modules"
+								name:      "lib-modules"
+								readOnly:  true
+							}, {
+								mountPath: "/etc/ceph-csi-config/"
+								name:      "ceph-csi-config"
+							}, {
+								mountPath: "/etc/ceph/"
+								name:      "ceph-config"
+							}, {
+								mountPath: "/etc/ceph-csi-encryption-kms-config/"
+								name:      "ceph-csi-encryption-kms-config"
+							}, {
+								mountPath: "/tmp/csi/keys"
+								name:      "keys-tmp-dir"
+							}, {
+								mountPath: "/run/secrets/tokens"
+								name:      "oidc-token"
+								readOnly:  true
+							}]
+						}, {
+							args: ["--csi-address=$(ADDRESS)", "--v=1", "--timeout=60s", "--leader-election=true", "--retry-interval-start=500ms", "--default-fstype=ext4", "--extra-create-metadata=true", "--automaxprocs=true", "--prevent-volume-mode-conversion=true", "--immediate-topology=false"]
+							env: [{
+								name:  "ADDRESS"
+								value: "unix:///csi/csi-provisioner.sock"
+							}]
+							image:           [if _config.workloads["apps/v1/Deployment"]["ceph-csi-rbd/ceph-csi-rbd-provisioner"].containers["csi-provisioner"].image != _|_ {_config.workloads["apps/v1/Deployment"]["ceph-csi-rbd/ceph-csi-rbd-provisioner"].containers["csi-provisioner"].image}, "registry.k8s.io/sig-storage/csi-provisioner:v6.2.0@sha256:6be9f63ca4caa6c46aae55aa372500949d8a21473d72f819da1f746076b32d4e"][0]
+							imagePullPolicy: "IfNotPresent"
+							name:            "csi-provisioner"
+							resources:       (_#ContainerResources & {config: _config.workloads["apps/v1/Deployment"]["ceph-csi-rbd/ceph-csi-rbd-provisioner"].containers["csi-provisioner"], upstream: {}}).out
+							volumeMounts: [{
+								mountPath: "/csi"
+								name:      "socket-dir"
+							}]
+						}, {
+							args: ["--v=1", "--csi-address=$(ADDRESS)", "--timeout=60s", "--leader-election", "--retry-interval-start=500ms", "--handle-volume-inuse-error=false", "--feature-gates=RecoverVolumeExpansionFailure=true", "--automaxprocs=true"]
+							env: [{
+								name:  "ADDRESS"
+								value: "unix:///csi/csi-provisioner.sock"
+							}]
+							image:           [if _config.workloads["apps/v1/Deployment"]["ceph-csi-rbd/ceph-csi-rbd-provisioner"].containers["csi-resizer"].image != _|_ {_config.workloads["apps/v1/Deployment"]["ceph-csi-rbd/ceph-csi-rbd-provisioner"].containers["csi-resizer"].image}, "registry.k8s.io/sig-storage/csi-resizer:v2.1.0@sha256:589e525cddef6d768e68da1f0bc9ffd0a24bf3add3dd010648eb7189976fde79"][0]
+							imagePullPolicy: "IfNotPresent"
+							name:            "csi-resizer"
+							resources:       (_#ContainerResources & {config: _config.workloads["apps/v1/Deployment"]["ceph-csi-rbd/ceph-csi-rbd-provisioner"].containers["csi-resizer"], upstream: {}}).out
+							volumeMounts: [{
+								mountPath: "/csi"
+								name:      "socket-dir"
+							}]
+						}, {
+							args: ["--automaxprocs=true", "--v=1", "--csi-address=$(ADDRESS)", "--leader-election=true", "--retry-interval-start=500ms", "--default-fstype=ext4"]
+							env: [{
+								name:  "ADDRESS"
+								value: "unix:///csi/csi-provisioner.sock"
+							}]
+							image:           [if _config.workloads["apps/v1/Deployment"]["ceph-csi-rbd/ceph-csi-rbd-provisioner"].containers["csi-attacher"].image != _|_ {_config.workloads["apps/v1/Deployment"]["ceph-csi-rbd/ceph-csi-rbd-provisioner"].containers["csi-attacher"].image}, "registry.k8s.io/sig-storage/csi-attacher:v4.11.0@sha256:b74b05b39501565022883fc128002b4cb857a7bb6c858606bcb3fdedba0b0b80"][0]
+							imagePullPolicy: "IfNotPresent"
+							name:            "csi-attacher"
+							resources:       (_#ContainerResources & {config: _config.workloads["apps/v1/Deployment"]["ceph-csi-rbd/ceph-csi-rbd-provisioner"].containers["csi-attacher"], upstream: {}}).out
+							volumeMounts: [{
+								mountPath: "/csi"
+								name:      "socket-dir"
+							}]
+						}, {
+							args: ["--type=controller", "--v=5", "--drivername=$(DRIVER_NAME)", "--drivernamespace=$(DRIVER_NAMESPACE)", "--setmetadata=true"]
+							env: [{
+								name: "DRIVER_NAMESPACE"
+								valueFrom: fieldRef: fieldPath: "metadata.namespace"
+							}, {
+								name:  "DRIVER_NAME"
+								value: "rbd.csi.ceph.com"
+							}]
+							image:           [if _config.workloads["apps/v1/Deployment"]["ceph-csi-rbd/ceph-csi-rbd-provisioner"].containers["csi-rbdplugin-controller"].image != _|_ {_config.workloads["apps/v1/Deployment"]["ceph-csi-rbd/ceph-csi-rbd-provisioner"].containers["csi-rbdplugin-controller"].image}, "quay.io/cephcsi/cephcsi:v3.17.2@sha256:e93b8b689179bf4f5b501563e85780d2bc127b19bd9bbe36c52a6ceb0c51092d"][0]
+							imagePullPolicy: "IfNotPresent"
+							name:            "csi-rbdplugin-controller"
+							resources:       (_#ContainerResources & {config: _config.workloads["apps/v1/Deployment"]["ceph-csi-rbd/ceph-csi-rbd-provisioner"].containers["csi-rbdplugin-controller"], upstream: {}}).out
+							volumeMounts: [{
+								mountPath: "/etc/ceph-csi-config/"
+								name:      "ceph-csi-config"
+							}, {
+								mountPath: "/tmp/csi/keys"
+								name:      "keys-tmp-dir"
+							}, {
+								mountPath: "/etc/ceph/"
+								name:      "ceph-config"
+							}]
+						}, {
+							args: ["--type=liveness", "--endpoint=$(CSI_ENDPOINT)", "--metricsport=8080", "--metricspath=/metrics", "--polltime=60s", "--timeout=3s"]
+							env: [{
+								name:  "CSI_ENDPOINT"
+								value: "unix:///csi/csi-provisioner.sock"
+							}, {
+								name: "POD_IP"
+								valueFrom: fieldRef: fieldPath: "status.podIP"
+							}]
+							image:           [if _config.workloads["apps/v1/Deployment"]["ceph-csi-rbd/ceph-csi-rbd-provisioner"].containers["liveness-prometheus"].image != _|_ {_config.workloads["apps/v1/Deployment"]["ceph-csi-rbd/ceph-csi-rbd-provisioner"].containers["liveness-prometheus"].image}, "quay.io/cephcsi/cephcsi:v3.17.2@sha256:e93b8b689179bf4f5b501563e85780d2bc127b19bd9bbe36c52a6ceb0c51092d"][0]
+							imagePullPolicy: "IfNotPresent"
+							name:            "liveness-prometheus"
+							ports: [{
+								containerPort: 8080
+								name:          "metrics"
+								protocol:      "TCP"
+							}]
+							resources: (_#ContainerResources & {config: _config.workloads["apps/v1/Deployment"]["ceph-csi-rbd/ceph-csi-rbd-provisioner"].containers["liveness-prometheus"], upstream: {}}).out
+							volumeMounts: [{
+								mountPath: "/csi"
+								name:      "socket-dir"
+							}]
+						}]
+						hostNetwork: false
+						if _config.workloads["apps/v1/Deployment"]["ceph-csi-rbd/ceph-csi-rbd-provisioner"].nodeSelector != _|_ {
+							nodeSelector: _config.workloads["apps/v1/Deployment"]["ceph-csi-rbd/ceph-csi-rbd-provisioner"].nodeSelector
+						}
+						priorityClassName:  "system-cluster-critical"
+						securityContext:    {}
+						serviceAccountName: "ceph-csi-rbd-provisioner"
+						if _config.workloads["apps/v1/Deployment"]["ceph-csi-rbd/ceph-csi-rbd-provisioner"].tolerations != _|_ {
+							tolerations: _config.workloads["apps/v1/Deployment"]["ceph-csi-rbd/ceph-csi-rbd-provisioner"].tolerations
+						}
+						volumes: [{
+							emptyDir: medium: "Memory"
+							name: "socket-dir"
+						}, {
+							hostPath: path: "/dev"
+							name: "host-dev"
+						}, {
+							hostPath: path: "/sys"
+							name: "host-sys"
+						}, {
+							hostPath: path: "/lib/modules"
+							name: "lib-modules"
+						}, {
+							configMap: name: "ceph-config"
+							name: "ceph-config"
+						}, {
+							configMap: name: "ceph-csi-config"
+							name: "ceph-csi-config"
+						}, {
+							configMap: name: "ceph-csi-encryption-kms-config"
+							name: "ceph-csi-encryption-kms-config"
+						}, {
+							emptyDir: medium: "Memory"
+							name: "keys-tmp-dir"
+						}, {
+							name: "oidc-token"
+							projected: sources: [{
+								serviceAccountToken: {
+									audience:          "ceph-csi-kms"
+									expirationSeconds: 3600
+									path:              "oidc-token"
+								}
+							}]
+						}]
+					}
+				}
+			}
+		}
+		"rbac.authorization.k8s.io/v1/ClusterRole": {
 			"ceph-csi-rbd-nodeplugin": {
 				apiVersion: "rbac.authorization.k8s.io/v1"
 				kind:       "ClusterRole"
@@ -272,7 +729,7 @@ package ceph_csi_rbd
 				}]
 			}
 		}
-		ClusterRoleBinding: {
+		"rbac.authorization.k8s.io/v1/ClusterRoleBinding": {
 			"ceph-csi-rbd-nodeplugin": {
 				apiVersion: "rbac.authorization.k8s.io/v1"
 				kind:       "ClusterRoleBinding"
@@ -322,7 +779,106 @@ package ceph_csi_rbd
 				}]
 			}
 		}
-		ConfigMap: {
+		"rbac.authorization.k8s.io/v1/Role": "ceph-csi-rbd/ceph-csi-rbd-provisioner": {
+			apiVersion: "rbac.authorization.k8s.io/v1"
+			kind:       "Role"
+			metadata: {
+				labels: {
+					app:       "ceph-csi-rbd"
+					chart:     "ceph-csi-rbd-3.17.2"
+					component: "provisioner"
+					heritage:  "Helm"
+					release:   "ceph-csi-rbd"
+				}
+				name:      "ceph-csi-rbd-provisioner"
+				namespace: "ceph-csi-rbd"
+			}
+			rules: [{
+				apiGroups: [""]
+				resources: ["configmaps"]
+				verbs:     ["get", "list", "watch", "create", "update", "delete"]
+			}, {
+				apiGroups: ["coordination.k8s.io"]
+				resources: ["leases"]
+				verbs:     ["get", "watch", "list", "delete", "update", "create"]
+			}]
+		}
+		"rbac.authorization.k8s.io/v1/RoleBinding": "ceph-csi-rbd/ceph-csi-rbd-provisioner": {
+			apiVersion: "rbac.authorization.k8s.io/v1"
+			kind:       "RoleBinding"
+			metadata: {
+				labels: {
+					app:       "ceph-csi-rbd"
+					chart:     "ceph-csi-rbd-3.17.2"
+					component: "provisioner"
+					heritage:  "Helm"
+					release:   "ceph-csi-rbd"
+				}
+				name:      "ceph-csi-rbd-provisioner"
+				namespace: "ceph-csi-rbd"
+			}
+			roleRef: {
+				apiGroup: "rbac.authorization.k8s.io"
+				kind:     "Role"
+				name:     "ceph-csi-rbd-provisioner"
+			}
+			subjects: [{
+				kind:      "ServiceAccount"
+				name:      "ceph-csi-rbd-provisioner"
+				namespace: "ceph-csi-rbd"
+			}]
+		}
+		"storage.k8s.io/v1/CSIDriver": "rbd.csi.ceph.com": {
+			apiVersion: "storage.k8s.io/v1"
+			kind:       "CSIDriver"
+			metadata: {
+				labels: {
+					app:      "ceph-csi-rbd"
+					chart:    "ceph-csi-rbd-3.17.2"
+					heritage: "Helm"
+					release:  "ceph-csi-rbd"
+				}
+				name: "rbd.csi.ceph.com"
+			}
+			spec: {
+				attachRequired: true
+				fsGroupPolicy:  "File"
+				podInfoOnMount: true
+				seLinuxMount:   true
+			}
+		}
+		"storage.k8s.io/v1/StorageClass": "ceph-rbd": {
+			allowVolumeExpansion: true
+			apiVersion:           "storage.k8s.io/v1"
+			kind:                 "StorageClass"
+			metadata: {
+				annotations: "storageclass.kubernetes.io/is-default-class": "true"
+				labels: {
+					app:      "ceph-csi-rbd"
+					chart:    "ceph-csi-rbd-3.17.2"
+					heritage: "Helm"
+					release:  "ceph-csi-rbd"
+				}
+				name: "ceph-rbd"
+			}
+			parameters: {
+				clusterID:                                                _values.storageClass.clusterID
+				"csi.storage.k8s.io/controller-expand-secret-name":       "csi-rbd-secret"
+				"csi.storage.k8s.io/controller-expand-secret-namespace":  "ceph-csi-rbd"
+				"csi.storage.k8s.io/controller-publish-secret-name":      "csi-rbd-secret"
+				"csi.storage.k8s.io/controller-publish-secret-namespace": "ceph-csi-rbd"
+				"csi.storage.k8s.io/fstype":                              "ext4"
+				"csi.storage.k8s.io/node-stage-secret-name":              "csi-rbd-secret"
+				"csi.storage.k8s.io/node-stage-secret-namespace":         "ceph-csi-rbd"
+				"csi.storage.k8s.io/provisioner-secret-name":             "csi-rbd-secret"
+				"csi.storage.k8s.io/provisioner-secret-namespace":        "ceph-csi-rbd"
+				imageFeatures:                                            "layering,exclusive-lock,object-map,fast-diff"
+				pool:                                                     _values.storageClass.pool
+			}
+			provisioner:   "rbd.csi.ceph.com"
+			reclaimPolicy: "Delete"
+		}
+		"v1/ConfigMap": {
 			"ceph-csi-rbd/ceph-config": {
 				apiVersion: "v1"
 				data: {
@@ -377,483 +933,7 @@ package ceph_csi_rbd
 				}
 			}
 		}
-		DaemonSet: "ceph-csi-rbd/ceph-csi-rbd-nodeplugin": {
-			apiVersion: "apps/v1"
-			kind:       "DaemonSet"
-			metadata: {
-				labels: {
-					app:       "ceph-csi-rbd"
-					chart:     "ceph-csi-rbd-3.17.2"
-					component: "nodeplugin"
-					heritage:  "Helm"
-					release:   "ceph-csi-rbd"
-				}
-				name:      "ceph-csi-rbd-nodeplugin"
-				namespace: "ceph-csi-rbd"
-			}
-			spec: {
-				selector: matchLabels: {
-					app:       "ceph-csi-rbd"
-					component: "nodeplugin"
-					release:   "ceph-csi-rbd"
-				}
-				template: {
-					metadata: labels: {
-						app:       "ceph-csi-rbd"
-						chart:     "ceph-csi-rbd-3.17.2"
-						component: "nodeplugin"
-						heritage:  "Helm"
-						release:   "ceph-csi-rbd"
-					}
-					spec: {
-						containers: [{
-							args: ["--nodeid=$(NODE_ID)", "--pluginpath=/var/lib/kubelet/plugins", "--stagingpath=/var/lib/kubelet/plugins/kubernetes.io/csi/", "--type=rbd", "--nodeserver=true", "--automaxprocs=true", "--pidlimit=-1", "--endpoint=$(CSI_ENDPOINT)", "--csi-addons-endpoint=$(CSI_ADDONS_ENDPOINT)", "--v=5", "--drivername=$(DRIVER_NAME)", "--enable-read-affinity=false", "--logslowopinterval=30s"]
-							env: [{
-								name: "POD_IP"
-								valueFrom: fieldRef: fieldPath: "status.podIP"
-							}, {
-								name: "POD_NAMESPACE"
-								valueFrom: fieldRef: fieldPath: "metadata.namespace"
-							}, {
-								name:  "DRIVER_NAME"
-								value: "rbd.csi.ceph.com"
-							}, {
-								name: "NODE_ID"
-								valueFrom: fieldRef: fieldPath: "spec.nodeName"
-							}, {
-								name:  "CSI_ENDPOINT"
-								value: "unix:///csi/csi.sock"
-							}, {
-								name:  "CSI_ADDONS_ENDPOINT"
-								value: "unix:///csi/csi-addons.sock"
-							}]
-							image:           [if _config.workloads["DaemonSet/ceph-csi-rbd-nodeplugin"].containers["csi-rbdplugin"].image != _|_ {_config.workloads["DaemonSet/ceph-csi-rbd-nodeplugin"].containers["csi-rbdplugin"].image}, "quay.io/cephcsi/cephcsi:v3.17.2@sha256:e93b8b689179bf4f5b501563e85780d2bc127b19bd9bbe36c52a6ceb0c51092d"][0]
-							imagePullPolicy: "IfNotPresent"
-							name:            "csi-rbdplugin"
-							resources:       (_#ContainerResources & {config: _config.workloads["DaemonSet/ceph-csi-rbd-nodeplugin"].containers["csi-rbdplugin"], upstream: {}}).out
-							securityContext: {
-								allowPrivilegeEscalation: true
-								capabilities: add: ["SYS_ADMIN"]
-								privileged: true
-							}
-							volumeMounts: [{
-								mountPath: "/csi"
-								name:      "socket-dir"
-							}, {
-								mountPath: "/dev"
-								name:      "host-dev"
-							}, {
-								mountPath: "/run/mount"
-								name:      "host-mount"
-							}, {
-								mountPath: "/sys"
-								name:      "host-sys"
-							}, {
-								mountPath: "/etc/selinux"
-								name:      "etc-selinux"
-								readOnly:  true
-							}, {
-								mountPath: "/lib/modules"
-								name:      "lib-modules"
-								readOnly:  true
-							}, {
-								mountPath: "/etc/ceph-csi-config/"
-								name:      "ceph-csi-config"
-							}, {
-								mountPath: "/etc/ceph/"
-								name:      "ceph-config"
-							}, {
-								mountPath: "/etc/ceph-csi-encryption-kms-config/"
-								name:      "ceph-csi-encryption-kms-config"
-							}, {
-								mountPath:        "/var/lib/kubelet/plugins"
-								mountPropagation: "Bidirectional"
-								name:             "plugin-dir"
-							}, {
-								mountPath:        "/var/lib/kubelet/pods"
-								mountPropagation: "Bidirectional"
-								name:             "mountpoint-dir"
-							}, {
-								mountPath: "/tmp/csi/keys"
-								name:      "keys-tmp-dir"
-							}, {
-								mountPath: "/var/log/ceph"
-								name:      "ceph-logdir"
-							}, {
-								mountPath: "/run/secrets/tokens"
-								name:      "oidc-token"
-								readOnly:  true
-							}]
-						}, {
-							args: ["--v=5", "--csi-address=/csi/csi.sock", "--kubelet-registration-path=/var/lib/kubelet/plugins/rbd.csi.ceph.com/csi.sock", "--automaxprocs=true"]
-							env: [{
-								name: "KUBE_NODE_NAME"
-								valueFrom: fieldRef: fieldPath: "spec.nodeName"
-							}]
-							image:           [if _config.workloads["DaemonSet/ceph-csi-rbd-nodeplugin"].containers["driver-registrar"].image != _|_ {_config.workloads["DaemonSet/ceph-csi-rbd-nodeplugin"].containers["driver-registrar"].image}, "registry.k8s.io/sig-storage/csi-node-driver-registrar:v2.16.0@sha256:ab482308a4921e28a6df09a16ab99a457e9af9641ff44fb1be1a690d07ce8b70"][0]
-							imagePullPolicy: "IfNotPresent"
-							name:            "driver-registrar"
-							resources:       (_#ContainerResources & {config: _config.workloads["DaemonSet/ceph-csi-rbd-nodeplugin"].containers["driver-registrar"], upstream: {}}).out
-							securityContext: {
-								allowPrivilegeEscalation: true
-								privileged:               true
-							}
-							volumeMounts: [{
-								mountPath: "/csi"
-								name:      "socket-dir"
-							}, {
-								mountPath: "/registration"
-								name:      "registration-dir"
-							}]
-						}, {
-							args: ["--type=liveness", "--endpoint=$(CSI_ENDPOINT)", "--metricsport=\(_values.nodeplugin.httpMetrics.containerPort)", "--metricspath=/metrics", "--polltime=60s", "--timeout=3s"]
-							env: [{
-								name:  "CSI_ENDPOINT"
-								value: "unix:///csi/csi.sock"
-							}, {
-								name: "POD_IP"
-								valueFrom: fieldRef: fieldPath: "status.podIP"
-							}]
-							image:           [if _config.workloads["DaemonSet/ceph-csi-rbd-nodeplugin"].containers["liveness-prometheus"].image != _|_ {_config.workloads["DaemonSet/ceph-csi-rbd-nodeplugin"].containers["liveness-prometheus"].image}, "quay.io/cephcsi/cephcsi:v3.17.2@sha256:e93b8b689179bf4f5b501563e85780d2bc127b19bd9bbe36c52a6ceb0c51092d"][0]
-							imagePullPolicy: "IfNotPresent"
-							name:            "liveness-prometheus"
-							ports: [{
-								containerPort: _values.nodeplugin.httpMetrics.containerPort
-								name:          "metrics"
-								protocol:      "TCP"
-							}]
-							resources: (_#ContainerResources & {config: _config.workloads["DaemonSet/ceph-csi-rbd-nodeplugin"].containers["liveness-prometheus"], upstream: {}}).out
-							securityContext: {
-								allowPrivilegeEscalation: true
-								privileged:               true
-							}
-							volumeMounts: [{
-								mountPath: "/csi"
-								name:      "socket-dir"
-							}]
-						}]
-						dnsPolicy:   "ClusterFirstWithHostNet"
-						hostNetwork: true
-						hostPID:     true
-						if _config.workloads["DaemonSet/ceph-csi-rbd-nodeplugin"].nodeSelector != _|_ {
-							nodeSelector: _config.workloads["DaemonSet/ceph-csi-rbd-nodeplugin"].nodeSelector
-						}
-						priorityClassName:  "system-node-critical"
-						securityContext:    {}
-						serviceAccountName: "ceph-csi-rbd-nodeplugin"
-						if _config.workloads["DaemonSet/ceph-csi-rbd-nodeplugin"].tolerations != _|_ {
-							tolerations: _config.workloads["DaemonSet/ceph-csi-rbd-nodeplugin"].tolerations
-						}
-						volumes: [{
-							hostPath: {
-								path: "/var/lib/kubelet/plugins/rbd.csi.ceph.com"
-								type: "DirectoryOrCreate"
-							}
-							name: "socket-dir"
-						}, {
-							hostPath: {
-								path: "/var/lib/kubelet/plugins_registry"
-								type: "Directory"
-							}
-							name: "registration-dir"
-						}, {
-							hostPath: {
-								path: "/var/lib/kubelet/plugins"
-								type: "Directory"
-							}
-							name: "plugin-dir"
-						}, {
-							hostPath: {
-								path: "/var/lib/kubelet/pods"
-								type: "DirectoryOrCreate"
-							}
-							name: "mountpoint-dir"
-						}, {
-							hostPath: {
-								path: "/var/log/ceph"
-								type: "DirectoryOrCreate"
-							}
-							name: "ceph-logdir"
-						}, {
-							hostPath: path: "/dev"
-							name: "host-dev"
-						}, {
-							hostPath: path: "/run/mount"
-							name: "host-mount"
-						}, {
-							hostPath: path: "/sys"
-							name: "host-sys"
-						}, {
-							hostPath: path: "/etc/selinux"
-							name: "etc-selinux"
-						}, {
-							hostPath: path: "/lib/modules"
-							name: "lib-modules"
-						}, {
-							configMap: name: "ceph-config"
-							name: "ceph-config"
-						}, {
-							configMap: name: "ceph-csi-config"
-							name: "ceph-csi-config"
-						}, {
-							configMap: name: "ceph-csi-encryption-kms-config"
-							name: "ceph-csi-encryption-kms-config"
-						}, {
-							emptyDir: medium: "Memory"
-							name: "keys-tmp-dir"
-						}, {
-							name: "oidc-token"
-							projected: sources: [{
-								serviceAccountToken: {
-									audience:          "ceph-csi-kms"
-									expirationSeconds: 3600
-									path:              "oidc-token"
-								}
-							}]
-						}]
-					}
-				}
-				updateStrategy: type: "RollingUpdate"
-			}
-		}
-		Deployment: "ceph-csi-rbd/ceph-csi-rbd-provisioner": {
-			apiVersion: "apps/v1"
-			kind:       "Deployment"
-			metadata: {
-				labels: {
-					app:       "ceph-csi-rbd"
-					chart:     "ceph-csi-rbd-3.17.2"
-					component: "provisioner"
-					heritage:  "Helm"
-					release:   "ceph-csi-rbd"
-				}
-				name:      "ceph-csi-rbd-provisioner"
-				namespace: "ceph-csi-rbd"
-			}
-			spec: {
-				replicas: [if _config.workloads["Deployment/ceph-csi-rbd-provisioner"].replicas != _|_ {_config.workloads["Deployment/ceph-csi-rbd-provisioner"].replicas}, 3][0]
-				selector: matchLabels: {
-					app:       "ceph-csi-rbd"
-					component: "provisioner"
-					release:   "ceph-csi-rbd"
-				}
-				strategy: {
-					rollingUpdate: maxUnavailable: "50%"
-					type: "RollingUpdate"
-				}
-				template: {
-					metadata: labels: {
-						app:       "ceph-csi-rbd"
-						chart:     "ceph-csi-rbd-3.17.2"
-						component: "provisioner"
-						heritage:  "Helm"
-						release:   "ceph-csi-rbd"
-					}
-					spec: {
-						affinity: podAntiAffinity: requiredDuringSchedulingIgnoredDuringExecution: [{
-							labelSelector: matchExpressions: [{
-								key:      "app"
-								operator: "In"
-								values:   ["ceph-csi-rbd"]
-							}, {
-								key:      "component"
-								operator: "In"
-								values:   ["provisioner"]
-							}]
-							topologyKey: "kubernetes.io/hostname"
-						}]
-						containers: [{
-							args: ["--nodeid=$(NODE_ID)", "--type=rbd", "--controllerserver=true", "--automaxprocs=true", "--pidlimit=-1", "--endpoint=$(CSI_ENDPOINT)", "--csi-addons-endpoint=$(CSI_ADDONS_ENDPOINT)", "--v=5", "--drivername=$(DRIVER_NAME)", "--rbdhardmaxclonedepth=8", "--rbdsoftmaxclonedepth=4", "--maxsnapshotsonimage=450", "--minsnapshotsonimage=250", "--setmetadata=true", "--logslowopinterval=30s"]
-							env: [{
-								name: "POD_IP"
-								valueFrom: fieldRef: fieldPath: "status.podIP"
-							}, {
-								name: "POD_NAMESPACE"
-								valueFrom: fieldRef: fieldPath: "metadata.namespace"
-							}, {
-								name:  "DRIVER_NAME"
-								value: "rbd.csi.ceph.com"
-							}, {
-								name: "NODE_ID"
-								valueFrom: fieldRef: fieldPath: "spec.nodeName"
-							}, {
-								name:  "CSI_ENDPOINT"
-								value: "unix:///csi/csi-provisioner.sock"
-							}, {
-								name:  "CSI_ADDONS_ENDPOINT"
-								value: "unix:///csi/csi-addons.sock"
-							}]
-							image:           [if _config.workloads["Deployment/ceph-csi-rbd-provisioner"].containers["csi-rbdplugin"].image != _|_ {_config.workloads["Deployment/ceph-csi-rbd-provisioner"].containers["csi-rbdplugin"].image}, "quay.io/cephcsi/cephcsi:v3.17.2@sha256:e93b8b689179bf4f5b501563e85780d2bc127b19bd9bbe36c52a6ceb0c51092d"][0]
-							imagePullPolicy: "IfNotPresent"
-							name:            "csi-rbdplugin"
-							resources:       (_#ContainerResources & {config: _config.workloads["Deployment/ceph-csi-rbd-provisioner"].containers["csi-rbdplugin"], upstream: {}}).out
-							volumeMounts: [{
-								mountPath: "/csi"
-								name:      "socket-dir"
-							}, {
-								mountPath: "/dev"
-								name:      "host-dev"
-							}, {
-								mountPath: "/sys"
-								name:      "host-sys"
-							}, {
-								mountPath: "/lib/modules"
-								name:      "lib-modules"
-								readOnly:  true
-							}, {
-								mountPath: "/etc/ceph-csi-config/"
-								name:      "ceph-csi-config"
-							}, {
-								mountPath: "/etc/ceph/"
-								name:      "ceph-config"
-							}, {
-								mountPath: "/etc/ceph-csi-encryption-kms-config/"
-								name:      "ceph-csi-encryption-kms-config"
-							}, {
-								mountPath: "/tmp/csi/keys"
-								name:      "keys-tmp-dir"
-							}, {
-								mountPath: "/run/secrets/tokens"
-								name:      "oidc-token"
-								readOnly:  true
-							}]
-						}, {
-							args: ["--csi-address=$(ADDRESS)", "--v=1", "--timeout=60s", "--leader-election=true", "--retry-interval-start=500ms", "--default-fstype=ext4", "--extra-create-metadata=true", "--automaxprocs=true", "--prevent-volume-mode-conversion=true", "--immediate-topology=false"]
-							env: [{
-								name:  "ADDRESS"
-								value: "unix:///csi/csi-provisioner.sock"
-							}]
-							image:           [if _config.workloads["Deployment/ceph-csi-rbd-provisioner"].containers["csi-provisioner"].image != _|_ {_config.workloads["Deployment/ceph-csi-rbd-provisioner"].containers["csi-provisioner"].image}, "registry.k8s.io/sig-storage/csi-provisioner:v6.2.0@sha256:6be9f63ca4caa6c46aae55aa372500949d8a21473d72f819da1f746076b32d4e"][0]
-							imagePullPolicy: "IfNotPresent"
-							name:            "csi-provisioner"
-							resources:       (_#ContainerResources & {config: _config.workloads["Deployment/ceph-csi-rbd-provisioner"].containers["csi-provisioner"], upstream: {}}).out
-							volumeMounts: [{
-								mountPath: "/csi"
-								name:      "socket-dir"
-							}]
-						}, {
-							args: ["--v=1", "--csi-address=$(ADDRESS)", "--timeout=60s", "--leader-election", "--retry-interval-start=500ms", "--handle-volume-inuse-error=false", "--feature-gates=RecoverVolumeExpansionFailure=true", "--automaxprocs=true"]
-							env: [{
-								name:  "ADDRESS"
-								value: "unix:///csi/csi-provisioner.sock"
-							}]
-							image:           [if _config.workloads["Deployment/ceph-csi-rbd-provisioner"].containers["csi-resizer"].image != _|_ {_config.workloads["Deployment/ceph-csi-rbd-provisioner"].containers["csi-resizer"].image}, "registry.k8s.io/sig-storage/csi-resizer:v2.1.0@sha256:589e525cddef6d768e68da1f0bc9ffd0a24bf3add3dd010648eb7189976fde79"][0]
-							imagePullPolicy: "IfNotPresent"
-							name:            "csi-resizer"
-							resources:       (_#ContainerResources & {config: _config.workloads["Deployment/ceph-csi-rbd-provisioner"].containers["csi-resizer"], upstream: {}}).out
-							volumeMounts: [{
-								mountPath: "/csi"
-								name:      "socket-dir"
-							}]
-						}, {
-							args: ["--automaxprocs=true", "--v=1", "--csi-address=$(ADDRESS)", "--leader-election=true", "--retry-interval-start=500ms", "--default-fstype=ext4"]
-							env: [{
-								name:  "ADDRESS"
-								value: "unix:///csi/csi-provisioner.sock"
-							}]
-							image:           [if _config.workloads["Deployment/ceph-csi-rbd-provisioner"].containers["csi-attacher"].image != _|_ {_config.workloads["Deployment/ceph-csi-rbd-provisioner"].containers["csi-attacher"].image}, "registry.k8s.io/sig-storage/csi-attacher:v4.11.0@sha256:b74b05b39501565022883fc128002b4cb857a7bb6c858606bcb3fdedba0b0b80"][0]
-							imagePullPolicy: "IfNotPresent"
-							name:            "csi-attacher"
-							resources:       (_#ContainerResources & {config: _config.workloads["Deployment/ceph-csi-rbd-provisioner"].containers["csi-attacher"], upstream: {}}).out
-							volumeMounts: [{
-								mountPath: "/csi"
-								name:      "socket-dir"
-							}]
-						}, {
-							args: ["--type=controller", "--v=5", "--drivername=$(DRIVER_NAME)", "--drivernamespace=$(DRIVER_NAMESPACE)", "--setmetadata=true"]
-							env: [{
-								name: "DRIVER_NAMESPACE"
-								valueFrom: fieldRef: fieldPath: "metadata.namespace"
-							}, {
-								name:  "DRIVER_NAME"
-								value: "rbd.csi.ceph.com"
-							}]
-							image:           [if _config.workloads["Deployment/ceph-csi-rbd-provisioner"].containers["csi-rbdplugin-controller"].image != _|_ {_config.workloads["Deployment/ceph-csi-rbd-provisioner"].containers["csi-rbdplugin-controller"].image}, "quay.io/cephcsi/cephcsi:v3.17.2@sha256:e93b8b689179bf4f5b501563e85780d2bc127b19bd9bbe36c52a6ceb0c51092d"][0]
-							imagePullPolicy: "IfNotPresent"
-							name:            "csi-rbdplugin-controller"
-							resources:       (_#ContainerResources & {config: _config.workloads["Deployment/ceph-csi-rbd-provisioner"].containers["csi-rbdplugin-controller"], upstream: {}}).out
-							volumeMounts: [{
-								mountPath: "/etc/ceph-csi-config/"
-								name:      "ceph-csi-config"
-							}, {
-								mountPath: "/tmp/csi/keys"
-								name:      "keys-tmp-dir"
-							}, {
-								mountPath: "/etc/ceph/"
-								name:      "ceph-config"
-							}]
-						}, {
-							args: ["--type=liveness", "--endpoint=$(CSI_ENDPOINT)", "--metricsport=8080", "--metricspath=/metrics", "--polltime=60s", "--timeout=3s"]
-							env: [{
-								name:  "CSI_ENDPOINT"
-								value: "unix:///csi/csi-provisioner.sock"
-							}, {
-								name: "POD_IP"
-								valueFrom: fieldRef: fieldPath: "status.podIP"
-							}]
-							image:           [if _config.workloads["Deployment/ceph-csi-rbd-provisioner"].containers["liveness-prometheus"].image != _|_ {_config.workloads["Deployment/ceph-csi-rbd-provisioner"].containers["liveness-prometheus"].image}, "quay.io/cephcsi/cephcsi:v3.17.2@sha256:e93b8b689179bf4f5b501563e85780d2bc127b19bd9bbe36c52a6ceb0c51092d"][0]
-							imagePullPolicy: "IfNotPresent"
-							name:            "liveness-prometheus"
-							ports: [{
-								containerPort: 8080
-								name:          "metrics"
-								protocol:      "TCP"
-							}]
-							resources: (_#ContainerResources & {config: _config.workloads["Deployment/ceph-csi-rbd-provisioner"].containers["liveness-prometheus"], upstream: {}}).out
-							volumeMounts: [{
-								mountPath: "/csi"
-								name:      "socket-dir"
-							}]
-						}]
-						hostNetwork: false
-						if _config.workloads["Deployment/ceph-csi-rbd-provisioner"].nodeSelector != _|_ {
-							nodeSelector: _config.workloads["Deployment/ceph-csi-rbd-provisioner"].nodeSelector
-						}
-						priorityClassName:  "system-cluster-critical"
-						securityContext:    {}
-						serviceAccountName: "ceph-csi-rbd-provisioner"
-						if _config.workloads["Deployment/ceph-csi-rbd-provisioner"].tolerations != _|_ {
-							tolerations: _config.workloads["Deployment/ceph-csi-rbd-provisioner"].tolerations
-						}
-						volumes: [{
-							emptyDir: medium: "Memory"
-							name: "socket-dir"
-						}, {
-							hostPath: path: "/dev"
-							name: "host-dev"
-						}, {
-							hostPath: path: "/sys"
-							name: "host-sys"
-						}, {
-							hostPath: path: "/lib/modules"
-							name: "lib-modules"
-						}, {
-							configMap: name: "ceph-config"
-							name: "ceph-config"
-						}, {
-							configMap: name: "ceph-csi-config"
-							name: "ceph-csi-config"
-						}, {
-							configMap: name: "ceph-csi-encryption-kms-config"
-							name: "ceph-csi-encryption-kms-config"
-						}, {
-							emptyDir: medium: "Memory"
-							name: "keys-tmp-dir"
-						}, {
-							name: "oidc-token"
-							projected: sources: [{
-								serviceAccountToken: {
-									audience:          "ceph-csi-kms"
-									expirationSeconds: 3600
-									path:              "oidc-token"
-								}
-							}]
-						}]
-					}
-				}
-			}
-		}
-		Namespace: "ceph-csi-rbd": {
+		"v1/Namespace": "ceph-csi-rbd": {
 			apiVersion: "v1"
 			kind:       "Namespace"
 			metadata: {
@@ -861,56 +941,7 @@ package ceph_csi_rbd
 				name: "ceph-csi-rbd"
 			}
 		}
-		Role: "ceph-csi-rbd/ceph-csi-rbd-provisioner": {
-			apiVersion: "rbac.authorization.k8s.io/v1"
-			kind:       "Role"
-			metadata: {
-				labels: {
-					app:       "ceph-csi-rbd"
-					chart:     "ceph-csi-rbd-3.17.2"
-					component: "provisioner"
-					heritage:  "Helm"
-					release:   "ceph-csi-rbd"
-				}
-				name:      "ceph-csi-rbd-provisioner"
-				namespace: "ceph-csi-rbd"
-			}
-			rules: [{
-				apiGroups: [""]
-				resources: ["configmaps"]
-				verbs:     ["get", "list", "watch", "create", "update", "delete"]
-			}, {
-				apiGroups: ["coordination.k8s.io"]
-				resources: ["leases"]
-				verbs:     ["get", "watch", "list", "delete", "update", "create"]
-			}]
-		}
-		RoleBinding: "ceph-csi-rbd/ceph-csi-rbd-provisioner": {
-			apiVersion: "rbac.authorization.k8s.io/v1"
-			kind:       "RoleBinding"
-			metadata: {
-				labels: {
-					app:       "ceph-csi-rbd"
-					chart:     "ceph-csi-rbd-3.17.2"
-					component: "provisioner"
-					heritage:  "Helm"
-					release:   "ceph-csi-rbd"
-				}
-				name:      "ceph-csi-rbd-provisioner"
-				namespace: "ceph-csi-rbd"
-			}
-			roleRef: {
-				apiGroup: "rbac.authorization.k8s.io"
-				kind:     "Role"
-				name:     "ceph-csi-rbd-provisioner"
-			}
-			subjects: [{
-				kind:      "ServiceAccount"
-				name:      "ceph-csi-rbd-provisioner"
-				namespace: "ceph-csi-rbd"
-			}]
-		}
-		Service: {
+		"v1/Service": {
 			"ceph-csi-rbd/ceph-csi-rbd-nodeplugin-http-metrics": {
 				apiVersion: "v1"
 				kind:       "Service"
@@ -968,7 +999,7 @@ package ceph_csi_rbd
 				}
 			}
 		}
-		ServiceAccount: {
+		"v1/ServiceAccount": {
 			"ceph-csi-rbd/ceph-csi-rbd-nodeplugin": {
 				apiVersion: "v1"
 				kind:       "ServiceAccount"
@@ -999,37 +1030,6 @@ package ceph_csi_rbd
 					namespace: "ceph-csi-rbd"
 				}
 			}
-		}
-		StorageClass: "ceph-rbd": {
-			allowVolumeExpansion: true
-			apiVersion:           "storage.k8s.io/v1"
-			kind:                 "StorageClass"
-			metadata: {
-				annotations: "storageclass.kubernetes.io/is-default-class": "true"
-				labels: {
-					app:      "ceph-csi-rbd"
-					chart:    "ceph-csi-rbd-3.17.2"
-					heritage: "Helm"
-					release:  "ceph-csi-rbd"
-				}
-				name: "ceph-rbd"
-			}
-			parameters: {
-				clusterID:                                                _values.storageClass.clusterID
-				"csi.storage.k8s.io/controller-expand-secret-name":       "csi-rbd-secret"
-				"csi.storage.k8s.io/controller-expand-secret-namespace":  "ceph-csi-rbd"
-				"csi.storage.k8s.io/controller-publish-secret-name":      "csi-rbd-secret"
-				"csi.storage.k8s.io/controller-publish-secret-namespace": "ceph-csi-rbd"
-				"csi.storage.k8s.io/fstype":                              "ext4"
-				"csi.storage.k8s.io/node-stage-secret-name":              "csi-rbd-secret"
-				"csi.storage.k8s.io/node-stage-secret-namespace":         "ceph-csi-rbd"
-				"csi.storage.k8s.io/provisioner-secret-name":             "csi-rbd-secret"
-				"csi.storage.k8s.io/provisioner-secret-namespace":        "ceph-csi-rbd"
-				imageFeatures:                                            "layering,exclusive-lock,object-map,fast-diff"
-				pool:                                                     _values.storageClass.pool
-			}
-			provisioner:   "rbd.csi.ceph.com"
-			reclaimPolicy: "Delete"
 		}
 	}
 }

@@ -1,6 +1,6 @@
 # Istio's CRDs, its namespace and the webhook that validates its resources.
 module: packages.holos.run/istio-base@v0
-shape: v0.1.0
+shape: v0.2.0
 upstream:
   url: https://blob.istio.io/istio-release/charts/base-{version}.tgz
   version: 1.32.2

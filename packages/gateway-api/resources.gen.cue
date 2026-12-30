@@ -16,17 +16,7 @@ package gateway_api
 	_config: _
 	_values: {}
 	_resources: {
-		CustomResourceDefinition: {
-			"backendtlspolicies.gateway.networking.k8s.io": _ @embed(file="crds/backendtlspolicies.gateway.networking.k8s.io.yaml")
-			"gatewayclasses.gateway.networking.k8s.io":     _ @embed(file="crds/gatewayclasses.gateway.networking.k8s.io.yaml")
-			"gateways.gateway.networking.k8s.io":           _ @embed(file="crds/gateways.gateway.networking.k8s.io.yaml")
-			"grpcroutes.gateway.networking.k8s.io":         _ @embed(file="crds/grpcroutes.gateway.networking.k8s.io.yaml")
-			"httproutes.gateway.networking.k8s.io":         _ @embed(file="crds/httproutes.gateway.networking.k8s.io.yaml")
-			"listenersets.gateway.networking.k8s.io":       _ @embed(file="crds/listenersets.gateway.networking.k8s.io.yaml")
-			"referencegrants.gateway.networking.k8s.io":    _ @embed(file="crds/referencegrants.gateway.networking.k8s.io.yaml")
-			"tlsroutes.gateway.networking.k8s.io":          _ @embed(file="crds/tlsroutes.gateway.networking.k8s.io.yaml")
-		}
-		ValidatingAdmissionPolicy: "safe-upgrades.gateway.networking.k8s.io": {
+		"admissionregistration.k8s.io/v1/ValidatingAdmissionPolicy": "safe-upgrades.gateway.networking.k8s.io": {
 			apiVersion: "admissionregistration.k8s.io/v1"
 			kind:       "ValidatingAdmissionPolicy"
 			metadata: {
@@ -55,7 +45,7 @@ package gateway_api
 				}]
 			}
 		}
-		ValidatingAdmissionPolicyBinding: "safe-upgrades.gateway.networking.k8s.io": {
+		"admissionregistration.k8s.io/v1/ValidatingAdmissionPolicyBinding": "safe-upgrades.gateway.networking.k8s.io": {
 			apiVersion: "admissionregistration.k8s.io/v1"
 			kind:       "ValidatingAdmissionPolicyBinding"
 			metadata: {
@@ -75,6 +65,16 @@ package gateway_api
 				policyName:        "safe-upgrades.gateway.networking.k8s.io"
 				validationActions: ["Deny"]
 			}
+		}
+		"apiextensions.k8s.io/v1/CustomResourceDefinition": {
+			"backendtlspolicies.gateway.networking.k8s.io": _ @embed(file="crds/backendtlspolicies.gateway.networking.k8s.io.yaml")
+			"gatewayclasses.gateway.networking.k8s.io":     _ @embed(file="crds/gatewayclasses.gateway.networking.k8s.io.yaml")
+			"gateways.gateway.networking.k8s.io":           _ @embed(file="crds/gateways.gateway.networking.k8s.io.yaml")
+			"grpcroutes.gateway.networking.k8s.io":         _ @embed(file="crds/grpcroutes.gateway.networking.k8s.io.yaml")
+			"httproutes.gateway.networking.k8s.io":         _ @embed(file="crds/httproutes.gateway.networking.k8s.io.yaml")
+			"listenersets.gateway.networking.k8s.io":       _ @embed(file="crds/listenersets.gateway.networking.k8s.io.yaml")
+			"referencegrants.gateway.networking.k8s.io":    _ @embed(file="crds/referencegrants.gateway.networking.k8s.io.yaml")
+			"tlsroutes.gateway.networking.k8s.io":          _ @embed(file="crds/tlsroutes.gateway.networking.k8s.io.yaml")
 		}
 	}
 }

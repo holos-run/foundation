@@ -15,7 +15,7 @@ package crds
 	_name:   [if _config.name != _|_ {_config.name}, "cloudnative-pg-crds"][0]
 	_config: _
 	_values: {}
-	_resources: CustomResourceDefinition: {
+	_resources: "apiextensions.k8s.io/v1/CustomResourceDefinition": {
 		"backups.postgresql.cnpg.io":              _ @embed(file="backups.postgresql.cnpg.io.yaml")
 		"clusterimagecatalogs.postgresql.cnpg.io": _ @embed(file="clusterimagecatalogs.postgresql.cnpg.io.yaml")
 		"clusters.postgresql.cnpg.io":             _ @embed(file="clusters.postgresql.cnpg.io.yaml")

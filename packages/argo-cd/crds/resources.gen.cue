@@ -15,7 +15,7 @@ package crds
 	_name:   [if _config.name != _|_ {_config.name}, "argo-cd-crds"][0]
 	_config: _
 	_values: {}
-	_resources: CustomResourceDefinition: {
+	_resources: "apiextensions.k8s.io/v1/CustomResourceDefinition": {
 		"applications.argoproj.io":    _ @embed(file="applications.argoproj.io.yaml")
 		"applicationsets.argoproj.io": _ @embed(file="applicationsets.argoproj.io.yaml")
 		"appprojects.argoproj.io":     _ @embed(file="appprojects.argoproj.io.yaml")

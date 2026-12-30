@@ -30,96 +30,100 @@ package cilium
 		tunnelPort?: int
 	}
 	workloads: {
-		"DaemonSet/cilium": {
-			containers: {
-				"apply-sysctl-overwrites": {
-					// Upstream: "quay.io/cilium/cilium:v1.20.6@sha256:1c74d06a0214bb81b427a4b1f975834664348aad8519b0a1b070b90a0db6fee7"
-					image?: string
-					limits: [string]:   string | number | null
-					requests: [string]: string | number | null
+		"apps/v1/DaemonSet": {
+			"kube-system/cilium": {
+				containers: {
+					"apply-sysctl-overwrites": {
+						// Upstream: "quay.io/cilium/cilium:v1.20.6@sha256:1c74d06a0214bb81b427a4b1f975834664348aad8519b0a1b070b90a0db6fee7"
+						image?: string
+						limits: [string]:   string | number | null
+						requests: [string]: string | number | null
+					}
+					"cilium-agent": {
+						// Upstream: "quay.io/cilium/cilium:v1.20.6@sha256:1c74d06a0214bb81b427a4b1f975834664348aad8519b0a1b070b90a0db6fee7"
+						image?: string
+						limits: [string]:   string | number | null
+						requests: [string]: string | number | null
+					}
+					"clean-cilium-state": {
+						// Upstream: "quay.io/cilium/cilium:v1.20.6@sha256:1c74d06a0214bb81b427a4b1f975834664348aad8519b0a1b070b90a0db6fee7"
+						image?: string
+						limits: [string]:   string | number | null
+						requests: [string]: string | number | null
+					}
+					config: {
+						// Upstream: "quay.io/cilium/cilium:v1.20.6@sha256:1c74d06a0214bb81b427a4b1f975834664348aad8519b0a1b070b90a0db6fee7"
+						image?: string
+						limits: [string]:   string | number | null
+						requests: [string]: string | number | null
+					}
+					"install-cni-binaries": {
+						// Upstream: "quay.io/cilium/cilium:v1.20.6@sha256:1c74d06a0214bb81b427a4b1f975834664348aad8519b0a1b070b90a0db6fee7"
+						image?: string
+						// Upstream: {"cpu":1,"memory":"1Gi"}
+						limits: {[string]: string | number | null}
+						// Upstream: {"cpu":"100m","memory":"10Mi"}
+						requests: {[string]: string | number | null}
+					}
+					"mount-bpf-fs": {
+						// Upstream: "quay.io/cilium/cilium:v1.20.6@sha256:1c74d06a0214bb81b427a4b1f975834664348aad8519b0a1b070b90a0db6fee7"
+						image?: string
+						limits: [string]:   string | number | null
+						requests: [string]: string | number | null
+					}
+					"mount-cgroup": {
+						// Upstream: "quay.io/cilium/cilium:v1.20.6@sha256:1c74d06a0214bb81b427a4b1f975834664348aad8519b0a1b070b90a0db6fee7"
+						image?: string
+						limits: [string]:   string | number | null
+						requests: [string]: string | number | null
+					}
 				}
-				"cilium-agent": {
-					// Upstream: "quay.io/cilium/cilium:v1.20.6@sha256:1c74d06a0214bb81b427a4b1f975834664348aad8519b0a1b070b90a0db6fee7"
-					image?: string
-					limits: [string]:   string | number | null
-					requests: [string]: string | number | null
-				}
-				"clean-cilium-state": {
-					// Upstream: "quay.io/cilium/cilium:v1.20.6@sha256:1c74d06a0214bb81b427a4b1f975834664348aad8519b0a1b070b90a0db6fee7"
-					image?: string
-					limits: [string]:   string | number | null
-					requests: [string]: string | number | null
-				}
-				config: {
-					// Upstream: "quay.io/cilium/cilium:v1.20.6@sha256:1c74d06a0214bb81b427a4b1f975834664348aad8519b0a1b070b90a0db6fee7"
-					image?: string
-					limits: [string]:   string | number | null
-					requests: [string]: string | number | null
-				}
-				"install-cni-binaries": {
-					// Upstream: "quay.io/cilium/cilium:v1.20.6@sha256:1c74d06a0214bb81b427a4b1f975834664348aad8519b0a1b070b90a0db6fee7"
-					image?: string
-					// Upstream: {"cpu":1,"memory":"1Gi"}
-					limits: {[string]: string | number | null}
-					// Upstream: {"cpu":"100m","memory":"10Mi"}
-					requests: {[string]: string | number | null}
-				}
-				"mount-bpf-fs": {
-					// Upstream: "quay.io/cilium/cilium:v1.20.6@sha256:1c74d06a0214bb81b427a4b1f975834664348aad8519b0a1b070b90a0db6fee7"
-					image?: string
-					limits: [string]:   string | number | null
-					requests: [string]: string | number | null
-				}
-				"mount-cgroup": {
-					// Upstream: "quay.io/cilium/cilium:v1.20.6@sha256:1c74d06a0214bb81b427a4b1f975834664348aad8519b0a1b070b90a0db6fee7"
-					image?: string
-					limits: [string]:   string | number | null
-					requests: [string]: string | number | null
-				}
+				// Upstream: {"kubernetes.io/os":"linux"}
+				nodeSelector?: {[string]: string}
+				// Upstream: [{"operator":"Exists"}]
+				tolerations?: [...{...}]
 			}
-			// Upstream: {"kubernetes.io/os":"linux"}
-			nodeSelector?: {[string]: string}
-			// Upstream: [{"operator":"Exists"}]
-			tolerations?: [...{...}]
+			"kube-system/cilium-envoy": {
+				containers: "cilium-envoy": {
+					// Upstream: "quay.io/cilium/cilium-envoy:v1.39.6-1797429936-be3ad306cce229ce1db92133f22896ce20ebaae8@sha256:1e8c95f83ea8b4837790e8277d0cacf585e8dfca29bcb0807967bc1a2c6e8411"
+					image?: string
+					limits: [string]:   string | number | null
+					requests: [string]: string | number | null
+				}
+				// Upstream: {"kubernetes.io/os":"linux"}
+				nodeSelector?: {[string]: string}
+				// Upstream: [{"operator":"Exists"}]
+				tolerations?: [...{...}]
+			}
 		}
-		"DaemonSet/cilium-envoy": {
-			containers: "cilium-envoy": {
-				// Upstream: "quay.io/cilium/cilium-envoy:v1.39.6-1797429936-be3ad306cce229ce1db92133f22896ce20ebaae8@sha256:1e8c95f83ea8b4837790e8277d0cacf585e8dfca29bcb0807967bc1a2c6e8411"
-				image?: string
-				limits: [string]:   string | number | null
-				requests: [string]: string | number | null
+		"apps/v1/Deployment": {
+			"kube-system/cilium-operator": {
+				containers: "cilium-operator": {
+					// Upstream: "quay.io/cilium/operator-generic:v1.20.6@sha256:f921e4fa5085f5b9f4d58778e41abe523c67ddc06903968c28554506fb37ad6c"
+					image?: string
+					limits: [string]:   string | number | null
+					requests: [string]: string | number | null
+				}
+				// Upstream: {"kubernetes.io/os":"linux"}
+				nodeSelector?: {[string]: string}
+				// Upstream: 2
+				replicas?: int & >=0
+				// Upstream: [{"key":"node-role.kubernetes.io/control-plane","operator":"Exists"},{"key":"node-role.kubernetes.io/master","operator":"Exists"},{"key":"node-role.kubernetes.io/etcd","operator":"Exists"},{"key":"node.kubernetes.io/not-ready","operator":"Exists"},{"key":"node.cloudprovider.kubernetes.io/uninitialized","operator":"Exists"},{"key":"node.cilium.io/agent-not-ready","operator":"Exists"}]
+				tolerations?: [...{...}]
 			}
-			// Upstream: {"kubernetes.io/os":"linux"}
-			nodeSelector?: {[string]: string}
-			// Upstream: [{"operator":"Exists"}]
-			tolerations?: [...{...}]
-		}
-		"Deployment/cilium-operator": {
-			containers: "cilium-operator": {
-				// Upstream: "quay.io/cilium/operator-generic:v1.20.6@sha256:f921e4fa5085f5b9f4d58778e41abe523c67ddc06903968c28554506fb37ad6c"
-				image?: string
-				limits: [string]:   string | number | null
-				requests: [string]: string | number | null
+			"kube-system/hubble-relay": {
+				containers: "hubble-relay": {
+					// Upstream: "quay.io/cilium/hubble-relay:v1.20.6@sha256:7fbe96cdbc3662a598a8dfb3e547f877822402a108b617d757041d0f1a0166b6"
+					image?: string
+					limits: [string]:   string | number | null
+					requests: [string]: string | number | null
+				}
+				// Upstream: {"kubernetes.io/os":"linux"}
+				nodeSelector?: {[string]: string}
+				// Upstream: 1
+				replicas?:    int & >=0
+				tolerations?: [...{...}]
 			}
-			// Upstream: {"kubernetes.io/os":"linux"}
-			nodeSelector?: {[string]: string}
-			// Upstream: 2
-			replicas?: int & >=0
-			// Upstream: [{"key":"node-role.kubernetes.io/control-plane","operator":"Exists"},{"key":"node-role.kubernetes.io/master","operator":"Exists"},{"key":"node-role.kubernetes.io/etcd","operator":"Exists"},{"key":"node.kubernetes.io/not-ready","operator":"Exists"},{"key":"node.cloudprovider.kubernetes.io/uninitialized","operator":"Exists"},{"key":"node.cilium.io/agent-not-ready","operator":"Exists"}]
-			tolerations?: [...{...}]
-		}
-		"Deployment/hubble-relay": {
-			containers: "hubble-relay": {
-				// Upstream: "quay.io/cilium/hubble-relay:v1.20.6@sha256:7fbe96cdbc3662a598a8dfb3e547f877822402a108b617d757041d0f1a0166b6"
-				image?: string
-				limits: [string]:   string | number | null
-				requests: [string]: string | number | null
-			}
-			// Upstream: {"kubernetes.io/os":"linux"}
-			nodeSelector?: {[string]: string}
-			// Upstream: 1
-			replicas?:    int & >=0
-			tolerations?: [...{...}]
 		}
 	}
 }
@@ -138,518 +142,7 @@ package cilium
 		talos:           [if _config.options.talos != _|_ {_config.options.talos}, false][0]
 	}
 	_resources: {
-		Certificate: {
-			"kube-system/hubble-relay-client-certs": {
-				apiVersion: "cert-manager.io/v1"
-				kind:       "Certificate"
-				metadata: {
-					name:      "hubble-relay-client-certs"
-					namespace: "kube-system"
-				}
-				spec: {
-					commonName: "*.hubble-relay.cilium.io"
-					dnsNames:   ["*.hubble-relay.cilium.io"]
-					duration:   "8760h0m0s"
-					isCA:       false
-					issuerRef: {
-						group: "cert-manager.io"
-						kind:  "ClusterIssuer"
-						name:  "cluster-ca"
-					}
-					privateKey: {
-						algorithm:      "ECDSA"
-						rotationPolicy: "Always"
-						size:           384
-					}
-					secretName: "hubble-relay-client-certs"
-					usages:     ["signing", "key encipherment", "client auth"]
-				}
-			}
-			"kube-system/hubble-server-certs": {
-				apiVersion: "cert-manager.io/v1"
-				kind:       "Certificate"
-				metadata: {
-					name:      "hubble-server-certs"
-					namespace: "kube-system"
-				}
-				spec: {
-					commonName: "*.\(_values.cluster.name).hubble-grpc.cilium.io"
-					dnsNames:   ["*.\(_values.cluster.name).hubble-grpc.cilium.io"]
-					duration:   "8760h0m0s"
-					isCA:       false
-					issuerRef: {
-						group: "cert-manager.io"
-						kind:  "ClusterIssuer"
-						name:  "cluster-ca"
-					}
-					privateKey: {
-						algorithm:      "ECDSA"
-						rotationPolicy: "Always"
-						size:           384
-					}
-					secretName: "hubble-server-certs"
-					usages:     ["signing", "key encipherment", "server auth", "client auth"]
-				}
-			}
-		}
-		ClusterRole: {
-			cilium: {
-				apiVersion: "rbac.authorization.k8s.io/v1"
-				kind:       "ClusterRole"
-				metadata: {
-					labels: {
-						"app.kubernetes.io/part-of": "cilium"
-						"helm.sh/chart":             "cilium-1.20.6"
-					}
-					name: "cilium"
-				}
-				rules: [if _options.l2Announcements {[{
-					apiGroups: ["networking.k8s.io"]
-					resources: ["networkpolicies"]
-					verbs:     ["get", "list", "watch"]
-				}, {
-					apiGroups: ["discovery.k8s.io"]
-					resources: ["endpointslices"]
-					verbs:     ["get", "list", "watch"]
-				}, {
-					apiGroups: [""]
-					resources: ["namespaces", "services", "pods", "nodes"]
-					verbs:     ["get", "list", "watch"]
-				}, {
-					apiGroups: ["coordination.k8s.io"]
-					resources: ["leases"]
-					verbs:     ["create", "get", "update", "list", "delete"]
-				}, {
-					apiGroups: ["apiextensions.k8s.io"]
-					resources: ["customresourcedefinitions"]
-					verbs:     ["list", "watch", "get"]
-				}, {
-					apiGroups: ["cilium.io"]
-					resources: ["ciliumloadbalancerippools", "ciliumbgpnodeconfigs", "ciliumbgpadvertisements", "ciliumbgppeerconfigs", "ciliumclusterwideenvoyconfigs", "ciliumclusterwidenetworkpolicies", "ciliumegressgatewaypolicies", "ciliumendpoints", "ciliumendpointslices", "ciliumenvoyconfigs", "ciliumidentities", "ciliumlocalredirectpolicies", "ciliumnetworkpolicies", "ciliumnodes", "ciliumnodeconfigs", "ciliumcidrgroups", "ciliuml2announcementpolicies", "ciliumpodippools", "ciliumdatapathplugins"]
-					verbs:     ["list", "watch"]
-				}, {
-					apiGroups: ["cilium.io"]
-					resources: ["ciliumidentities", "ciliumendpoints", "ciliumnodes"]
-					verbs:     ["create"]
-				}, {
-					apiGroups: ["cilium.io"]
-					resources: ["ciliumidentities"]
-					verbs:     ["update"]
-				}, {
-					apiGroups: ["cilium.io"]
-					resources: ["ciliumendpoints"]
-					verbs:     ["delete", "get"]
-				}, {
-					apiGroups: ["cilium.io"]
-					resources: ["ciliumnodes", "ciliumnodes/status"]
-					verbs:     ["get", "update"]
-				}, {
-					apiGroups: ["cilium.io"]
-					resources: ["ciliumendpoints/status", "ciliumendpoints", "ciliuml2announcementpolicies/status", "ciliumbgpnodeconfigs/status"]
-					verbs:     ["patch"]
-				}]}, [{
-					apiGroups: ["networking.k8s.io"]
-					resources: ["networkpolicies"]
-					verbs:     ["get", "list", "watch"]
-				}, {
-					apiGroups: ["discovery.k8s.io"]
-					resources: ["endpointslices"]
-					verbs:     ["get", "list", "watch"]
-				}, {
-					apiGroups: [""]
-					resources: ["namespaces", "services", "pods", "nodes"]
-					verbs:     ["get", "list", "watch"]
-				}, {
-					apiGroups: ["apiextensions.k8s.io"]
-					resources: ["customresourcedefinitions"]
-					verbs:     ["list", "watch", "get"]
-				}, {
-					apiGroups: ["cilium.io"]
-					resources: ["ciliumloadbalancerippools", "ciliumbgpnodeconfigs", "ciliumbgpadvertisements", "ciliumbgppeerconfigs", "ciliumclusterwideenvoyconfigs", "ciliumclusterwidenetworkpolicies", "ciliumegressgatewaypolicies", "ciliumendpoints", "ciliumendpointslices", "ciliumenvoyconfigs", "ciliumidentities", "ciliumlocalredirectpolicies", "ciliumnetworkpolicies", "ciliumnodes", "ciliumnodeconfigs", "ciliumcidrgroups", "ciliuml2announcementpolicies", "ciliumpodippools", "ciliumdatapathplugins"]
-					verbs:     ["list", "watch"]
-				}, {
-					apiGroups: ["cilium.io"]
-					resources: ["ciliumidentities", "ciliumendpoints", "ciliumnodes"]
-					verbs:     ["create"]
-				}, {
-					apiGroups: ["cilium.io"]
-					resources: ["ciliumidentities"]
-					verbs:     ["update"]
-				}, {
-					apiGroups: ["cilium.io"]
-					resources: ["ciliumendpoints"]
-					verbs:     ["delete", "get"]
-				}, {
-					apiGroups: ["cilium.io"]
-					resources: ["ciliumnodes", "ciliumnodes/status"]
-					verbs:     ["get", "update"]
-				}, {
-					apiGroups: ["cilium.io"]
-					resources: ["ciliumendpoints/status", "ciliumendpoints", "ciliuml2announcementpolicies/status", "ciliumbgpnodeconfigs/status"]
-					verbs:     ["patch"]
-				}]][0]
-			}
-			"cilium-operator": {
-				apiVersion: "rbac.authorization.k8s.io/v1"
-				kind:       "ClusterRole"
-				metadata: {
-					labels: {
-						"app.kubernetes.io/part-of": "cilium"
-						"helm.sh/chart":             "cilium-1.20.6"
-					}
-					name: "cilium-operator"
-				}
-				rules: [{
-					apiGroups: [""]
-					resources: ["pods"]
-					verbs:     ["get", "list", "watch", "delete"]
-				}, {
-					apiGroups:     [""]
-					resourceNames: ["cilium-config"]
-					resources:     ["configmaps"]
-					verbs:         ["patch"]
-				}, {
-					apiGroups: [""]
-					resources: ["nodes"]
-					verbs:     ["list", "watch"]
-				}, {
-					apiGroups: [""]
-					resources: ["nodes", "nodes/status"]
-					verbs:     ["patch"]
-				}, {
-					apiGroups: ["discovery.k8s.io"]
-					resources: ["endpointslices"]
-					verbs:     ["get", "list", "watch"]
-				}, {
-					apiGroups: [""]
-					resources: ["services/status"]
-					verbs:     ["update", "patch"]
-				}, {
-					apiGroups: [""]
-					resources: ["namespaces", "secrets", "serviceaccounts"]
-					verbs:     ["get", "list", "watch"]
-				}, {
-					apiGroups: [""]
-					resources: ["services"]
-					verbs:     ["get", "list", "watch"]
-				}, {
-					apiGroups: ["cilium.io"]
-					resources: ["ciliumnetworkpolicies", "ciliumclusterwidenetworkpolicies"]
-					verbs:     ["create", "update", "deletecollection", "patch", "get", "list", "watch"]
-				}, {
-					apiGroups: ["cilium.io"]
-					resources: ["ciliumnetworkpolicies/status", "ciliumclusterwidenetworkpolicies/status"]
-					verbs:     ["patch", "update"]
-				}, {
-					apiGroups: ["cilium.io"]
-					resources: ["ciliumendpoints", "ciliumidentities"]
-					verbs:     ["delete", "list", "watch"]
-				}, {
-					apiGroups: ["cilium.io"]
-					resources: ["ciliumidentities"]
-					verbs:     ["update"]
-				}, {
-					apiGroups: ["cilium.io"]
-					resources: ["ciliumnodes"]
-					verbs:     ["create", "update", "get", "list", "watch", "delete"]
-				}, {
-					apiGroups: ["cilium.io"]
-					resources: ["ciliumnodes/status"]
-					verbs:     ["update"]
-				}, {
-					apiGroups: ["cilium.io"]
-					resources: ["ciliumendpointslices", "ciliumenvoyconfigs", "ciliumbgpclusterconfigs", "ciliumbgpnodeconfigoverrides", "ciliumbgppeerconfigs", "ciliumbgpadvertisements", "ciliumbgpnodeconfigs", "ciliumcidrgroups"]
-					verbs:     ["create", "update", "get", "list", "watch", "delete", "patch"]
-				}, {
-					apiGroups: ["cilium.io"]
-					resources: ["ciliumbgpclusterconfigs/status", "ciliumbgppeerconfigs/status"]
-					verbs:     ["update"]
-				}, {
-					apiGroups: ["apiextensions.k8s.io"]
-					resources: ["customresourcedefinitions"]
-					verbs:     ["create", "get", "list", "watch"]
-				}, {
-					apiGroups:     ["apiextensions.k8s.io"]
-					resourceNames: ["ciliumloadbalancerippools.cilium.io", "ciliumbgpclusterconfigs.cilium.io", "ciliumbgppeerconfigs.cilium.io", "ciliumbgpadvertisements.cilium.io", "ciliumbgpnodeconfigs.cilium.io", "ciliumbgpnodeconfigoverrides.cilium.io", "ciliumclusterwideenvoyconfigs.cilium.io", "ciliumclusterwidenetworkpolicies.cilium.io", "ciliumegressgatewaypolicies.cilium.io", "ciliumendpoints.cilium.io", "ciliumendpointslices.cilium.io", "ciliumenvoyconfigs.cilium.io", "ciliumidentities.cilium.io", "ciliumlocalredirectpolicies.cilium.io", "ciliumnetworkpolicies.cilium.io", "ciliumnodes.cilium.io", "ciliumnodeconfigs.cilium.io", "ciliumcidrgroups.cilium.io", "ciliuml2announcementpolicies.cilium.io", "ciliumpodippools.cilium.io", "ciliumgatewayclassconfigs.cilium.io", "ciliumdatapathplugins.cilium.io"]
-					resources:     ["customresourcedefinitions"]
-					verbs:         ["update"]
-				}, {
-					apiGroups:     ["apiextensions.k8s.io"]
-					resourceNames: ["ciliumbgpclusterconfigs.cilium.io", "ciliumbgppeerconfigs.cilium.io", "ciliumbgpadvertisements.cilium.io", "ciliumbgpnodeconfigs.cilium.io", "ciliumbgpnodeconfigoverrides.cilium.io"]
-					resources:     ["customresourcedefinitions/status"]
-					verbs:         ["update"]
-				}, {
-					apiGroups: ["cilium.io"]
-					resources: ["ciliumloadbalancerippools", "ciliumpodippools", "ciliumbgppeerconfigs", "ciliumdatapathplugins"]
-					verbs:     ["get", "list", "watch"]
-				}, {
-					apiGroups: ["cilium.io"]
-					resources: ["ciliumpodippools"]
-					verbs:     ["create"]
-				}, {
-					apiGroups: ["cilium.io"]
-					resources: ["ciliumloadbalancerippools/status"]
-					verbs:     ["patch"]
-				}, {
-					apiGroups: ["coordination.k8s.io"]
-					resources: ["leases"]
-					verbs:     ["create", "get", "update"]
-				}, {
-					apiGroups: ["cilium.io"]
-					resources: ["ciliumendpointslices"]
-					verbs:     ["deletecollection"]
-				}]
-			}
-		}
-		ClusterRoleBinding: {
-			cilium: {
-				apiVersion: "rbac.authorization.k8s.io/v1"
-				kind:       "ClusterRoleBinding"
-				metadata: {
-					labels: {
-						"app.kubernetes.io/part-of": "cilium"
-						"helm.sh/chart":             "cilium-1.20.6"
-					}
-					name: "cilium"
-				}
-				roleRef: {
-					apiGroup: "rbac.authorization.k8s.io"
-					kind:     "ClusterRole"
-					name:     "cilium"
-				}
-				subjects: [{
-					kind:      "ServiceAccount"
-					name:      "cilium"
-					namespace: "kube-system"
-				}]
-			}
-			"cilium-operator": {
-				apiVersion: "rbac.authorization.k8s.io/v1"
-				kind:       "ClusterRoleBinding"
-				metadata: {
-					labels: {
-						"app.kubernetes.io/part-of": "cilium"
-						"helm.sh/chart":             "cilium-1.20.6"
-					}
-					name: "cilium-operator"
-				}
-				roleRef: {
-					apiGroup: "rbac.authorization.k8s.io"
-					kind:     "ClusterRole"
-					name:     "cilium-operator"
-				}
-				subjects: [{
-					kind:      "ServiceAccount"
-					name:      "cilium-operator"
-					namespace: "kube-system"
-				}]
-			}
-		}
-		ConfigMap: {
-			"kube-system/cilium-config": {
-				apiVersion: "v1"
-				data: {
-					"agent-not-ready-taint-key":                      "node.cilium.io/agent-not-ready"
-					"auto-direct-node-routes":                        "false"
-					"bpf-distributed-lru":                            "false"
-					"bpf-events-drop-enabled":                        "true"
-					"bpf-events-policy-verdict-enabled":              "true"
-					"bpf-events-trace-enabled":                       "true"
-					"bpf-lb-acceleration":                            "disabled"
-					"bpf-lb-algorithm-annotation":                    "false"
-					"bpf-lb-external-clusterip":                      "false"
-					"bpf-lb-map-max":                                 "65536"
-					"bpf-lb-mode-annotation":                         "false"
-					"bpf-lb-sock":                                    "false"
-					"bpf-lb-sock-hostns-only":                        "true"
-					"bpf-lb-source-range-all-types":                  "false"
-					"bpf-map-dynamic-size-ratio":                     "0.0025"
-					"bpf-policy-map-max":                             "16384"
-					"bpf-policy-stats-map-max":                       "65536"
-					"bpf-root":                                       "/sys/fs/bpf"
-					"cgroup-root":                                    [if _options.talos {"/sys/fs/cgroup"}, "/run/cilium/cgroupv2"][0]
-					"cilium-endpoint-gc-interval":                    "5m0s"
-					"cluster-id":                                     "0"
-					"cluster-name":                                   _values.cluster.name
-					"clustermesh-cache-ttl":                          "0s"
-					"clustermesh-default-global-namespace":           "true"
-					"clustermesh-enable-endpoint-sync":               "false"
-					"clustermesh-enable-mcs-api":                     "false"
-					"clustermesh-mcs-api-install-crds":               "true"
-					"cni-exclusive":                                  "false"
-					"cni-log-file":                                   "/var/run/cilium/cilium-cni.log"
-					"custom-cni-conf":                                "false"
-					"datapath-mode":                                  "veth"
-					"datapath-plugins-state-dir":                     "/var/run/cilium/plugins"
-					debug:                                            "false"
-					"default-lb-service-ipam":                        "lbipam"
-					devices:                                          ""
-					"direct-routing-skip-unreachable":                "false"
-					"dnsproxy-enable-transparent-mode":               "true"
-					"dnsproxy-socket-linger-timeout":                 "10"
-					"egress-gateway-reconciliation-trigger-interval": "1s"
-					"enable-auto-protect-node-port-range":            "true"
-					"enable-bpf-clock-probe":                         "false"
-					"enable-bpf-masquerade":                          "false"
-					"enable-datapath-plugins":                        "false"
-					"enable-drift-checker":                           "true"
-					"enable-dynamic-config":                          "true"
-					"enable-dynamic-source-lookup-nodeport":          "false"
-					"enable-endpoint-health-checking":                "true"
-					"enable-endpoint-lockdown-on-policy-overflow":    "false"
-					"enable-health-check-loadbalancer-ip":            "false"
-					"enable-health-check-nodeport":                   "true"
-					"enable-health-checking":                         "true"
-					"enable-host-firewall":                           "false"
-					"enable-hubble":                                  "true"
-					"enable-ipv4":                                    "true"
-					"enable-ipv4-big-tcp":                            "false"
-					"enable-ipv4-masquerade":                         "true"
-					"enable-ipv6":                                    "false"
-					"enable-ipv6-big-tcp":                            "false"
-					"enable-ipv6-masquerade":                         "true"
-					"enable-k8s-networkpolicy":                       "true"
-					if _options.l2Announcements {
-						"enable-l2-announcements": "true"
-					}
-					"enable-l2-neigh-discovery":                 "false"
-					"enable-l7-proxy":                           "true"
-					"enable-lb-ipam":                            "true"
-					"enable-masquerade-to-route-source":         "false"
-					"enable-metrics":                            "true"
-					"enable-no-service-endpoints-routable":      "true"
-					"enable-node-selector-labels":               "false"
-					"enable-non-default-deny-policies":          "true"
-					"enable-policy":                             "default"
-					"enable-policy-secrets-sync":                "true"
-					"enable-sctp":                               "false"
-					"enable-service-topology":                   "false"
-					"enable-source-ip-verification":             "true"
-					"enable-tcx":                                "true"
-					"enable-vtep":                               "false"
-					"enable-well-known-identities":              "false"
-					"enable-xt-socket-fallback":                 "true"
-					"envoy-access-log-buffer-size":              "4096"
-					"envoy-access-log-enabled":                  "true"
-					"envoy-base-id":                             "0"
-					"envoy-keep-cap-netbindservice":             "false"
-					"envoy-node-locality-enabled":               "false"
-					"external-envoy-proxy":                      "true"
-					"health-check-icmp-failure-threshold":       "3"
-					"http-retry-count":                          "3"
-					"http-stream-idle-timeout":                  "300"
-					"hubble-disable-tls":                        "false"
-					"hubble-listen-address":                     ":4244"
-					"hubble-network-policy-correlation-enabled": "true"
-					"hubble-socket-path":                        "/var/run/cilium/hubble.sock"
-					"hubble-tls-cert-file":                      "/var/lib/cilium/tls/hubble/server.crt"
-					"hubble-tls-client-ca-files":                "/var/lib/cilium/tls/hubble/client-ca.crt"
-					"hubble-tls-key-file":                       "/var/lib/cilium/tls/hubble/server.key"
-					"identity-allocation-mode":                  "crd"
-					"identity-gc-interval":                      "15m0s"
-					"identity-heartbeat-timeout":                "30m0s"
-					"identity-management-mode":                  "agent"
-					"install-no-conntrack-iptables-rules":       "false"
-					ipam:                                        "kubernetes"
-					"ipam-cilium-node-update-rate":              "15s"
-					"iptables-random-fully":                     "false"
-					if _options.l2Announcements {
-						"k8s-client-burst": "40"
-					}
-					if _options.l2Announcements {
-						"k8s-client-qps": "20"
-					}
-					"k8s-require-ipv4-pod-cidr":                   "false"
-					"k8s-require-ipv6-pod-cidr":                   "false"
-					"kube-proxy-replacement":                      "true"
-					"kube-proxy-replacement-healthz-bind-address": ""
-					"max-connected-clusters":                      "255"
-					"mesh-auth-enabled":                           "false"
-					"mesh-auth-gc-interval":                       "5m0s"
-					"mesh-auth-queue-size":                        "1024"
-					"mesh-auth-rotated-identities-queue-size":     "1024"
-					"metrics-sampling-interval":                   "5m"
-					"monitor-aggregation":                         "medium"
-					"monitor-aggregation-flags":                   "all"
-					"monitor-aggregation-interval":                "5s"
-					"nat-map-stats-entries":                       "32"
-					"nat-map-stats-interval":                      "30s"
-					"node-port-bind-protection":                   "true"
-					"nodes-gc-interval":                           "5m0s"
-					"operator-api-serve-addr":                     "127.0.0.1:9234"
-					"operator-prometheus-serve-addr":              ":9963"
-					"packetization-layer-pmtud-mode":              "blackhole"
-					"policy-default-local-cluster":                "true"
-					"policy-deny-response":                        "none"
-					"policy-secrets-namespace":                    "cilium-secrets"
-					"policy-secrets-only-from-secrets-namespace":  "true"
-					"preallocate-bpf-maps":                        "false"
-					procfs:                                        "/host/proc"
-					"proxy-cluster-max-connections":               "1024"
-					"proxy-cluster-max-pending-requests":          "1024"
-					"proxy-cluster-max-requests":                  "1024"
-					"proxy-connect-timeout":                       "2"
-					"proxy-idle-timeout-seconds":                  "60"
-					"proxy-initial-fetch-timeout":                 "30"
-					"proxy-max-active-downstream-connections":     "50000"
-					"proxy-max-concurrent-retries":                "128"
-					"proxy-max-connection-duration-seconds":       "0"
-					"proxy-max-requests-per-connection":           "0"
-					"proxy-use-original-source-address":           "true"
-					"proxy-xff-num-trusted-hops-egress":           "0"
-					"proxy-xff-num-trusted-hops-ingress":          "0"
-					"remove-cilium-node-taints":                   "true"
-					"routing-mode":                                "tunnel"
-					"service-no-backend-response":                 "reject"
-					"set-cilium-is-up-condition":                  "true"
-					"set-cilium-node-taints":                      "true"
-					"synchronize-k8s-nodes":                       "true"
-					"tofqdns-dns-reject-response-code":            "refused"
-					"tofqdns-enable-dns-compression":              "true"
-					"tofqdns-endpoint-max-ip-per-hostname":        "1000"
-					"tofqdns-idle-connection-grace-period":        "0s"
-					"tofqdns-max-deferred-connection-deletes":     "10000"
-					"tofqdns-preallocate-identities":              "true"
-					"tofqdns-proxy-response-max-delay":            "100ms"
-					"tunnel-port":                                 "\(_values.tunnelPort)"
-					"tunnel-protocol":                             "vxlan"
-					"tunnel-source-port-range":                    "0-0"
-					"unmanaged-pod-watcher-interval":              "15s"
-					"vtep-cidr":                                   ""
-					"vtep-endpoint":                               ""
-					"vtep-mac":                                    ""
-					"vtep-mask":                                   ""
-					"write-cni-conf-when-ready":                   "/host/etc/cni/net.d/05-cilium.conflist"
-				}
-				kind: "ConfigMap"
-				metadata: {
-					name:      "cilium-config"
-					namespace: "kube-system"
-				}
-			}
-			"kube-system/cilium-envoy-config": {
-				apiVersion: "v1"
-				data: "bootstrap-config.json": """
-					{"admin":{"address":{"pipe":{"mode":432,"path":"/var/run/cilium/envoy/sockets/admin.sock"}}},"applicationLogConfig":{"logFormat":{"textFormat":"[%Y-%m-%d %T.%e][%t][%l][%n] [%g:%#] %v"}},"bootstrapExtensions":[{"name":"envoy.bootstrap.internal_listener","typedConfig":{"@type":"type.googleapis.com/envoy.extensions.bootstrap.internal_listener.v3.InternalListener"}}],"dynamicResources":{"cdsConfig":{"apiConfigSource":{"apiType":"GRPC","grpcServices":[{"envoyGrpc":{"clusterName":"xds-grpc-cilium"}}],"setNodeOnFirstMessageOnly":true,"transportApiVersion":"V3"},"initialFetchTimeout":"30s","resourceApiVersion":"V3"},"ldsConfig":{"apiConfigSource":{"apiType":"GRPC","grpcServices":[{"envoyGrpc":{"clusterName":"xds-grpc-cilium"}}],"setNodeOnFirstMessageOnly":true,"transportApiVersion":"V3"},"initialFetchTimeout":"30s","resourceApiVersion":"V3"}},"node":{"cluster":"ingress-cluster","id":"host~127.0.0.1~no-id~localdomain"},"overloadManager":{"resourceMonitors":[{"name":"envoy.resource_monitors.global_downstream_max_connections","typedConfig":{"@type":"type.googleapis.com/envoy.extensions.resource_monitors.downstream_connections.v3.DownstreamConnectionsConfig","max_active_downstream_connections":"50000"}}]},"staticResources":{"clusters":[{"circuitBreakers":{"thresholds":[{"maxConnections":1024,"maxRequests":1024,"maxRetries":128}]},"cleanupInterval":"2.500s","connectTimeout":"2s","lbPolicy":"CLUSTER_PROVIDED","name":"ingress-cluster","type":"ORIGINAL_DST","typedExtensionProtocolOptions":{"envoy.extensions.upstreams.http.v3.HttpProtocolOptions":{"@type":"type.googleapis.com/envoy.extensions.upstreams.http.v3.HttpProtocolOptions","commonHttpProtocolOptions":{"idleTimeout":"60s","maxConnectionDuration":"0s","maxRequestsPerConnection":0},"useDownstreamProtocolConfig":{}}}},{"circuitBreakers":{"thresholds":[{"maxConnections":1024,"maxRequests":1024,"maxRetries":128}]},"cleanupInterval":"2.500s","connectTimeout":"2s","lbPolicy":"CLUSTER_PROVIDED","name":"egress-cluster-tls","transportSocket":{"name":"cilium.tls_wrapper","typedConfig":{"@type":"type.googleapis.com/cilium.UpstreamTlsWrapperContext"}},"type":"ORIGINAL_DST","typedExtensionProtocolOptions":{"envoy.extensions.upstreams.http.v3.HttpProtocolOptions":{"@type":"type.googleapis.com/envoy.extensions.upstreams.http.v3.HttpProtocolOptions","commonHttpProtocolOptions":{"idleTimeout":"60s","maxConnectionDuration":"0s","maxRequestsPerConnection":0},"upstreamHttpProtocolOptions":{},"useDownstreamProtocolConfig":{}}}},{"circuitBreakers":{"thresholds":[{"maxConnections":1024,"maxRequests":1024,"maxRetries":128}]},"cleanupInterval":"2.500s","connectTimeout":"2s","lbPolicy":"CLUSTER_PROVIDED","name":"egress-cluster","type":"ORIGINAL_DST","typedExtensionProtocolOptions":{"envoy.extensions.upstreams.http.v3.HttpProtocolOptions":{"@type":"type.googleapis.com/envoy.extensions.upstreams.http.v3.HttpProtocolOptions","commonHttpProtocolOptions":{"idleTimeout":"60s","maxConnectionDuration":"0s","maxRequestsPerConnection":0},"useDownstreamProtocolConfig":{}}}},{"circuitBreakers":{"thresholds":[{"maxConnections":1024,"maxRequests":1024,"maxRetries":128}]},"cleanupInterval":"2.500s","connectTimeout":"2s","lbPolicy":"CLUSTER_PROVIDED","name":"ingress-cluster-tls","transportSocket":{"name":"cilium.tls_wrapper","typedConfig":{"@type":"type.googleapis.com/cilium.UpstreamTlsWrapperContext"}},"type":"ORIGINAL_DST","typedExtensionProtocolOptions":{"envoy.extensions.upstreams.http.v3.HttpProtocolOptions":{"@type":"type.googleapis.com/envoy.extensions.upstreams.http.v3.HttpProtocolOptions","commonHttpProtocolOptions":{"idleTimeout":"60s","maxConnectionDuration":"0s","maxRequestsPerConnection":0},"upstreamHttpProtocolOptions":{},"useDownstreamProtocolConfig":{}}}},{"circuitBreakers":{"thresholds":[{"maxConnections":1024,"maxRequests":1024,"maxRetries":128}]},"connectTimeout":"2s","loadAssignment":{"clusterName":"xds-grpc-cilium","endpoints":[{"lbEndpoints":[{"endpoint":{"address":{"pipe":{"path":"/var/run/cilium/envoy/sockets/xds.sock"}}}}]}]},"name":"xds-grpc-cilium","type":"STATIC","typedExtensionProtocolOptions":{"envoy.extensions.upstreams.http.v3.HttpProtocolOptions":{"@type":"type.googleapis.com/envoy.extensions.upstreams.http.v3.HttpProtocolOptions","explicitHttpConfig":{"http2ProtocolOptions":{}}}}},{"connectTimeout":"2s","loadAssignment":{"clusterName":"/envoy-admin","endpoints":[{"lbEndpoints":[{"endpoint":{"address":{"pipe":{"path":"/var/run/cilium/envoy/sockets/admin.sock"}}}}]}]},"name":"/envoy-admin","type":"STATIC"}],"listeners":[{"address":{"socketAddress":{"address":"0.0.0.0","portValue":9964}},"filterChains":[{"filters":[{"name":"envoy.filters.network.http_connection_manager","typedConfig":{"@type":"type.googleapis.com/envoy.extensions.filters.network.http_connection_manager.v3.HttpConnectionManager","httpFilters":[{"name":"envoy.filters.http.router","typedConfig":{"@type":"type.googleapis.com/envoy.extensions.filters.http.router.v3.Router"}}],"internalAddressConfig":{"cidrRanges":[{"addressPrefix":"10.0.0.0","prefixLen":8},{"addressPrefix":"172.16.0.0","prefixLen":12},{"addressPrefix":"192.168.0.0","prefixLen":16},{"addressPrefix":"127.0.0.1","prefixLen":32}]},"routeConfig":{"virtualHosts":[{"domains":["*"],"name":"prometheus_metrics_route","routes":[{"match":{"prefix":"/metrics"},"name":"prometheus_metrics_route","route":{"cluster":"/envoy-admin","prefixRewrite":"/stats/prometheus"}}]}]},"statPrefix":"envoy-prometheus-metrics-listener","streamIdleTimeout":"300s"}}]}],"name":"envoy-prometheus-metrics-listener"},{"address":{"socketAddress":{"address":"127.0.0.1","portValue":9878}},"filterChains":[{"filters":[{"name":"envoy.filters.network.http_connection_manager","typedConfig":{"@type":"type.googleapis.com/envoy.extensions.filters.network.http_connection_manager.v3.HttpConnectionManager","httpFilters":[{"name":"envoy.filters.http.router","typedConfig":{"@type":"type.googleapis.com/envoy.extensions.filters.http.router.v3.Router"}}],"internalAddressConfig":{"cidrRanges":[{"addressPrefix":"10.0.0.0","prefixLen":8},{"addressPrefix":"172.16.0.0","prefixLen":12},{"addressPrefix":"192.168.0.0","prefixLen":16},{"addressPrefix":"127.0.0.1","prefixLen":32}]},"routeConfig":{"virtual_hosts":[{"domains":["*"],"name":"health","routes":[{"match":{"prefix":"/healthz"},"name":"health","route":{"cluster":"/envoy-admin","prefixRewrite":"/ready"}}]}]},"statPrefix":"envoy-health-listener","streamIdleTimeout":"300s"}}]}],"name":"envoy-health-listener"}]}}
-
-					"""
-				kind: "ConfigMap"
-				metadata: {
-					name:      "cilium-envoy-config"
-					namespace: "kube-system"
-				}
-			}
-			"kube-system/hubble-relay-config": {
-				apiVersion: "v1"
-				data: "config.yaml": "cluster-name: \(_values.cluster.name)\npeer-service: \"hubble-peer.kube-system.svc.cluster.local.:443\"\nlisten-address: :4245\ngops: true\ngops-port: \"9893\"\nretry-timeout: \nsort-buffer-len-max: \nsort-buffer-drain-timeout: \ntls-hubble-client-cert-file: /var/lib/hubble-relay/tls/client.crt\ntls-hubble-client-key-file: /var/lib/hubble-relay/tls/client.key\ntls-hubble-server-ca-files: /var/lib/hubble-relay/tls/hubble-server-ca.crt\n\ndisable-server-tls: true\n"
-				kind: "ConfigMap"
-				metadata: {
-					name:      "hubble-relay-config"
-					namespace: "kube-system"
-				}
-			}
-		}
-		DaemonSet: {
+		"apps/v1/DaemonSet": {
 			"kube-system/cilium": {
 				apiVersion: "apps/v1"
 				kind:       "DaemonSet"
@@ -718,7 +211,7 @@ package cilium
 									name:  "KUBE_CLIENT_BACKOFF_DURATION"
 									value: "120"
 								}]
-								image:           [if _config.workloads["DaemonSet/cilium"].containers["cilium-agent"].image != _|_ {_config.workloads["DaemonSet/cilium"].containers["cilium-agent"].image}, "quay.io/cilium/cilium:v1.20.6@sha256:1c74d06a0214bb81b427a4b1f975834664348aad8519b0a1b070b90a0db6fee7"][0]
+								image:           [if _config.workloads["apps/v1/DaemonSet"]["kube-system/cilium"].containers["cilium-agent"].image != _|_ {_config.workloads["apps/v1/DaemonSet"]["kube-system/cilium"].containers["cilium-agent"].image}, "quay.io/cilium/cilium:v1.20.6@sha256:1c74d06a0214bb81b427a4b1f975834664348aad8519b0a1b070b90a0db6fee7"][0]
 								imagePullPolicy: "IfNotPresent"
 								lifecycle: {
 									postStart: exec: command: ["bash", "-c", """
@@ -792,8 +285,8 @@ package cilium
 									successThreshold: 1
 									timeoutSeconds:   5
 								}
-								if len(_config.workloads["DaemonSet/cilium"].containers["cilium-agent"].requests)+len(_config.workloads["DaemonSet/cilium"].containers["cilium-agent"].limits) > 0 {
-									resources: (_#ContainerResources & {config: _config.workloads["DaemonSet/cilium"].containers["cilium-agent"]}).out
+								if len(_config.workloads["apps/v1/DaemonSet"]["kube-system/cilium"].containers["cilium-agent"].requests)+len(_config.workloads["apps/v1/DaemonSet"]["kube-system/cilium"].containers["cilium-agent"].limits) > 0 {
+									resources: (_#ContainerResources & {config: _config.workloads["apps/v1/DaemonSet"]["kube-system/cilium"].containers["cilium-agent"]}).out
 								}
 								securityContext: {
 									capabilities: {
@@ -934,11 +427,11 @@ package cilium
 									name:  "KUBERNETES_SERVICE_PORT"
 									value: "\(_values.k8sServicePort)"
 								}]
-								image:           [if _config.workloads["DaemonSet/cilium"].containers["config"].image != _|_ {_config.workloads["DaemonSet/cilium"].containers["config"].image}, "quay.io/cilium/cilium:v1.20.6@sha256:1c74d06a0214bb81b427a4b1f975834664348aad8519b0a1b070b90a0db6fee7"][0]
+								image:           [if _config.workloads["apps/v1/DaemonSet"]["kube-system/cilium"].containers["config"].image != _|_ {_config.workloads["apps/v1/DaemonSet"]["kube-system/cilium"].containers["config"].image}, "quay.io/cilium/cilium:v1.20.6@sha256:1c74d06a0214bb81b427a4b1f975834664348aad8519b0a1b070b90a0db6fee7"][0]
 								imagePullPolicy: "IfNotPresent"
 								name:            "config"
-								if len(_config.workloads["DaemonSet/cilium"].containers["config"].requests)+len(_config.workloads["DaemonSet/cilium"].containers["config"].limits) > 0 {
-									resources: (_#ContainerResources & {config: _config.workloads["DaemonSet/cilium"].containers["config"]}).out
+								if len(_config.workloads["apps/v1/DaemonSet"]["kube-system/cilium"].containers["config"].requests)+len(_config.workloads["apps/v1/DaemonSet"]["kube-system/cilium"].containers["config"].limits) > 0 {
+									resources: (_#ContainerResources & {config: _config.workloads["apps/v1/DaemonSet"]["kube-system/cilium"].containers["config"]}).out
 								}
 								securityContext: capabilities: {
 									add:  ["NET_ADMIN"]
@@ -960,11 +453,11 @@ package cilium
 									name:  "BIN_PATH"
 									value: "/opt/cni/bin"
 								}]
-								image:           [if _config.workloads["DaemonSet/cilium"].containers["apply-sysctl-overwrites"].image != _|_ {_config.workloads["DaemonSet/cilium"].containers["apply-sysctl-overwrites"].image}, "quay.io/cilium/cilium:v1.20.6@sha256:1c74d06a0214bb81b427a4b1f975834664348aad8519b0a1b070b90a0db6fee7"][0]
+								image:           [if _config.workloads["apps/v1/DaemonSet"]["kube-system/cilium"].containers["apply-sysctl-overwrites"].image != _|_ {_config.workloads["apps/v1/DaemonSet"]["kube-system/cilium"].containers["apply-sysctl-overwrites"].image}, "quay.io/cilium/cilium:v1.20.6@sha256:1c74d06a0214bb81b427a4b1f975834664348aad8519b0a1b070b90a0db6fee7"][0]
 								imagePullPolicy: "IfNotPresent"
 								name:            "apply-sysctl-overwrites"
-								if len(_config.workloads["DaemonSet/cilium"].containers["apply-sysctl-overwrites"].requests)+len(_config.workloads["DaemonSet/cilium"].containers["apply-sysctl-overwrites"].limits) > 0 {
-									resources: (_#ContainerResources & {config: _config.workloads["DaemonSet/cilium"].containers["apply-sysctl-overwrites"]}).out
+								if len(_config.workloads["apps/v1/DaemonSet"]["kube-system/cilium"].containers["apply-sysctl-overwrites"].requests)+len(_config.workloads["apps/v1/DaemonSet"]["kube-system/cilium"].containers["apply-sysctl-overwrites"].limits) > 0 {
+									resources: (_#ContainerResources & {config: _config.workloads["apps/v1/DaemonSet"]["kube-system/cilium"].containers["apply-sysctl-overwrites"]}).out
 								}
 								securityContext: {
 									capabilities: {
@@ -987,11 +480,11 @@ package cilium
 							}, {
 								args:            ["mount | grep \"/sys/fs/bpf type bpf\" || mount -t bpf bpf /sys/fs/bpf"]
 								command:         ["/bin/bash", "-c", "--"]
-								image:           [if _config.workloads["DaemonSet/cilium"].containers["mount-bpf-fs"].image != _|_ {_config.workloads["DaemonSet/cilium"].containers["mount-bpf-fs"].image}, "quay.io/cilium/cilium:v1.20.6@sha256:1c74d06a0214bb81b427a4b1f975834664348aad8519b0a1b070b90a0db6fee7"][0]
+								image:           [if _config.workloads["apps/v1/DaemonSet"]["kube-system/cilium"].containers["mount-bpf-fs"].image != _|_ {_config.workloads["apps/v1/DaemonSet"]["kube-system/cilium"].containers["mount-bpf-fs"].image}, "quay.io/cilium/cilium:v1.20.6@sha256:1c74d06a0214bb81b427a4b1f975834664348aad8519b0a1b070b90a0db6fee7"][0]
 								imagePullPolicy: "IfNotPresent"
 								name:            "mount-bpf-fs"
-								if len(_config.workloads["DaemonSet/cilium"].containers["mount-bpf-fs"].requests)+len(_config.workloads["DaemonSet/cilium"].containers["mount-bpf-fs"].limits) > 0 {
-									resources: (_#ContainerResources & {config: _config.workloads["DaemonSet/cilium"].containers["mount-bpf-fs"]}).out
+								if len(_config.workloads["apps/v1/DaemonSet"]["kube-system/cilium"].containers["mount-bpf-fs"].requests)+len(_config.workloads["apps/v1/DaemonSet"]["kube-system/cilium"].containers["mount-bpf-fs"].limits) > 0 {
+									resources: (_#ContainerResources & {config: _config.workloads["apps/v1/DaemonSet"]["kube-system/cilium"].containers["mount-bpf-fs"]}).out
 								}
 								securityContext: privileged: true
 								terminationMessagePolicy: "FallbackToLogsOnError"
@@ -1030,11 +523,11 @@ package cilium
 									name:  "KUBERNETES_SERVICE_PORT"
 									value: "\(_values.k8sServicePort)"
 								}]
-								image:           [if _config.workloads["DaemonSet/cilium"].containers["clean-cilium-state"].image != _|_ {_config.workloads["DaemonSet/cilium"].containers["clean-cilium-state"].image}, "quay.io/cilium/cilium:v1.20.6@sha256:1c74d06a0214bb81b427a4b1f975834664348aad8519b0a1b070b90a0db6fee7"][0]
+								image:           [if _config.workloads["apps/v1/DaemonSet"]["kube-system/cilium"].containers["clean-cilium-state"].image != _|_ {_config.workloads["apps/v1/DaemonSet"]["kube-system/cilium"].containers["clean-cilium-state"].image}, "quay.io/cilium/cilium:v1.20.6@sha256:1c74d06a0214bb81b427a4b1f975834664348aad8519b0a1b070b90a0db6fee7"][0]
 								imagePullPolicy: "IfNotPresent"
 								name:            "clean-cilium-state"
-								if len(_config.workloads["DaemonSet/cilium"].containers["clean-cilium-state"].requests)+len(_config.workloads["DaemonSet/cilium"].containers["clean-cilium-state"].limits) > 0 {
-									resources: (_#ContainerResources & {config: _config.workloads["DaemonSet/cilium"].containers["clean-cilium-state"]}).out
+								if len(_config.workloads["apps/v1/DaemonSet"]["kube-system/cilium"].containers["clean-cilium-state"].requests)+len(_config.workloads["apps/v1/DaemonSet"]["kube-system/cilium"].containers["clean-cilium-state"].limits) > 0 {
+									resources: (_#ContainerResources & {config: _config.workloads["apps/v1/DaemonSet"]["kube-system/cilium"].containers["clean-cilium-state"]}).out
 								}
 								securityContext: {
 									capabilities: {
@@ -1060,10 +553,10 @@ package cilium
 								}]
 							}, {
 								command:         ["/install-plugin.sh"]
-								image:           [if _config.workloads["DaemonSet/cilium"].containers["install-cni-binaries"].image != _|_ {_config.workloads["DaemonSet/cilium"].containers["install-cni-binaries"].image}, "quay.io/cilium/cilium:v1.20.6@sha256:1c74d06a0214bb81b427a4b1f975834664348aad8519b0a1b070b90a0db6fee7"][0]
+								image:           [if _config.workloads["apps/v1/DaemonSet"]["kube-system/cilium"].containers["install-cni-binaries"].image != _|_ {_config.workloads["apps/v1/DaemonSet"]["kube-system/cilium"].containers["install-cni-binaries"].image}, "quay.io/cilium/cilium:v1.20.6@sha256:1c74d06a0214bb81b427a4b1f975834664348aad8519b0a1b070b90a0db6fee7"][0]
 								imagePullPolicy: "IfNotPresent"
 								name:            "install-cni-binaries"
-								resources: (_#ContainerResources & {config: _config.workloads["DaemonSet/cilium"].containers["install-cni-binaries"], upstream: {
+								resources: (_#ContainerResources & {config: _config.workloads["apps/v1/DaemonSet"]["kube-system/cilium"].containers["install-cni-binaries"], upstream: {
 									limits: {
 										cpu:    1
 										memory: "1Gi"
@@ -1106,11 +599,11 @@ package cilium
 									name:  "KUBERNETES_SERVICE_PORT"
 									value: "\(_values.k8sServicePort)"
 								}]
-								image:           [if _config.workloads["DaemonSet/cilium"].containers["config"].image != _|_ {_config.workloads["DaemonSet/cilium"].containers["config"].image}, "quay.io/cilium/cilium:v1.20.6@sha256:1c74d06a0214bb81b427a4b1f975834664348aad8519b0a1b070b90a0db6fee7"][0]
+								image:           [if _config.workloads["apps/v1/DaemonSet"]["kube-system/cilium"].containers["config"].image != _|_ {_config.workloads["apps/v1/DaemonSet"]["kube-system/cilium"].containers["config"].image}, "quay.io/cilium/cilium:v1.20.6@sha256:1c74d06a0214bb81b427a4b1f975834664348aad8519b0a1b070b90a0db6fee7"][0]
 								imagePullPolicy: "IfNotPresent"
 								name:            "config"
-								if len(_config.workloads["DaemonSet/cilium"].containers["config"].requests)+len(_config.workloads["DaemonSet/cilium"].containers["config"].limits) > 0 {
-									resources: (_#ContainerResources & {config: _config.workloads["DaemonSet/cilium"].containers["config"]}).out
+								if len(_config.workloads["apps/v1/DaemonSet"]["kube-system/cilium"].containers["config"].requests)+len(_config.workloads["apps/v1/DaemonSet"]["kube-system/cilium"].containers["config"].limits) > 0 {
+									resources: (_#ContainerResources & {config: _config.workloads["apps/v1/DaemonSet"]["kube-system/cilium"].containers["config"]}).out
 								}
 								securityContext: capabilities: {
 									add:  ["NET_ADMIN"]
@@ -1135,11 +628,11 @@ package cilium
 									name:  "BIN_PATH"
 									value: "/opt/cni/bin"
 								}]
-								image:           [if _config.workloads["DaemonSet/cilium"].containers["mount-cgroup"].image != _|_ {_config.workloads["DaemonSet/cilium"].containers["mount-cgroup"].image}, "quay.io/cilium/cilium:v1.20.6@sha256:1c74d06a0214bb81b427a4b1f975834664348aad8519b0a1b070b90a0db6fee7"][0]
+								image:           [if _config.workloads["apps/v1/DaemonSet"]["kube-system/cilium"].containers["mount-cgroup"].image != _|_ {_config.workloads["apps/v1/DaemonSet"]["kube-system/cilium"].containers["mount-cgroup"].image}, "quay.io/cilium/cilium:v1.20.6@sha256:1c74d06a0214bb81b427a4b1f975834664348aad8519b0a1b070b90a0db6fee7"][0]
 								imagePullPolicy: "IfNotPresent"
 								name:            "mount-cgroup"
-								if len(_config.workloads["DaemonSet/cilium"].containers["mount-cgroup"].requests)+len(_config.workloads["DaemonSet/cilium"].containers["mount-cgroup"].limits) > 0 {
-									resources: (_#ContainerResources & {config: _config.workloads["DaemonSet/cilium"].containers["mount-cgroup"]}).out
+								if len(_config.workloads["apps/v1/DaemonSet"]["kube-system/cilium"].containers["mount-cgroup"].requests)+len(_config.workloads["apps/v1/DaemonSet"]["kube-system/cilium"].containers["mount-cgroup"].limits) > 0 {
+									resources: (_#ContainerResources & {config: _config.workloads["apps/v1/DaemonSet"]["kube-system/cilium"].containers["mount-cgroup"]}).out
 								}
 								securityContext: {
 									capabilities: {
@@ -1170,11 +663,11 @@ package cilium
 									name:  "BIN_PATH"
 									value: "/opt/cni/bin"
 								}]
-								image:           [if _config.workloads["DaemonSet/cilium"].containers["apply-sysctl-overwrites"].image != _|_ {_config.workloads["DaemonSet/cilium"].containers["apply-sysctl-overwrites"].image}, "quay.io/cilium/cilium:v1.20.6@sha256:1c74d06a0214bb81b427a4b1f975834664348aad8519b0a1b070b90a0db6fee7"][0]
+								image:           [if _config.workloads["apps/v1/DaemonSet"]["kube-system/cilium"].containers["apply-sysctl-overwrites"].image != _|_ {_config.workloads["apps/v1/DaemonSet"]["kube-system/cilium"].containers["apply-sysctl-overwrites"].image}, "quay.io/cilium/cilium:v1.20.6@sha256:1c74d06a0214bb81b427a4b1f975834664348aad8519b0a1b070b90a0db6fee7"][0]
 								imagePullPolicy: "IfNotPresent"
 								name:            "apply-sysctl-overwrites"
-								if len(_config.workloads["DaemonSet/cilium"].containers["apply-sysctl-overwrites"].requests)+len(_config.workloads["DaemonSet/cilium"].containers["apply-sysctl-overwrites"].limits) > 0 {
-									resources: (_#ContainerResources & {config: _config.workloads["DaemonSet/cilium"].containers["apply-sysctl-overwrites"]}).out
+								if len(_config.workloads["apps/v1/DaemonSet"]["kube-system/cilium"].containers["apply-sysctl-overwrites"].requests)+len(_config.workloads["apps/v1/DaemonSet"]["kube-system/cilium"].containers["apply-sysctl-overwrites"].limits) > 0 {
+									resources: (_#ContainerResources & {config: _config.workloads["apps/v1/DaemonSet"]["kube-system/cilium"].containers["apply-sysctl-overwrites"]}).out
 								}
 								securityContext: {
 									capabilities: {
@@ -1197,11 +690,11 @@ package cilium
 							}, {
 								args:            ["mount | grep \"/sys/fs/bpf type bpf\" || mount -t bpf bpf /sys/fs/bpf"]
 								command:         ["/bin/bash", "-c", "--"]
-								image:           [if _config.workloads["DaemonSet/cilium"].containers["mount-bpf-fs"].image != _|_ {_config.workloads["DaemonSet/cilium"].containers["mount-bpf-fs"].image}, "quay.io/cilium/cilium:v1.20.6@sha256:1c74d06a0214bb81b427a4b1f975834664348aad8519b0a1b070b90a0db6fee7"][0]
+								image:           [if _config.workloads["apps/v1/DaemonSet"]["kube-system/cilium"].containers["mount-bpf-fs"].image != _|_ {_config.workloads["apps/v1/DaemonSet"]["kube-system/cilium"].containers["mount-bpf-fs"].image}, "quay.io/cilium/cilium:v1.20.6@sha256:1c74d06a0214bb81b427a4b1f975834664348aad8519b0a1b070b90a0db6fee7"][0]
 								imagePullPolicy: "IfNotPresent"
 								name:            "mount-bpf-fs"
-								if len(_config.workloads["DaemonSet/cilium"].containers["mount-bpf-fs"].requests)+len(_config.workloads["DaemonSet/cilium"].containers["mount-bpf-fs"].limits) > 0 {
-									resources: (_#ContainerResources & {config: _config.workloads["DaemonSet/cilium"].containers["mount-bpf-fs"]}).out
+								if len(_config.workloads["apps/v1/DaemonSet"]["kube-system/cilium"].containers["mount-bpf-fs"].requests)+len(_config.workloads["apps/v1/DaemonSet"]["kube-system/cilium"].containers["mount-bpf-fs"].limits) > 0 {
+									resources: (_#ContainerResources & {config: _config.workloads["apps/v1/DaemonSet"]["kube-system/cilium"].containers["mount-bpf-fs"]}).out
 								}
 								securityContext: privileged: true
 								terminationMessagePolicy: "FallbackToLogsOnError"
@@ -1240,11 +733,11 @@ package cilium
 									name:  "KUBERNETES_SERVICE_PORT"
 									value: "\(_values.k8sServicePort)"
 								}]
-								image:           [if _config.workloads["DaemonSet/cilium"].containers["clean-cilium-state"].image != _|_ {_config.workloads["DaemonSet/cilium"].containers["clean-cilium-state"].image}, "quay.io/cilium/cilium:v1.20.6@sha256:1c74d06a0214bb81b427a4b1f975834664348aad8519b0a1b070b90a0db6fee7"][0]
+								image:           [if _config.workloads["apps/v1/DaemonSet"]["kube-system/cilium"].containers["clean-cilium-state"].image != _|_ {_config.workloads["apps/v1/DaemonSet"]["kube-system/cilium"].containers["clean-cilium-state"].image}, "quay.io/cilium/cilium:v1.20.6@sha256:1c74d06a0214bb81b427a4b1f975834664348aad8519b0a1b070b90a0db6fee7"][0]
 								imagePullPolicy: "IfNotPresent"
 								name:            "clean-cilium-state"
-								if len(_config.workloads["DaemonSet/cilium"].containers["clean-cilium-state"].requests)+len(_config.workloads["DaemonSet/cilium"].containers["clean-cilium-state"].limits) > 0 {
-									resources: (_#ContainerResources & {config: _config.workloads["DaemonSet/cilium"].containers["clean-cilium-state"]}).out
+								if len(_config.workloads["apps/v1/DaemonSet"]["kube-system/cilium"].containers["clean-cilium-state"].requests)+len(_config.workloads["apps/v1/DaemonSet"]["kube-system/cilium"].containers["clean-cilium-state"].limits) > 0 {
+									resources: (_#ContainerResources & {config: _config.workloads["apps/v1/DaemonSet"]["kube-system/cilium"].containers["clean-cilium-state"]}).out
 								}
 								securityContext: {
 									capabilities: {
@@ -1270,10 +763,10 @@ package cilium
 								}]
 							}, {
 								command:         ["/install-plugin.sh"]
-								image:           [if _config.workloads["DaemonSet/cilium"].containers["install-cni-binaries"].image != _|_ {_config.workloads["DaemonSet/cilium"].containers["install-cni-binaries"].image}, "quay.io/cilium/cilium:v1.20.6@sha256:1c74d06a0214bb81b427a4b1f975834664348aad8519b0a1b070b90a0db6fee7"][0]
+								image:           [if _config.workloads["apps/v1/DaemonSet"]["kube-system/cilium"].containers["install-cni-binaries"].image != _|_ {_config.workloads["apps/v1/DaemonSet"]["kube-system/cilium"].containers["install-cni-binaries"].image}, "quay.io/cilium/cilium:v1.20.6@sha256:1c74d06a0214bb81b427a4b1f975834664348aad8519b0a1b070b90a0db6fee7"][0]
 								imagePullPolicy: "IfNotPresent"
 								name:            "install-cni-binaries"
-								resources: (_#ContainerResources & {config: _config.workloads["DaemonSet/cilium"].containers["install-cni-binaries"], upstream: {
+								resources: (_#ContainerResources & {config: _config.workloads["apps/v1/DaemonSet"]["kube-system/cilium"].containers["install-cni-binaries"], upstream: {
 									limits: {
 										cpu:    1
 										memory: "1Gi"
@@ -1296,7 +789,7 @@ package cilium
 									name:      "cni-path"
 								}]
 							}]][0]
-							nodeSelector: [if _config.workloads["DaemonSet/cilium"].nodeSelector != _|_ {_config.workloads["DaemonSet/cilium"].nodeSelector}, {
+							nodeSelector: [if _config.workloads["apps/v1/DaemonSet"]["kube-system/cilium"].nodeSelector != _|_ {_config.workloads["apps/v1/DaemonSet"]["kube-system/cilium"].nodeSelector}, {
 								"kubernetes.io/os": "linux"
 							}][0]
 							priorityClassName: "system-node-critical"
@@ -1307,7 +800,7 @@ package cilium
 							}
 							serviceAccountName:            "cilium"
 							terminationGracePeriodSeconds: 1
-							tolerations: [if _config.workloads["DaemonSet/cilium"].tolerations != _|_ {_config.workloads["DaemonSet/cilium"].tolerations}, [{
+							tolerations: [if _config.workloads["apps/v1/DaemonSet"]["kube-system/cilium"].tolerations != _|_ {_config.workloads["apps/v1/DaemonSet"]["kube-system/cilium"].tolerations}, [{
 								operator: "Exists"
 							}]][0]
 							volumes: [{
@@ -1521,7 +1014,7 @@ package cilium
 									name:  "KUBERNETES_SERVICE_PORT"
 									value: "\(_values.k8sServicePort)"
 								}]
-								image:           [if _config.workloads["DaemonSet/cilium-envoy"].containers["cilium-envoy"].image != _|_ {_config.workloads["DaemonSet/cilium-envoy"].containers["cilium-envoy"].image}, "quay.io/cilium/cilium-envoy:v1.39.6-1797429936-be3ad306cce229ce1db92133f22896ce20ebaae8@sha256:1e8c95f83ea8b4837790e8277d0cacf585e8dfca29bcb0807967bc1a2c6e8411"][0]
+								image:           [if _config.workloads["apps/v1/DaemonSet"]["kube-system/cilium-envoy"].containers["cilium-envoy"].image != _|_ {_config.workloads["apps/v1/DaemonSet"]["kube-system/cilium-envoy"].containers["cilium-envoy"].image}, "quay.io/cilium/cilium-envoy:v1.39.6-1797429936-be3ad306cce229ce1db92133f22896ce20ebaae8@sha256:1e8c95f83ea8b4837790e8277d0cacf585e8dfca29bcb0807967bc1a2c6e8411"][0]
 								imagePullPolicy: "IfNotPresent"
 								livenessProbe: {
 									failureThreshold: 10
@@ -1556,8 +1049,8 @@ package cilium
 									successThreshold:    1
 									timeoutSeconds:      5
 								}
-								if len(_config.workloads["DaemonSet/cilium-envoy"].containers["cilium-envoy"].requests)+len(_config.workloads["DaemonSet/cilium-envoy"].containers["cilium-envoy"].limits) > 0 {
-									resources: (_#ContainerResources & {config: _config.workloads["DaemonSet/cilium-envoy"].containers["cilium-envoy"]}).out
+								if len(_config.workloads["apps/v1/DaemonSet"]["kube-system/cilium-envoy"].containers["cilium-envoy"].requests)+len(_config.workloads["apps/v1/DaemonSet"]["kube-system/cilium-envoy"].containers["cilium-envoy"].limits) > 0 {
+									resources: (_#ContainerResources & {config: _config.workloads["apps/v1/DaemonSet"]["kube-system/cilium-envoy"].containers["cilium-envoy"]}).out
 								}
 								securityContext: {
 									capabilities: {
@@ -1603,7 +1096,7 @@ package cilium
 							}]
 							hostNetwork: true
 							hostUsers:   true
-							nodeSelector: [if _config.workloads["DaemonSet/cilium-envoy"].nodeSelector != _|_ {_config.workloads["DaemonSet/cilium-envoy"].nodeSelector}, {
+							nodeSelector: [if _config.workloads["apps/v1/DaemonSet"]["kube-system/cilium-envoy"].nodeSelector != _|_ {_config.workloads["apps/v1/DaemonSet"]["kube-system/cilium-envoy"].nodeSelector}, {
 								"kubernetes.io/os": "linux"
 							}][0]
 							priorityClassName: "system-node-critical"
@@ -1611,7 +1104,7 @@ package cilium
 							securityContext: appArmorProfile: type: "Unconfined"
 							serviceAccountName:            "cilium-envoy"
 							terminationGracePeriodSeconds: 1
-							tolerations: [if _config.workloads["DaemonSet/cilium-envoy"].tolerations != _|_ {_config.workloads["DaemonSet/cilium-envoy"].tolerations}, [{
+							tolerations: [if _config.workloads["apps/v1/DaemonSet"]["kube-system/cilium-envoy"].tolerations != _|_ {_config.workloads["apps/v1/DaemonSet"]["kube-system/cilium-envoy"].tolerations}, [{
 								operator: "Exists"
 							}]][0]
 							volumes: [{
@@ -1652,7 +1145,7 @@ package cilium
 				}
 			}
 		}
-		Deployment: {
+		"apps/v1/Deployment": {
 			"kube-system/cilium-operator": {
 				apiVersion: "apps/v1"
 				kind:       "Deployment"
@@ -1668,7 +1161,7 @@ package cilium
 					namespace: "kube-system"
 				}
 				spec: {
-					replicas: [if _config.workloads["Deployment/cilium-operator"].replicas != _|_ {_config.workloads["Deployment/cilium-operator"].replicas}, 2][0]
+					replicas: [if _config.workloads["apps/v1/Deployment"]["kube-system/cilium-operator"].replicas != _|_ {_config.workloads["apps/v1/Deployment"]["kube-system/cilium-operator"].replicas}, 2][0]
 					selector: matchLabels: {
 						"io.cilium/app": "operator"
 						name:            "cilium-operator"
@@ -1729,7 +1222,7 @@ package cilium
 									name:  "KUBERNETES_SERVICE_PORT"
 									value: "\(_values.k8sServicePort)"
 								}]
-								image:           [if _config.workloads["Deployment/cilium-operator"].containers["cilium-operator"].image != _|_ {_config.workloads["Deployment/cilium-operator"].containers["cilium-operator"].image}, "quay.io/cilium/operator-generic:v1.20.6@sha256:f921e4fa5085f5b9f4d58778e41abe523c67ddc06903968c28554506fb37ad6c"][0]
+								image:           [if _config.workloads["apps/v1/Deployment"]["kube-system/cilium-operator"].containers["cilium-operator"].image != _|_ {_config.workloads["apps/v1/Deployment"]["kube-system/cilium-operator"].containers["cilium-operator"].image}, "quay.io/cilium/operator-generic:v1.20.6@sha256:f921e4fa5085f5b9f4d58778e41abe523c67ddc06903968c28554506fb37ad6c"][0]
 								imagePullPolicy: "IfNotPresent"
 								livenessProbe: {
 									httpGet: {
@@ -1765,8 +1258,8 @@ package cilium
 									periodSeconds:       5
 									timeoutSeconds:      3
 								}
-								if len(_config.workloads["Deployment/cilium-operator"].containers["cilium-operator"].requests)+len(_config.workloads["Deployment/cilium-operator"].containers["cilium-operator"].limits) > 0 {
-									resources: (_#ContainerResources & {config: _config.workloads["Deployment/cilium-operator"].containers["cilium-operator"]}).out
+								if len(_config.workloads["apps/v1/Deployment"]["kube-system/cilium-operator"].containers["cilium-operator"].requests)+len(_config.workloads["apps/v1/Deployment"]["kube-system/cilium-operator"].containers["cilium-operator"].limits) > 0 {
+									resources: (_#ContainerResources & {config: _config.workloads["apps/v1/Deployment"]["kube-system/cilium-operator"].containers["cilium-operator"]}).out
 								}
 								securityContext: {
 									allowPrivilegeEscalation: false
@@ -1781,14 +1274,14 @@ package cilium
 							}]
 							hostNetwork: true
 							hostUsers:   true
-							nodeSelector: [if _config.workloads["Deployment/cilium-operator"].nodeSelector != _|_ {_config.workloads["Deployment/cilium-operator"].nodeSelector}, {
+							nodeSelector: [if _config.workloads["apps/v1/Deployment"]["kube-system/cilium-operator"].nodeSelector != _|_ {_config.workloads["apps/v1/Deployment"]["kube-system/cilium-operator"].nodeSelector}, {
 								"kubernetes.io/os": "linux"
 							}][0]
 							priorityClassName: "system-cluster-critical"
 							restartPolicy:     "Always"
 							securityContext: seccompProfile: type: "RuntimeDefault"
 							serviceAccountName: "cilium-operator"
-							tolerations: [if _config.workloads["Deployment/cilium-operator"].tolerations != _|_ {_config.workloads["Deployment/cilium-operator"].tolerations}, [{
+							tolerations: [if _config.workloads["apps/v1/Deployment"]["kube-system/cilium-operator"].tolerations != _|_ {_config.workloads["apps/v1/Deployment"]["kube-system/cilium-operator"].tolerations}, [{
 								key:      "node-role.kubernetes.io/control-plane"
 								operator: "Exists"
 							}, {
@@ -1829,7 +1322,7 @@ package cilium
 					namespace: "kube-system"
 				}
 				spec: {
-					replicas: [if _config.workloads["Deployment/hubble-relay"].replicas != _|_ {_config.workloads["Deployment/hubble-relay"].replicas}, 1][0]
+					replicas: [if _config.workloads["apps/v1/Deployment"]["kube-system/hubble-relay"].replicas != _|_ {_config.workloads["apps/v1/Deployment"]["kube-system/hubble-relay"].replicas}, 1][0]
 					selector: matchLabels: "k8s-app": "hubble-relay"
 					strategy: {
 						rollingUpdate: maxUnavailable: 1
@@ -1854,7 +1347,7 @@ package cilium
 							containers: [{
 								args:            ["serve"]
 								command:         ["hubble-relay"]
-								image:           [if _config.workloads["Deployment/hubble-relay"].containers["hubble-relay"].image != _|_ {_config.workloads["Deployment/hubble-relay"].containers["hubble-relay"].image}, "quay.io/cilium/hubble-relay:v1.20.6@sha256:7fbe96cdbc3662a598a8dfb3e547f877822402a108b617d757041d0f1a0166b6"][0]
+								image:           [if _config.workloads["apps/v1/Deployment"]["kube-system/hubble-relay"].containers["hubble-relay"].image != _|_ {_config.workloads["apps/v1/Deployment"]["kube-system/hubble-relay"].containers["hubble-relay"].image}, "quay.io/cilium/hubble-relay:v1.20.6@sha256:7fbe96cdbc3662a598a8dfb3e547f877822402a108b617d757041d0f1a0166b6"][0]
 								imagePullPolicy: "IfNotPresent"
 								livenessProbe: {
 									failureThreshold: 12
@@ -1872,8 +1365,8 @@ package cilium
 									grpc: port: 4222
 									timeoutSeconds: 3
 								}
-								if len(_config.workloads["Deployment/hubble-relay"].containers["hubble-relay"].requests)+len(_config.workloads["Deployment/hubble-relay"].containers["hubble-relay"].limits) > 0 {
-									resources: (_#ContainerResources & {config: _config.workloads["Deployment/hubble-relay"].containers["hubble-relay"]}).out
+								if len(_config.workloads["apps/v1/Deployment"]["kube-system/hubble-relay"].containers["hubble-relay"].requests)+len(_config.workloads["apps/v1/Deployment"]["kube-system/hubble-relay"].containers["hubble-relay"].limits) > 0 {
+									resources: (_#ContainerResources & {config: _config.workloads["apps/v1/Deployment"]["kube-system/hubble-relay"].containers["hubble-relay"]}).out
 								}
 								securityContext: {
 									allowPrivilegeEscalation: false
@@ -1904,7 +1397,7 @@ package cilium
 									readOnly:  true
 								}]
 							}]
-							nodeSelector: [if _config.workloads["Deployment/hubble-relay"].nodeSelector != _|_ {_config.workloads["Deployment/hubble-relay"].nodeSelector}, {
+							nodeSelector: [if _config.workloads["apps/v1/Deployment"]["kube-system/hubble-relay"].nodeSelector != _|_ {_config.workloads["apps/v1/Deployment"]["kube-system/hubble-relay"].nodeSelector}, {
 								"kubernetes.io/os": "linux"
 							}][0]
 							priorityClassName: null
@@ -1915,8 +1408,8 @@ package cilium
 							}
 							serviceAccountName:            "hubble-relay"
 							terminationGracePeriodSeconds: 1
-							if _config.workloads["Deployment/hubble-relay"].tolerations != _|_ {
-								tolerations: _config.workloads["Deployment/hubble-relay"].tolerations
+							if _config.workloads["apps/v1/Deployment"]["kube-system/hubble-relay"].tolerations != _|_ {
+								tolerations: _config.workloads["apps/v1/Deployment"]["kube-system/hubble-relay"].tolerations
 							}
 							volumes: [{
 								emptyDir: {}
@@ -1956,19 +1449,314 @@ package cilium
 				}
 			}
 		}
-		Namespace: "cilium-secrets": {
-			apiVersion: "v1"
-			kind:       "Namespace"
-			metadata: {
-				annotations: null
-				labels: {
-					"app.kubernetes.io/part-of": "cilium"
-					"helm.sh/chart":             "cilium-1.20.6"
+		"cert-manager.io/v1/Certificate": {
+			"kube-system/hubble-relay-client-certs": {
+				apiVersion: "cert-manager.io/v1"
+				kind:       "Certificate"
+				metadata: {
+					name:      "hubble-relay-client-certs"
+					namespace: "kube-system"
 				}
-				name: "cilium-secrets"
+				spec: {
+					commonName: "*.hubble-relay.cilium.io"
+					dnsNames:   ["*.hubble-relay.cilium.io"]
+					duration:   "8760h0m0s"
+					isCA:       false
+					issuerRef: {
+						group: "cert-manager.io"
+						kind:  "ClusterIssuer"
+						name:  "cluster-ca"
+					}
+					privateKey: {
+						algorithm:      "ECDSA"
+						rotationPolicy: "Always"
+						size:           384
+					}
+					secretName: "hubble-relay-client-certs"
+					usages:     ["signing", "key encipherment", "client auth"]
+				}
+			}
+			"kube-system/hubble-server-certs": {
+				apiVersion: "cert-manager.io/v1"
+				kind:       "Certificate"
+				metadata: {
+					name:      "hubble-server-certs"
+					namespace: "kube-system"
+				}
+				spec: {
+					commonName: "*.\(_values.cluster.name).hubble-grpc.cilium.io"
+					dnsNames:   ["*.\(_values.cluster.name).hubble-grpc.cilium.io"]
+					duration:   "8760h0m0s"
+					isCA:       false
+					issuerRef: {
+						group: "cert-manager.io"
+						kind:  "ClusterIssuer"
+						name:  "cluster-ca"
+					}
+					privateKey: {
+						algorithm:      "ECDSA"
+						rotationPolicy: "Always"
+						size:           384
+					}
+					secretName: "hubble-server-certs"
+					usages:     ["signing", "key encipherment", "server auth", "client auth"]
+				}
 			}
 		}
-		Role: {
+		"rbac.authorization.k8s.io/v1/ClusterRole": {
+			cilium: {
+				apiVersion: "rbac.authorization.k8s.io/v1"
+				kind:       "ClusterRole"
+				metadata: {
+					labels: {
+						"app.kubernetes.io/part-of": "cilium"
+						"helm.sh/chart":             "cilium-1.20.6"
+					}
+					name: "cilium"
+				}
+				rules: [if _options.l2Announcements {[{
+					apiGroups: ["networking.k8s.io"]
+					resources: ["networkpolicies"]
+					verbs:     ["get", "list", "watch"]
+				}, {
+					apiGroups: ["discovery.k8s.io"]
+					resources: ["endpointslices"]
+					verbs:     ["get", "list", "watch"]
+				}, {
+					apiGroups: [""]
+					resources: ["namespaces", "services", "pods", "nodes"]
+					verbs:     ["get", "list", "watch"]
+				}, {
+					apiGroups: ["coordination.k8s.io"]
+					resources: ["leases"]
+					verbs:     ["create", "get", "update", "list", "delete"]
+				}, {
+					apiGroups: ["apiextensions.k8s.io"]
+					resources: ["customresourcedefinitions"]
+					verbs:     ["list", "watch", "get"]
+				}, {
+					apiGroups: ["cilium.io"]
+					resources: ["ciliumloadbalancerippools", "ciliumbgpnodeconfigs", "ciliumbgpadvertisements", "ciliumbgppeerconfigs", "ciliumclusterwideenvoyconfigs", "ciliumclusterwidenetworkpolicies", "ciliumegressgatewaypolicies", "ciliumendpoints", "ciliumendpointslices", "ciliumenvoyconfigs", "ciliumidentities", "ciliumlocalredirectpolicies", "ciliumnetworkpolicies", "ciliumnodes", "ciliumnodeconfigs", "ciliumcidrgroups", "ciliuml2announcementpolicies", "ciliumpodippools", "ciliumdatapathplugins"]
+					verbs:     ["list", "watch"]
+				}, {
+					apiGroups: ["cilium.io"]
+					resources: ["ciliumidentities", "ciliumendpoints", "ciliumnodes"]
+					verbs:     ["create"]
+				}, {
+					apiGroups: ["cilium.io"]
+					resources: ["ciliumidentities"]
+					verbs:     ["update"]
+				}, {
+					apiGroups: ["cilium.io"]
+					resources: ["ciliumendpoints"]
+					verbs:     ["delete", "get"]
+				}, {
+					apiGroups: ["cilium.io"]
+					resources: ["ciliumnodes", "ciliumnodes/status"]
+					verbs:     ["get", "update"]
+				}, {
+					apiGroups: ["cilium.io"]
+					resources: ["ciliumendpoints/status", "ciliumendpoints", "ciliuml2announcementpolicies/status", "ciliumbgpnodeconfigs/status"]
+					verbs:     ["patch"]
+				}]}, [{
+					apiGroups: ["networking.k8s.io"]
+					resources: ["networkpolicies"]
+					verbs:     ["get", "list", "watch"]
+				}, {
+					apiGroups: ["discovery.k8s.io"]
+					resources: ["endpointslices"]
+					verbs:     ["get", "list", "watch"]
+				}, {
+					apiGroups: [""]
+					resources: ["namespaces", "services", "pods", "nodes"]
+					verbs:     ["get", "list", "watch"]
+				}, {
+					apiGroups: ["apiextensions.k8s.io"]
+					resources: ["customresourcedefinitions"]
+					verbs:     ["list", "watch", "get"]
+				}, {
+					apiGroups: ["cilium.io"]
+					resources: ["ciliumloadbalancerippools", "ciliumbgpnodeconfigs", "ciliumbgpadvertisements", "ciliumbgppeerconfigs", "ciliumclusterwideenvoyconfigs", "ciliumclusterwidenetworkpolicies", "ciliumegressgatewaypolicies", "ciliumendpoints", "ciliumendpointslices", "ciliumenvoyconfigs", "ciliumidentities", "ciliumlocalredirectpolicies", "ciliumnetworkpolicies", "ciliumnodes", "ciliumnodeconfigs", "ciliumcidrgroups", "ciliuml2announcementpolicies", "ciliumpodippools", "ciliumdatapathplugins"]
+					verbs:     ["list", "watch"]
+				}, {
+					apiGroups: ["cilium.io"]
+					resources: ["ciliumidentities", "ciliumendpoints", "ciliumnodes"]
+					verbs:     ["create"]
+				}, {
+					apiGroups: ["cilium.io"]
+					resources: ["ciliumidentities"]
+					verbs:     ["update"]
+				}, {
+					apiGroups: ["cilium.io"]
+					resources: ["ciliumendpoints"]
+					verbs:     ["delete", "get"]
+				}, {
+					apiGroups: ["cilium.io"]
+					resources: ["ciliumnodes", "ciliumnodes/status"]
+					verbs:     ["get", "update"]
+				}, {
+					apiGroups: ["cilium.io"]
+					resources: ["ciliumendpoints/status", "ciliumendpoints", "ciliuml2announcementpolicies/status", "ciliumbgpnodeconfigs/status"]
+					verbs:     ["patch"]
+				}]][0]
+			}
+			"cilium-operator": {
+				apiVersion: "rbac.authorization.k8s.io/v1"
+				kind:       "ClusterRole"
+				metadata: {
+					labels: {
+						"app.kubernetes.io/part-of": "cilium"
+						"helm.sh/chart":             "cilium-1.20.6"
+					}
+					name: "cilium-operator"
+				}
+				rules: [{
+					apiGroups: [""]
+					resources: ["pods"]
+					verbs:     ["get", "list", "watch", "delete"]
+				}, {
+					apiGroups:     [""]
+					resourceNames: ["cilium-config"]
+					resources:     ["configmaps"]
+					verbs:         ["patch"]
+				}, {
+					apiGroups: [""]
+					resources: ["nodes"]
+					verbs:     ["list", "watch"]
+				}, {
+					apiGroups: [""]
+					resources: ["nodes", "nodes/status"]
+					verbs:     ["patch"]
+				}, {
+					apiGroups: ["discovery.k8s.io"]
+					resources: ["endpointslices"]
+					verbs:     ["get", "list", "watch"]
+				}, {
+					apiGroups: [""]
+					resources: ["services/status"]
+					verbs:     ["update", "patch"]
+				}, {
+					apiGroups: [""]
+					resources: ["namespaces", "secrets", "serviceaccounts"]
+					verbs:     ["get", "list", "watch"]
+				}, {
+					apiGroups: [""]
+					resources: ["services"]
+					verbs:     ["get", "list", "watch"]
+				}, {
+					apiGroups: ["cilium.io"]
+					resources: ["ciliumnetworkpolicies", "ciliumclusterwidenetworkpolicies"]
+					verbs:     ["create", "update", "deletecollection", "patch", "get", "list", "watch"]
+				}, {
+					apiGroups: ["cilium.io"]
+					resources: ["ciliumnetworkpolicies/status", "ciliumclusterwidenetworkpolicies/status"]
+					verbs:     ["patch", "update"]
+				}, {
+					apiGroups: ["cilium.io"]
+					resources: ["ciliumendpoints", "ciliumidentities"]
+					verbs:     ["delete", "list", "watch"]
+				}, {
+					apiGroups: ["cilium.io"]
+					resources: ["ciliumidentities"]
+					verbs:     ["update"]
+				}, {
+					apiGroups: ["cilium.io"]
+					resources: ["ciliumnodes"]
+					verbs:     ["create", "update", "get", "list", "watch", "delete"]
+				}, {
+					apiGroups: ["cilium.io"]
+					resources: ["ciliumnodes/status"]
+					verbs:     ["update"]
+				}, {
+					apiGroups: ["cilium.io"]
+					resources: ["ciliumendpointslices", "ciliumenvoyconfigs", "ciliumbgpclusterconfigs", "ciliumbgpnodeconfigoverrides", "ciliumbgppeerconfigs", "ciliumbgpadvertisements", "ciliumbgpnodeconfigs", "ciliumcidrgroups"]
+					verbs:     ["create", "update", "get", "list", "watch", "delete", "patch"]
+				}, {
+					apiGroups: ["cilium.io"]
+					resources: ["ciliumbgpclusterconfigs/status", "ciliumbgppeerconfigs/status"]
+					verbs:     ["update"]
+				}, {
+					apiGroups: ["apiextensions.k8s.io"]
+					resources: ["customresourcedefinitions"]
+					verbs:     ["create", "get", "list", "watch"]
+				}, {
+					apiGroups:     ["apiextensions.k8s.io"]
+					resourceNames: ["ciliumloadbalancerippools.cilium.io", "ciliumbgpclusterconfigs.cilium.io", "ciliumbgppeerconfigs.cilium.io", "ciliumbgpadvertisements.cilium.io", "ciliumbgpnodeconfigs.cilium.io", "ciliumbgpnodeconfigoverrides.cilium.io", "ciliumclusterwideenvoyconfigs.cilium.io", "ciliumclusterwidenetworkpolicies.cilium.io", "ciliumegressgatewaypolicies.cilium.io", "ciliumendpoints.cilium.io", "ciliumendpointslices.cilium.io", "ciliumenvoyconfigs.cilium.io", "ciliumidentities.cilium.io", "ciliumlocalredirectpolicies.cilium.io", "ciliumnetworkpolicies.cilium.io", "ciliumnodes.cilium.io", "ciliumnodeconfigs.cilium.io", "ciliumcidrgroups.cilium.io", "ciliuml2announcementpolicies.cilium.io", "ciliumpodippools.cilium.io", "ciliumgatewayclassconfigs.cilium.io", "ciliumdatapathplugins.cilium.io"]
+					resources:     ["customresourcedefinitions"]
+					verbs:         ["update"]
+				}, {
+					apiGroups:     ["apiextensions.k8s.io"]
+					resourceNames: ["ciliumbgpclusterconfigs.cilium.io", "ciliumbgppeerconfigs.cilium.io", "ciliumbgpadvertisements.cilium.io", "ciliumbgpnodeconfigs.cilium.io", "ciliumbgpnodeconfigoverrides.cilium.io"]
+					resources:     ["customresourcedefinitions/status"]
+					verbs:         ["update"]
+				}, {
+					apiGroups: ["cilium.io"]
+					resources: ["ciliumloadbalancerippools", "ciliumpodippools", "ciliumbgppeerconfigs", "ciliumdatapathplugins"]
+					verbs:     ["get", "list", "watch"]
+				}, {
+					apiGroups: ["cilium.io"]
+					resources: ["ciliumpodippools"]
+					verbs:     ["create"]
+				}, {
+					apiGroups: ["cilium.io"]
+					resources: ["ciliumloadbalancerippools/status"]
+					verbs:     ["patch"]
+				}, {
+					apiGroups: ["coordination.k8s.io"]
+					resources: ["leases"]
+					verbs:     ["create", "get", "update"]
+				}, {
+					apiGroups: ["cilium.io"]
+					resources: ["ciliumendpointslices"]
+					verbs:     ["deletecollection"]
+				}]
+			}
+		}
+		"rbac.authorization.k8s.io/v1/ClusterRoleBinding": {
+			cilium: {
+				apiVersion: "rbac.authorization.k8s.io/v1"
+				kind:       "ClusterRoleBinding"
+				metadata: {
+					labels: {
+						"app.kubernetes.io/part-of": "cilium"
+						"helm.sh/chart":             "cilium-1.20.6"
+					}
+					name: "cilium"
+				}
+				roleRef: {
+					apiGroup: "rbac.authorization.k8s.io"
+					kind:     "ClusterRole"
+					name:     "cilium"
+				}
+				subjects: [{
+					kind:      "ServiceAccount"
+					name:      "cilium"
+					namespace: "kube-system"
+				}]
+			}
+			"cilium-operator": {
+				apiVersion: "rbac.authorization.k8s.io/v1"
+				kind:       "ClusterRoleBinding"
+				metadata: {
+					labels: {
+						"app.kubernetes.io/part-of": "cilium"
+						"helm.sh/chart":             "cilium-1.20.6"
+					}
+					name: "cilium-operator"
+				}
+				roleRef: {
+					apiGroup: "rbac.authorization.k8s.io"
+					kind:     "ClusterRole"
+					name:     "cilium-operator"
+				}
+				subjects: [{
+					kind:      "ServiceAccount"
+					name:      "cilium-operator"
+					namespace: "kube-system"
+				}]
+			}
+		}
+		"rbac.authorization.k8s.io/v1/Role": {
 			"cilium-secrets/cilium-operator-tlsinterception-secrets": {
 				apiVersion: "rbac.authorization.k8s.io/v1"
 				kind:       "Role"
@@ -2042,7 +1830,7 @@ package cilium
 				}]
 			}
 		}
-		RoleBinding: {
+		"rbac.authorization.k8s.io/v1/RoleBinding": {
 			"cilium-secrets/cilium-operator-tlsinterception-secrets": {
 				apiVersion: "rbac.authorization.k8s.io/v1"
 				kind:       "RoleBinding"
@@ -2132,7 +1920,223 @@ package cilium
 				}]
 			}
 		}
-		Service: {
+		"v1/ConfigMap": {
+			"kube-system/cilium-config": {
+				apiVersion: "v1"
+				data: {
+					"agent-not-ready-taint-key":                      "node.cilium.io/agent-not-ready"
+					"auto-direct-node-routes":                        "false"
+					"bpf-distributed-lru":                            "false"
+					"bpf-events-drop-enabled":                        "true"
+					"bpf-events-policy-verdict-enabled":              "true"
+					"bpf-events-trace-enabled":                       "true"
+					"bpf-lb-acceleration":                            "disabled"
+					"bpf-lb-algorithm-annotation":                    "false"
+					"bpf-lb-external-clusterip":                      "false"
+					"bpf-lb-map-max":                                 "65536"
+					"bpf-lb-mode-annotation":                         "false"
+					"bpf-lb-sock":                                    "false"
+					"bpf-lb-sock-hostns-only":                        "true"
+					"bpf-lb-source-range-all-types":                  "false"
+					"bpf-map-dynamic-size-ratio":                     "0.0025"
+					"bpf-policy-map-max":                             "16384"
+					"bpf-policy-stats-map-max":                       "65536"
+					"bpf-root":                                       "/sys/fs/bpf"
+					"cgroup-root":                                    [if _options.talos {"/sys/fs/cgroup"}, "/run/cilium/cgroupv2"][0]
+					"cilium-endpoint-gc-interval":                    "5m0s"
+					"cluster-id":                                     "0"
+					"cluster-name":                                   _values.cluster.name
+					"clustermesh-cache-ttl":                          "0s"
+					"clustermesh-default-global-namespace":           "true"
+					"clustermesh-enable-endpoint-sync":               "false"
+					"clustermesh-enable-mcs-api":                     "false"
+					"clustermesh-mcs-api-install-crds":               "true"
+					"cni-exclusive":                                  "false"
+					"cni-log-file":                                   "/var/run/cilium/cilium-cni.log"
+					"custom-cni-conf":                                "false"
+					"datapath-mode":                                  "veth"
+					"datapath-plugins-state-dir":                     "/var/run/cilium/plugins"
+					debug:                                            "false"
+					"default-lb-service-ipam":                        "lbipam"
+					devices:                                          ""
+					"direct-routing-skip-unreachable":                "false"
+					"dnsproxy-enable-transparent-mode":               "true"
+					"dnsproxy-socket-linger-timeout":                 "10"
+					"egress-gateway-reconciliation-trigger-interval": "1s"
+					"enable-auto-protect-node-port-range":            "true"
+					"enable-bpf-clock-probe":                         "false"
+					"enable-bpf-masquerade":                          "false"
+					"enable-datapath-plugins":                        "false"
+					"enable-drift-checker":                           "true"
+					"enable-dynamic-config":                          "true"
+					"enable-dynamic-source-lookup-nodeport":          "false"
+					"enable-endpoint-health-checking":                "true"
+					"enable-endpoint-lockdown-on-policy-overflow":    "false"
+					"enable-health-check-loadbalancer-ip":            "false"
+					"enable-health-check-nodeport":                   "true"
+					"enable-health-checking":                         "true"
+					"enable-host-firewall":                           "false"
+					"enable-hubble":                                  "true"
+					"enable-ipv4":                                    "true"
+					"enable-ipv4-big-tcp":                            "false"
+					"enable-ipv4-masquerade":                         "true"
+					"enable-ipv6":                                    "false"
+					"enable-ipv6-big-tcp":                            "false"
+					"enable-ipv6-masquerade":                         "true"
+					"enable-k8s-networkpolicy":                       "true"
+					if _options.l2Announcements {
+						"enable-l2-announcements": "true"
+					}
+					"enable-l2-neigh-discovery":                 "false"
+					"enable-l7-proxy":                           "true"
+					"enable-lb-ipam":                            "true"
+					"enable-masquerade-to-route-source":         "false"
+					"enable-metrics":                            "true"
+					"enable-no-service-endpoints-routable":      "true"
+					"enable-node-selector-labels":               "false"
+					"enable-non-default-deny-policies":          "true"
+					"enable-policy":                             "default"
+					"enable-policy-secrets-sync":                "true"
+					"enable-sctp":                               "false"
+					"enable-service-topology":                   "false"
+					"enable-source-ip-verification":             "true"
+					"enable-tcx":                                "true"
+					"enable-vtep":                               "false"
+					"enable-well-known-identities":              "false"
+					"enable-xt-socket-fallback":                 "true"
+					"envoy-access-log-buffer-size":              "4096"
+					"envoy-access-log-enabled":                  "true"
+					"envoy-base-id":                             "0"
+					"envoy-keep-cap-netbindservice":             "false"
+					"envoy-node-locality-enabled":               "false"
+					"external-envoy-proxy":                      "true"
+					"health-check-icmp-failure-threshold":       "3"
+					"http-retry-count":                          "3"
+					"http-stream-idle-timeout":                  "300"
+					"hubble-disable-tls":                        "false"
+					"hubble-listen-address":                     ":4244"
+					"hubble-network-policy-correlation-enabled": "true"
+					"hubble-socket-path":                        "/var/run/cilium/hubble.sock"
+					"hubble-tls-cert-file":                      "/var/lib/cilium/tls/hubble/server.crt"
+					"hubble-tls-client-ca-files":                "/var/lib/cilium/tls/hubble/client-ca.crt"
+					"hubble-tls-key-file":                       "/var/lib/cilium/tls/hubble/server.key"
+					"identity-allocation-mode":                  "crd"
+					"identity-gc-interval":                      "15m0s"
+					"identity-heartbeat-timeout":                "30m0s"
+					"identity-management-mode":                  "agent"
+					"install-no-conntrack-iptables-rules":       "false"
+					ipam:                                        "kubernetes"
+					"ipam-cilium-node-update-rate":              "15s"
+					"iptables-random-fully":                     "false"
+					if _options.l2Announcements {
+						"k8s-client-burst": "40"
+					}
+					if _options.l2Announcements {
+						"k8s-client-qps": "20"
+					}
+					"k8s-require-ipv4-pod-cidr":                   "false"
+					"k8s-require-ipv6-pod-cidr":                   "false"
+					"kube-proxy-replacement":                      "true"
+					"kube-proxy-replacement-healthz-bind-address": ""
+					"max-connected-clusters":                      "255"
+					"mesh-auth-enabled":                           "false"
+					"mesh-auth-gc-interval":                       "5m0s"
+					"mesh-auth-queue-size":                        "1024"
+					"mesh-auth-rotated-identities-queue-size":     "1024"
+					"metrics-sampling-interval":                   "5m"
+					"monitor-aggregation":                         "medium"
+					"monitor-aggregation-flags":                   "all"
+					"monitor-aggregation-interval":                "5s"
+					"nat-map-stats-entries":                       "32"
+					"nat-map-stats-interval":                      "30s"
+					"node-port-bind-protection":                   "true"
+					"nodes-gc-interval":                           "5m0s"
+					"operator-api-serve-addr":                     "127.0.0.1:9234"
+					"operator-prometheus-serve-addr":              ":9963"
+					"packetization-layer-pmtud-mode":              "blackhole"
+					"policy-default-local-cluster":                "true"
+					"policy-deny-response":                        "none"
+					"policy-secrets-namespace":                    "cilium-secrets"
+					"policy-secrets-only-from-secrets-namespace":  "true"
+					"preallocate-bpf-maps":                        "false"
+					procfs:                                        "/host/proc"
+					"proxy-cluster-max-connections":               "1024"
+					"proxy-cluster-max-pending-requests":          "1024"
+					"proxy-cluster-max-requests":                  "1024"
+					"proxy-connect-timeout":                       "2"
+					"proxy-idle-timeout-seconds":                  "60"
+					"proxy-initial-fetch-timeout":                 "30"
+					"proxy-max-active-downstream-connections":     "50000"
+					"proxy-max-concurrent-retries":                "128"
+					"proxy-max-connection-duration-seconds":       "0"
+					"proxy-max-requests-per-connection":           "0"
+					"proxy-use-original-source-address":           "true"
+					"proxy-xff-num-trusted-hops-egress":           "0"
+					"proxy-xff-num-trusted-hops-ingress":          "0"
+					"remove-cilium-node-taints":                   "true"
+					"routing-mode":                                "tunnel"
+					"service-no-backend-response":                 "reject"
+					"set-cilium-is-up-condition":                  "true"
+					"set-cilium-node-taints":                      "true"
+					"synchronize-k8s-nodes":                       "true"
+					"tofqdns-dns-reject-response-code":            "refused"
+					"tofqdns-enable-dns-compression":              "true"
+					"tofqdns-endpoint-max-ip-per-hostname":        "1000"
+					"tofqdns-idle-connection-grace-period":        "0s"
+					"tofqdns-max-deferred-connection-deletes":     "10000"
+					"tofqdns-preallocate-identities":              "true"
+					"tofqdns-proxy-response-max-delay":            "100ms"
+					"tunnel-port":                                 "\(_values.tunnelPort)"
+					"tunnel-protocol":                             "vxlan"
+					"tunnel-source-port-range":                    "0-0"
+					"unmanaged-pod-watcher-interval":              "15s"
+					"vtep-cidr":                                   ""
+					"vtep-endpoint":                               ""
+					"vtep-mac":                                    ""
+					"vtep-mask":                                   ""
+					"write-cni-conf-when-ready":                   "/host/etc/cni/net.d/05-cilium.conflist"
+				}
+				kind: "ConfigMap"
+				metadata: {
+					name:      "cilium-config"
+					namespace: "kube-system"
+				}
+			}
+			"kube-system/cilium-envoy-config": {
+				apiVersion: "v1"
+				data: "bootstrap-config.json": """
+					{"admin":{"address":{"pipe":{"mode":432,"path":"/var/run/cilium/envoy/sockets/admin.sock"}}},"applicationLogConfig":{"logFormat":{"textFormat":"[%Y-%m-%d %T.%e][%t][%l][%n] [%g:%#] %v"}},"bootstrapExtensions":[{"name":"envoy.bootstrap.internal_listener","typedConfig":{"@type":"type.googleapis.com/envoy.extensions.bootstrap.internal_listener.v3.InternalListener"}}],"dynamicResources":{"cdsConfig":{"apiConfigSource":{"apiType":"GRPC","grpcServices":[{"envoyGrpc":{"clusterName":"xds-grpc-cilium"}}],"setNodeOnFirstMessageOnly":true,"transportApiVersion":"V3"},"initialFetchTimeout":"30s","resourceApiVersion":"V3"},"ldsConfig":{"apiConfigSource":{"apiType":"GRPC","grpcServices":[{"envoyGrpc":{"clusterName":"xds-grpc-cilium"}}],"setNodeOnFirstMessageOnly":true,"transportApiVersion":"V3"},"initialFetchTimeout":"30s","resourceApiVersion":"V3"}},"node":{"cluster":"ingress-cluster","id":"host~127.0.0.1~no-id~localdomain"},"overloadManager":{"resourceMonitors":[{"name":"envoy.resource_monitors.global_downstream_max_connections","typedConfig":{"@type":"type.googleapis.com/envoy.extensions.resource_monitors.downstream_connections.v3.DownstreamConnectionsConfig","max_active_downstream_connections":"50000"}}]},"staticResources":{"clusters":[{"circuitBreakers":{"thresholds":[{"maxConnections":1024,"maxRequests":1024,"maxRetries":128}]},"cleanupInterval":"2.500s","connectTimeout":"2s","lbPolicy":"CLUSTER_PROVIDED","name":"ingress-cluster","type":"ORIGINAL_DST","typedExtensionProtocolOptions":{"envoy.extensions.upstreams.http.v3.HttpProtocolOptions":{"@type":"type.googleapis.com/envoy.extensions.upstreams.http.v3.HttpProtocolOptions","commonHttpProtocolOptions":{"idleTimeout":"60s","maxConnectionDuration":"0s","maxRequestsPerConnection":0},"useDownstreamProtocolConfig":{}}}},{"circuitBreakers":{"thresholds":[{"maxConnections":1024,"maxRequests":1024,"maxRetries":128}]},"cleanupInterval":"2.500s","connectTimeout":"2s","lbPolicy":"CLUSTER_PROVIDED","name":"egress-cluster-tls","transportSocket":{"name":"cilium.tls_wrapper","typedConfig":{"@type":"type.googleapis.com/cilium.UpstreamTlsWrapperContext"}},"type":"ORIGINAL_DST","typedExtensionProtocolOptions":{"envoy.extensions.upstreams.http.v3.HttpProtocolOptions":{"@type":"type.googleapis.com/envoy.extensions.upstreams.http.v3.HttpProtocolOptions","commonHttpProtocolOptions":{"idleTimeout":"60s","maxConnectionDuration":"0s","maxRequestsPerConnection":0},"upstreamHttpProtocolOptions":{},"useDownstreamProtocolConfig":{}}}},{"circuitBreakers":{"thresholds":[{"maxConnections":1024,"maxRequests":1024,"maxRetries":128}]},"cleanupInterval":"2.500s","connectTimeout":"2s","lbPolicy":"CLUSTER_PROVIDED","name":"egress-cluster","type":"ORIGINAL_DST","typedExtensionProtocolOptions":{"envoy.extensions.upstreams.http.v3.HttpProtocolOptions":{"@type":"type.googleapis.com/envoy.extensions.upstreams.http.v3.HttpProtocolOptions","commonHttpProtocolOptions":{"idleTimeout":"60s","maxConnectionDuration":"0s","maxRequestsPerConnection":0},"useDownstreamProtocolConfig":{}}}},{"circuitBreakers":{"thresholds":[{"maxConnections":1024,"maxRequests":1024,"maxRetries":128}]},"cleanupInterval":"2.500s","connectTimeout":"2s","lbPolicy":"CLUSTER_PROVIDED","name":"ingress-cluster-tls","transportSocket":{"name":"cilium.tls_wrapper","typedConfig":{"@type":"type.googleapis.com/cilium.UpstreamTlsWrapperContext"}},"type":"ORIGINAL_DST","typedExtensionProtocolOptions":{"envoy.extensions.upstreams.http.v3.HttpProtocolOptions":{"@type":"type.googleapis.com/envoy.extensions.upstreams.http.v3.HttpProtocolOptions","commonHttpProtocolOptions":{"idleTimeout":"60s","maxConnectionDuration":"0s","maxRequestsPerConnection":0},"upstreamHttpProtocolOptions":{},"useDownstreamProtocolConfig":{}}}},{"circuitBreakers":{"thresholds":[{"maxConnections":1024,"maxRequests":1024,"maxRetries":128}]},"connectTimeout":"2s","loadAssignment":{"clusterName":"xds-grpc-cilium","endpoints":[{"lbEndpoints":[{"endpoint":{"address":{"pipe":{"path":"/var/run/cilium/envoy/sockets/xds.sock"}}}}]}]},"name":"xds-grpc-cilium","type":"STATIC","typedExtensionProtocolOptions":{"envoy.extensions.upstreams.http.v3.HttpProtocolOptions":{"@type":"type.googleapis.com/envoy.extensions.upstreams.http.v3.HttpProtocolOptions","explicitHttpConfig":{"http2ProtocolOptions":{}}}}},{"connectTimeout":"2s","loadAssignment":{"clusterName":"/envoy-admin","endpoints":[{"lbEndpoints":[{"endpoint":{"address":{"pipe":{"path":"/var/run/cilium/envoy/sockets/admin.sock"}}}}]}]},"name":"/envoy-admin","type":"STATIC"}],"listeners":[{"address":{"socketAddress":{"address":"0.0.0.0","portValue":9964}},"filterChains":[{"filters":[{"name":"envoy.filters.network.http_connection_manager","typedConfig":{"@type":"type.googleapis.com/envoy.extensions.filters.network.http_connection_manager.v3.HttpConnectionManager","httpFilters":[{"name":"envoy.filters.http.router","typedConfig":{"@type":"type.googleapis.com/envoy.extensions.filters.http.router.v3.Router"}}],"internalAddressConfig":{"cidrRanges":[{"addressPrefix":"10.0.0.0","prefixLen":8},{"addressPrefix":"172.16.0.0","prefixLen":12},{"addressPrefix":"192.168.0.0","prefixLen":16},{"addressPrefix":"127.0.0.1","prefixLen":32}]},"routeConfig":{"virtualHosts":[{"domains":["*"],"name":"prometheus_metrics_route","routes":[{"match":{"prefix":"/metrics"},"name":"prometheus_metrics_route","route":{"cluster":"/envoy-admin","prefixRewrite":"/stats/prometheus"}}]}]},"statPrefix":"envoy-prometheus-metrics-listener","streamIdleTimeout":"300s"}}]}],"name":"envoy-prometheus-metrics-listener"},{"address":{"socketAddress":{"address":"127.0.0.1","portValue":9878}},"filterChains":[{"filters":[{"name":"envoy.filters.network.http_connection_manager","typedConfig":{"@type":"type.googleapis.com/envoy.extensions.filters.network.http_connection_manager.v3.HttpConnectionManager","httpFilters":[{"name":"envoy.filters.http.router","typedConfig":{"@type":"type.googleapis.com/envoy.extensions.filters.http.router.v3.Router"}}],"internalAddressConfig":{"cidrRanges":[{"addressPrefix":"10.0.0.0","prefixLen":8},{"addressPrefix":"172.16.0.0","prefixLen":12},{"addressPrefix":"192.168.0.0","prefixLen":16},{"addressPrefix":"127.0.0.1","prefixLen":32}]},"routeConfig":{"virtual_hosts":[{"domains":["*"],"name":"health","routes":[{"match":{"prefix":"/healthz"},"name":"health","route":{"cluster":"/envoy-admin","prefixRewrite":"/ready"}}]}]},"statPrefix":"envoy-health-listener","streamIdleTimeout":"300s"}}]}],"name":"envoy-health-listener"}]}}
+
+					"""
+				kind: "ConfigMap"
+				metadata: {
+					name:      "cilium-envoy-config"
+					namespace: "kube-system"
+				}
+			}
+			"kube-system/hubble-relay-config": {
+				apiVersion: "v1"
+				data: "config.yaml": "cluster-name: \(_values.cluster.name)\npeer-service: \"hubble-peer.kube-system.svc.cluster.local.:443\"\nlisten-address: :4245\ngops: true\ngops-port: \"9893\"\nretry-timeout: \nsort-buffer-len-max: \nsort-buffer-drain-timeout: \ntls-hubble-client-cert-file: /var/lib/hubble-relay/tls/client.crt\ntls-hubble-client-key-file: /var/lib/hubble-relay/tls/client.key\ntls-hubble-server-ca-files: /var/lib/hubble-relay/tls/hubble-server-ca.crt\n\ndisable-server-tls: true\n"
+				kind: "ConfigMap"
+				metadata: {
+					name:      "hubble-relay-config"
+					namespace: "kube-system"
+				}
+			}
+		}
+		"v1/Namespace": "cilium-secrets": {
+			apiVersion: "v1"
+			kind:       "Namespace"
+			metadata: {
+				annotations: null
+				labels: {
+					"app.kubernetes.io/part-of": "cilium"
+					"helm.sh/chart":             "cilium-1.20.6"
+				}
+				name: "cilium-secrets"
+			}
+		}
+		"v1/Service": {
 			"kube-system/cilium-envoy": {
 				apiVersion: "v1"
 				kind:       "Service"
@@ -2212,7 +2216,7 @@ package cilium
 				}
 			}
 		}
-		ServiceAccount: {
+		"v1/ServiceAccount": {
 			"kube-system/cilium": {
 				apiVersion: "v1"
 				kind:       "ServiceAccount"

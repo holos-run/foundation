@@ -7,7 +7,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -55,9 +57,53 @@ func fetch(ctx context.Context, url, digest string) ([]byte, error) {
 	return b, nil
 }
 
-// render returns the objects of the upstream file, and the names of the Helm
-// hooks, which are not among the objects.
+// render returns the objects of the upstream file, and the names of the Helm hooks, which
+// are not among the objects. Each object that Helm would manage says that Holos does.
 func render(ctx context.Context, h *Helm, upstream []byte, values map[string]any) (objects, []string, error) {
+	objs, hooks, err := renderChart(ctx, h, upstream, values)
+	if err != nil {
+		return nil, nil, err
+	}
+	return objs, hooks, objs.setManagedBy()
+}
+
+// managedBy is the label with the name of the tool that manages an object.
+const managedBy = "app.kubernetes.io/managed-by"
+
+// setManagedBy changes the value Helm of the label to Holos, on the objects and in what
+// they make objects from, such as a pod template. It refuses that value
+// anywhere else, since a selector would select nothing after the change. It does not look into a text, such as a flag.
+func (objs objects) setManagedBy() error {
+	var errs []error
+	var walk func(at, field string, v any)
+	walk = func(at, field string, v any) {
+		switch v := v.(type) {
+		case map[string]any:
+			// Istio has a selector with the field labels, workloadSelector.
+			isLabels := field == "labels" && !strings.HasSuffix(strings.ToLower(strings.TrimSuffix(at, ".labels")), "selector")
+			values, _ := v["values"].([]any)
+			switch {
+			case v[managedBy] == "Helm" && isLabels:
+				v[managedBy] = "Holos"
+			case v[managedBy] == "Helm", v["key"] == managedBy && slices.Contains(values, any("Helm")):
+				errs = append(errs, fmt.Errorf("%s has the label %s with the value Helm where it can be a selector, and the package changes that label to Holos", at, managedBy))
+			}
+			for _, k := range slices.Sorted(maps.Keys(v)) {
+				walk(at+"."+k, k, v[k])
+			}
+		case []any:
+			for i, x := range v {
+				walk(fmt.Sprintf("%s[%d]", at, i), "", x)
+			}
+		}
+	}
+	for kind, name := range objs.all() {
+		walk(kind+" "+name, "", objs[kind][name])
+	}
+	return errors.Join(errs...)
+}
+
+func renderChart(ctx context.Context, h *Helm, upstream []byte, values map[string]any) (objects, []string, error) {
 	if h == nil {
 		objs, err := parseObjects(upstream)
 		return objs, nil, err

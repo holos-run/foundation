@@ -4,7 +4,7 @@
 # A site puts the user and its key in the Secret ceph-csi-rbd/csi-rbd-secret, with the
 # keys userID, which is the name without "client.", and userKey.
 module: packages.holos.run/ceph-csi-rbd@v0
-shape: v0.1.0
+shape: v0.2.0
 upstream:
   url: https://ceph.github.io/csi-charts/rbd/ceph-csi-rbd-{version}.tgz
   # The image of 3.18 and later needs a processor with x86-64-v3, which has AVX2.
@@ -61,7 +61,7 @@ helm:
 # The snapshotter needs the types of the snapshot controller, which this package does not
 # have. Without them, it logs an error every few seconds.
 patches:
-  Deployment:
+  apps/v1/Deployment:
     ceph-csi-rbd/ceph-csi-rbd-provisioner:
       spec:
         template:

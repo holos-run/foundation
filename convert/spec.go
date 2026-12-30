@@ -32,8 +32,9 @@ type Spec struct {
 	// Helm says how to render the upstream file. Without it, the upstream file
 	// is a plain manifest.
 	Helm *Helm `json:"helm"`
-	// Patches change what upstream renders, by kind and then by name, or by
-	// namespace/name for an object that has a namespace. A map is merged, and
+	// Patches change what upstream renders, by kind, such as apps/v1/Deployment or
+	// v1/Service, and then by name, or by namespace/name for an object that has a
+	// namespace. A map is merged, and
 	// any other value replaces upstream's. A list of {name: <name>, $patch: delete}
 	// takes those items out of upstream's list, such as a container.
 	Patches map[string]map[string]map[string]any `json:"patches"`

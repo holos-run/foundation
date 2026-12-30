@@ -1,7 +1,7 @@
 # The cluster's network, as a VXLAN overlay, and its replacement of kube-proxy.
 # Pods take no addresses from the network of the nodes.
 module: packages.holos.run/cilium@v0
-shape: v0.1.0
+shape: v0.2.0
 upstream:
   url: https://helm.cilium.io/cilium-{version}.tgz
   version: 1.20.6
@@ -89,7 +89,7 @@ helm:
           burst: 40
 # The chart has no value for the key's algorithm.
 patches:
-  Certificate:
+  cert-manager.io/v1/Certificate:
     kube-system/hubble-relay-client-certs:
       spec: {privateKey: {algorithm: ECDSA, size: 384}}
     kube-system/hubble-server-certs:

@@ -69,22 +69,16 @@ func isCRD(kind string) bool {
 	return groupKind(kind) == schema.GroupKind{Group: "apiextensions.k8s.io", Kind: "CustomResourceDefinition"}
 }
 
-// find returns the full key of the kind, such as apps/v1/Deployment for Deployment, that
-// has an object with the name. It is empty when there is none.
-func (objs objects) find(kind, name string) (string, error) {
+// kinds returns each key that has the kind alone, such as apps/v1/Deployment for
+// Deployment, and an object with the name.
+func (objs objects) kinds(kind, name string) []string {
 	var found []string
 	for _, key := range slices.Sorted(maps.Keys(objs)) {
 		if groupKind(key).Kind == kind && objs[key][name] != nil {
 			found = append(found, key)
 		}
 	}
-	switch len(found) {
-	case 0:
-		return "", nil
-	case 1:
-		return found[0], nil
-	}
-	return "", fmt.Errorf("%s %s is more than one object: %s", kind, name, strings.Join(found, ", "))
+	return found
 }
 
 func (objs objects) add(o map[string]any) error {
@@ -159,23 +153,23 @@ func parseObject(doc []byte) (map[string]any, error) {
 func (s Spec) customize(objs objects) error {
 	for kind, byName := range s.Patches {
 		for name, patch := range byName {
-			full, err := objs.find(kind, name)
-			if err != nil {
-				return fmt.Errorf("patches: %w", err)
+			o := objs[kind][name]
+			if o == nil {
+				err := fmt.Errorf("patches: upstream has no %s %s", kind, name)
+				if others := objs.kinds(groupKind(kind).Kind, name); len(others) > 0 {
+					err = fmt.Errorf("%w: it has %s", err, strings.Join(others, " and "))
+				}
+				return err
 			}
-			if full == "" {
-				return fmt.Errorf("patches: upstream has no %s %s", kind, name)
-			}
-			o := objs[full][name]
 			p, err := normalize(patch)
 			if err != nil {
 				return err
 			}
 			if err := remove(o, p); err != nil {
-				return fmt.Errorf("patches: %s %s: %w", full, name, err)
+				return fmt.Errorf("patches: %s %s: %w", kind, name, err)
 			}
 			if hasDirective(p) {
-				return fmt.Errorf("patches: %s %s: a $patch is where it does nothing: only an item of a list that upstream has can be deleted", full, name)
+				return fmt.Errorf("patches: %s %s: a $patch is where it does nothing: only an item of a list that upstream has can be deleted", kind, name)
 			}
 			merge(o, p)
 		}

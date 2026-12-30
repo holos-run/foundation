@@ -13,7 +13,7 @@ package istio_cni
 		// of istio-cni and ztunnel, into a namespace with a ResourceQuota alone.
 		gke?: bool
 	}
-	workloads: "DaemonSet/istio-cni-node": {
+	workloads: "apps/v1/DaemonSet": "istio-system/istio-cni-node": {
 		containers: "install-cni": {
 			// Upstream: "docker.io/istio/install-cni:1.32.2-distroless@sha256:b0bd3cd19a21eddb8c776d7a7f79d00eec00c71a78e4b996d7f6147f4e01e419"
 			image?: string
@@ -34,245 +34,13 @@ package istio_cni
 	_values: {}
 	_options: gke: [if _config.options.gke != _|_ {_config.options.gke}, false][0]
 	_resources: {
-		ClusterRole: {
-			"istio-cni": {
-				apiVersion: "rbac.authorization.k8s.io/v1"
-				kind:       "ClusterRole"
-				metadata: {
-					labels: {
-						app:                                         "istio-cni"
-						"app.kubernetes.io/instance":                "istio-cni"
-						"app.kubernetes.io/managed-by":              "Helm"
-						"app.kubernetes.io/name":                    "istio-cni"
-						"app.kubernetes.io/part-of":                 "istio"
-						"app.kubernetes.io/version":                 "1.32.2"
-						"helm.sh/chart":                             "cni-1.32.2"
-						"install.operator.istio.io/owning-resource": "unknown"
-						"istio.io/rev":                              "default"
-						"operator.istio.io/component":               "Cni"
-						release:                                     "istio-cni"
-					}
-					name: "istio-cni"
-				}
-				rules: [{
-					apiGroups: [""]
-					resources: ["pods", "nodes", "namespaces"]
-					verbs:     ["get", "list", "watch"]
-				}]
-			}
-			"istio-cni-ambient": {
-				apiVersion: "rbac.authorization.k8s.io/v1"
-				kind:       "ClusterRole"
-				metadata: {
-					labels: {
-						app:                                         "istio-cni"
-						"app.kubernetes.io/instance":                "istio-cni"
-						"app.kubernetes.io/managed-by":              "Helm"
-						"app.kubernetes.io/name":                    "istio-cni"
-						"app.kubernetes.io/part-of":                 "istio"
-						"app.kubernetes.io/version":                 "1.32.2"
-						"helm.sh/chart":                             "cni-1.32.2"
-						"install.operator.istio.io/owning-resource": "unknown"
-						"istio.io/rev":                              "default"
-						"operator.istio.io/component":               "Cni"
-						release:                                     "istio-cni"
-					}
-					name: "istio-cni-ambient"
-				}
-				rules: [{
-					apiGroups: [""]
-					resources: ["pods/status"]
-					verbs:     ["patch", "update"]
-				}, {
-					apiGroups:     ["apps"]
-					resourceNames: ["istio-cni-node"]
-					resources:     ["daemonsets"]
-					verbs:         ["get"]
-				}]
-			}
-			"istio-cni-repair-role": {
-				apiVersion: "rbac.authorization.k8s.io/v1"
-				kind:       "ClusterRole"
-				metadata: {
-					labels: {
-						app:                                         "istio-cni"
-						"app.kubernetes.io/instance":                "istio-cni"
-						"app.kubernetes.io/managed-by":              "Helm"
-						"app.kubernetes.io/name":                    "istio-cni"
-						"app.kubernetes.io/part-of":                 "istio"
-						"app.kubernetes.io/version":                 "1.32.2"
-						"helm.sh/chart":                             "cni-1.32.2"
-						"install.operator.istio.io/owning-resource": "unknown"
-						"istio.io/rev":                              "default"
-						"operator.istio.io/component":               "Cni"
-						release:                                     "istio-cni"
-					}
-					name: "istio-cni-repair-role"
-				}
-				rules: [{
-					apiGroups: [""]
-					resources: ["events"]
-					verbs:     ["create", "patch"]
-				}, {
-					apiGroups: [""]
-					resources: ["pods"]
-					verbs:     ["watch", "get", "list"]
-				}]
-			}
-		}
-		ClusterRoleBinding: {
-			"istio-cni": {
-				apiVersion: "rbac.authorization.k8s.io/v1"
-				kind:       "ClusterRoleBinding"
-				metadata: {
-					labels: {
-						app:                                         "istio-cni"
-						"app.kubernetes.io/instance":                "istio-cni"
-						"app.kubernetes.io/managed-by":              "Helm"
-						"app.kubernetes.io/name":                    "istio-cni"
-						"app.kubernetes.io/part-of":                 "istio"
-						"app.kubernetes.io/version":                 "1.32.2"
-						"helm.sh/chart":                             "cni-1.32.2"
-						"install.operator.istio.io/owning-resource": "unknown"
-						"istio.io/rev":                              "default"
-						"operator.istio.io/component":               "Cni"
-						release:                                     "istio-cni"
-					}
-					name: "istio-cni"
-				}
-				roleRef: {
-					apiGroup: "rbac.authorization.k8s.io"
-					kind:     "ClusterRole"
-					name:     "istio-cni"
-				}
-				subjects: [{
-					kind:      "ServiceAccount"
-					name:      "istio-cni"
-					namespace: "istio-system"
-				}]
-			}
-			"istio-cni-ambient": {
-				apiVersion: "rbac.authorization.k8s.io/v1"
-				kind:       "ClusterRoleBinding"
-				metadata: {
-					labels: {
-						"app.kubernetes.io/instance":                "istio-cni"
-						"app.kubernetes.io/managed-by":              "Helm"
-						"app.kubernetes.io/name":                    "istio-cni"
-						"app.kubernetes.io/part-of":                 "istio"
-						"app.kubernetes.io/version":                 "1.32.2"
-						"helm.sh/chart":                             "cni-1.32.2"
-						"install.operator.istio.io/owning-resource": "unknown"
-						"istio.io/rev":                              "default"
-						"k8s-app":                                   "istio-cni-repair"
-						"operator.istio.io/component":               "Cni"
-						release:                                     "istio-cni"
-					}
-					name: "istio-cni-ambient"
-				}
-				roleRef: {
-					apiGroup: "rbac.authorization.k8s.io"
-					kind:     "ClusterRole"
-					name:     "istio-cni-ambient"
-				}
-				subjects: [{
-					kind:      "ServiceAccount"
-					name:      "istio-cni"
-					namespace: "istio-system"
-				}]
-			}
-			"istio-cni-repair-rolebinding": {
-				apiVersion: "rbac.authorization.k8s.io/v1"
-				kind:       "ClusterRoleBinding"
-				metadata: {
-					labels: {
-						"app.kubernetes.io/instance":                "istio-cni"
-						"app.kubernetes.io/managed-by":              "Helm"
-						"app.kubernetes.io/name":                    "istio-cni"
-						"app.kubernetes.io/part-of":                 "istio"
-						"app.kubernetes.io/version":                 "1.32.2"
-						"helm.sh/chart":                             "cni-1.32.2"
-						"install.operator.istio.io/owning-resource": "unknown"
-						"istio.io/rev":                              "default"
-						"k8s-app":                                   "istio-cni-repair"
-						"operator.istio.io/component":               "Cni"
-						release:                                     "istio-cni"
-					}
-					name: "istio-cni-repair-rolebinding"
-				}
-				roleRef: {
-					apiGroup: "rbac.authorization.k8s.io"
-					kind:     "ClusterRole"
-					name:     "istio-cni-repair-role"
-				}
-				subjects: [{
-					kind:      "ServiceAccount"
-					name:      "istio-cni"
-					namespace: "istio-system"
-				}]
-			}
-		}
-		ConfigMap: "istio-system/istio-cni-config": {
-			apiVersion: "v1"
-			data: {
-				AMBIENT_DNS_CAPTURE: "true"
-				AMBIENT_ENABLED:     "true"
-				AMBIENT_ENABLEMENT_SELECTOR: """
-					- podSelector:
-					    matchLabels:
-					      istio.io/dataplane-mode: ambient
-					- namespaceSelector:
-					    matchLabels:
-					      istio.io/dataplane-mode: ambient
-					  podSelector:
-					    matchExpressions:
-					    - key: istio.io/dataplane-mode
-					      operator: NotIn
-					      values:
-					      - none
-					"""
-				AMBIENT_IPV6:                           "true"
-				AMBIENT_RECONCILE_POD_RULES_ON_STARTUP: "true"
-				CHAINED_CNI_PLUGIN:                     "true"
-				CURRENT_AGENT_VERSION:                  "1.32.2"
-				ENABLE_AMBIENT_DETECTION_RETRY:         "false"
-				EXCLUDE_NAMESPACES:                     "kube-system"
-				ISTIO_OWNED_CNI_CONFIG:                 "false"
-				NATIVE_NFTABLES:                        "false"
-				REPAIR_BROKEN_POD_LABEL_KEY:            "cni.istio.io/uninitialized"
-				REPAIR_BROKEN_POD_LABEL_VALUE:          "true"
-				REPAIR_DELETE_PODS:                     "false"
-				REPAIR_ENABLED:                         "true"
-				REPAIR_INIT_CONTAINER_NAME:             "istio-validation"
-				REPAIR_LABEL_PODS:                      "false"
-				REPAIR_REPAIR_PODS:                     "true"
-			}
-			kind: "ConfigMap"
-			metadata: {
-				labels: {
-					app:                                         "istio-cni"
-					"app.kubernetes.io/instance":                "istio-cni"
-					"app.kubernetes.io/managed-by":              "Helm"
-					"app.kubernetes.io/name":                    "istio-cni"
-					"app.kubernetes.io/part-of":                 "istio"
-					"app.kubernetes.io/version":                 "1.32.2"
-					"helm.sh/chart":                             "cni-1.32.2"
-					"install.operator.istio.io/owning-resource": "unknown"
-					"istio.io/rev":                              "default"
-					"operator.istio.io/component":               "Cni"
-					release:                                     "istio-cni"
-				}
-				name:      "istio-cni-config"
-				namespace: "istio-system"
-			}
-		}
-		DaemonSet: "istio-system/istio-cni-node": {
+		"apps/v1/DaemonSet": "istio-system/istio-cni-node": {
 			apiVersion: "apps/v1"
 			kind:       "DaemonSet"
 			metadata: {
 				labels: {
 					"app.kubernetes.io/instance":                "istio-cni"
-					"app.kubernetes.io/managed-by":              "Helm"
+					"app.kubernetes.io/managed-by":              "Holos"
 					"app.kubernetes.io/name":                    "istio-cni"
 					"app.kubernetes.io/part-of":                 "istio"
 					"app.kubernetes.io/version":                 "1.32.2"
@@ -300,7 +68,7 @@ package istio_cni
 						}
 						labels: {
 							"app.kubernetes.io/instance":   "istio-cni"
-							"app.kubernetes.io/managed-by": "Helm"
+							"app.kubernetes.io/managed-by": "Holos"
 							"app.kubernetes.io/name":       "istio-cni"
 							"app.kubernetes.io/part-of":    "istio"
 							"app.kubernetes.io/version":    "1.32.2"
@@ -348,7 +116,7 @@ package istio_cni
 							envFrom: [{
 								configMapRef: name: "istio-cni-config"
 							}]
-							image: [if _config.workloads["DaemonSet/istio-cni-node"].containers["install-cni"].image != _|_ {_config.workloads["DaemonSet/istio-cni-node"].containers["install-cni"].image}, "docker.io/istio/install-cni:1.32.2-distroless@sha256:b0bd3cd19a21eddb8c776d7a7f79d00eec00c71a78e4b996d7f6147f4e01e419"][0]
+							image: [if _config.workloads["apps/v1/DaemonSet"]["istio-system/istio-cni-node"].containers["install-cni"].image != _|_ {_config.workloads["apps/v1/DaemonSet"]["istio-system/istio-cni-node"].containers["install-cni"].image}, "docker.io/istio/install-cni:1.32.2-distroless@sha256:b0bd3cd19a21eddb8c776d7a7f79d00eec00c71a78e4b996d7f6147f4e01e419"][0]
 							name:  "install-cni"
 							ports: [{
 								containerPort: 15014
@@ -359,7 +127,7 @@ package istio_cni
 								path: "/readyz"
 								port: 8000
 							}
-							resources: (_#ContainerResources & {config: _config.workloads["DaemonSet/istio-cni-node"].containers["install-cni"], upstream: requests: {
+							resources: (_#ContainerResources & {config: _config.workloads["apps/v1/DaemonSet"]["istio-system/istio-cni-node"].containers["install-cni"], upstream: requests: {
 								cpu:    "100m"
 								memory: "100Mi"
 							}}).out
@@ -395,13 +163,13 @@ package istio_cni
 								name:      "cni-ztunnel-sock-dir"
 							}]
 						}]
-						nodeSelector: [if _config.workloads["DaemonSet/istio-cni-node"].nodeSelector != _|_ {_config.workloads["DaemonSet/istio-cni-node"].nodeSelector}, {
+						nodeSelector: [if _config.workloads["apps/v1/DaemonSet"]["istio-system/istio-cni-node"].nodeSelector != _|_ {_config.workloads["apps/v1/DaemonSet"]["istio-system/istio-cni-node"].nodeSelector}, {
 							"kubernetes.io/os": "linux"
 						}][0]
 						priorityClassName:             "system-node-critical"
 						serviceAccountName:            "istio-cni"
 						terminationGracePeriodSeconds: 30
-						tolerations: [if _config.workloads["DaemonSet/istio-cni-node"].tolerations != _|_ {_config.workloads["DaemonSet/istio-cni-node"].tolerations}, [{
+						tolerations: [if _config.workloads["apps/v1/DaemonSet"]["istio-system/istio-cni-node"].tolerations != _|_ {_config.workloads["apps/v1/DaemonSet"]["istio-system/istio-cni-node"].tolerations}, [{
 							effect:   "NoSchedule"
 							operator: "Exists"
 						}, {
@@ -447,14 +215,246 @@ package istio_cni
 				}
 			}
 		}
+		"rbac.authorization.k8s.io/v1/ClusterRole": {
+			"istio-cni": {
+				apiVersion: "rbac.authorization.k8s.io/v1"
+				kind:       "ClusterRole"
+				metadata: {
+					labels: {
+						app:                                         "istio-cni"
+						"app.kubernetes.io/instance":                "istio-cni"
+						"app.kubernetes.io/managed-by":              "Holos"
+						"app.kubernetes.io/name":                    "istio-cni"
+						"app.kubernetes.io/part-of":                 "istio"
+						"app.kubernetes.io/version":                 "1.32.2"
+						"helm.sh/chart":                             "cni-1.32.2"
+						"install.operator.istio.io/owning-resource": "unknown"
+						"istio.io/rev":                              "default"
+						"operator.istio.io/component":               "Cni"
+						release:                                     "istio-cni"
+					}
+					name: "istio-cni"
+				}
+				rules: [{
+					apiGroups: [""]
+					resources: ["pods", "nodes", "namespaces"]
+					verbs:     ["get", "list", "watch"]
+				}]
+			}
+			"istio-cni-ambient": {
+				apiVersion: "rbac.authorization.k8s.io/v1"
+				kind:       "ClusterRole"
+				metadata: {
+					labels: {
+						app:                                         "istio-cni"
+						"app.kubernetes.io/instance":                "istio-cni"
+						"app.kubernetes.io/managed-by":              "Holos"
+						"app.kubernetes.io/name":                    "istio-cni"
+						"app.kubernetes.io/part-of":                 "istio"
+						"app.kubernetes.io/version":                 "1.32.2"
+						"helm.sh/chart":                             "cni-1.32.2"
+						"install.operator.istio.io/owning-resource": "unknown"
+						"istio.io/rev":                              "default"
+						"operator.istio.io/component":               "Cni"
+						release:                                     "istio-cni"
+					}
+					name: "istio-cni-ambient"
+				}
+				rules: [{
+					apiGroups: [""]
+					resources: ["pods/status"]
+					verbs:     ["patch", "update"]
+				}, {
+					apiGroups:     ["apps"]
+					resourceNames: ["istio-cni-node"]
+					resources:     ["daemonsets"]
+					verbs:         ["get"]
+				}]
+			}
+			"istio-cni-repair-role": {
+				apiVersion: "rbac.authorization.k8s.io/v1"
+				kind:       "ClusterRole"
+				metadata: {
+					labels: {
+						app:                                         "istio-cni"
+						"app.kubernetes.io/instance":                "istio-cni"
+						"app.kubernetes.io/managed-by":              "Holos"
+						"app.kubernetes.io/name":                    "istio-cni"
+						"app.kubernetes.io/part-of":                 "istio"
+						"app.kubernetes.io/version":                 "1.32.2"
+						"helm.sh/chart":                             "cni-1.32.2"
+						"install.operator.istio.io/owning-resource": "unknown"
+						"istio.io/rev":                              "default"
+						"operator.istio.io/component":               "Cni"
+						release:                                     "istio-cni"
+					}
+					name: "istio-cni-repair-role"
+				}
+				rules: [{
+					apiGroups: [""]
+					resources: ["events"]
+					verbs:     ["create", "patch"]
+				}, {
+					apiGroups: [""]
+					resources: ["pods"]
+					verbs:     ["watch", "get", "list"]
+				}]
+			}
+		}
+		"rbac.authorization.k8s.io/v1/ClusterRoleBinding": {
+			"istio-cni": {
+				apiVersion: "rbac.authorization.k8s.io/v1"
+				kind:       "ClusterRoleBinding"
+				metadata: {
+					labels: {
+						app:                                         "istio-cni"
+						"app.kubernetes.io/instance":                "istio-cni"
+						"app.kubernetes.io/managed-by":              "Holos"
+						"app.kubernetes.io/name":                    "istio-cni"
+						"app.kubernetes.io/part-of":                 "istio"
+						"app.kubernetes.io/version":                 "1.32.2"
+						"helm.sh/chart":                             "cni-1.32.2"
+						"install.operator.istio.io/owning-resource": "unknown"
+						"istio.io/rev":                              "default"
+						"operator.istio.io/component":               "Cni"
+						release:                                     "istio-cni"
+					}
+					name: "istio-cni"
+				}
+				roleRef: {
+					apiGroup: "rbac.authorization.k8s.io"
+					kind:     "ClusterRole"
+					name:     "istio-cni"
+				}
+				subjects: [{
+					kind:      "ServiceAccount"
+					name:      "istio-cni"
+					namespace: "istio-system"
+				}]
+			}
+			"istio-cni-ambient": {
+				apiVersion: "rbac.authorization.k8s.io/v1"
+				kind:       "ClusterRoleBinding"
+				metadata: {
+					labels: {
+						"app.kubernetes.io/instance":                "istio-cni"
+						"app.kubernetes.io/managed-by":              "Holos"
+						"app.kubernetes.io/name":                    "istio-cni"
+						"app.kubernetes.io/part-of":                 "istio"
+						"app.kubernetes.io/version":                 "1.32.2"
+						"helm.sh/chart":                             "cni-1.32.2"
+						"install.operator.istio.io/owning-resource": "unknown"
+						"istio.io/rev":                              "default"
+						"k8s-app":                                   "istio-cni-repair"
+						"operator.istio.io/component":               "Cni"
+						release:                                     "istio-cni"
+					}
+					name: "istio-cni-ambient"
+				}
+				roleRef: {
+					apiGroup: "rbac.authorization.k8s.io"
+					kind:     "ClusterRole"
+					name:     "istio-cni-ambient"
+				}
+				subjects: [{
+					kind:      "ServiceAccount"
+					name:      "istio-cni"
+					namespace: "istio-system"
+				}]
+			}
+			"istio-cni-repair-rolebinding": {
+				apiVersion: "rbac.authorization.k8s.io/v1"
+				kind:       "ClusterRoleBinding"
+				metadata: {
+					labels: {
+						"app.kubernetes.io/instance":                "istio-cni"
+						"app.kubernetes.io/managed-by":              "Holos"
+						"app.kubernetes.io/name":                    "istio-cni"
+						"app.kubernetes.io/part-of":                 "istio"
+						"app.kubernetes.io/version":                 "1.32.2"
+						"helm.sh/chart":                             "cni-1.32.2"
+						"install.operator.istio.io/owning-resource": "unknown"
+						"istio.io/rev":                              "default"
+						"k8s-app":                                   "istio-cni-repair"
+						"operator.istio.io/component":               "Cni"
+						release:                                     "istio-cni"
+					}
+					name: "istio-cni-repair-rolebinding"
+				}
+				roleRef: {
+					apiGroup: "rbac.authorization.k8s.io"
+					kind:     "ClusterRole"
+					name:     "istio-cni-repair-role"
+				}
+				subjects: [{
+					kind:      "ServiceAccount"
+					name:      "istio-cni"
+					namespace: "istio-system"
+				}]
+			}
+		}
+		"v1/ConfigMap": "istio-system/istio-cni-config": {
+			apiVersion: "v1"
+			data: {
+				AMBIENT_DNS_CAPTURE: "true"
+				AMBIENT_ENABLED:     "true"
+				AMBIENT_ENABLEMENT_SELECTOR: """
+					- podSelector:
+					    matchLabels:
+					      istio.io/dataplane-mode: ambient
+					- namespaceSelector:
+					    matchLabels:
+					      istio.io/dataplane-mode: ambient
+					  podSelector:
+					    matchExpressions:
+					    - key: istio.io/dataplane-mode
+					      operator: NotIn
+					      values:
+					      - none
+					"""
+				AMBIENT_IPV6:                           "true"
+				AMBIENT_RECONCILE_POD_RULES_ON_STARTUP: "true"
+				CHAINED_CNI_PLUGIN:                     "true"
+				CURRENT_AGENT_VERSION:                  "1.32.2"
+				ENABLE_AMBIENT_DETECTION_RETRY:         "false"
+				EXCLUDE_NAMESPACES:                     "kube-system"
+				ISTIO_OWNED_CNI_CONFIG:                 "false"
+				NATIVE_NFTABLES:                        "false"
+				REPAIR_BROKEN_POD_LABEL_KEY:            "cni.istio.io/uninitialized"
+				REPAIR_BROKEN_POD_LABEL_VALUE:          "true"
+				REPAIR_DELETE_PODS:                     "false"
+				REPAIR_ENABLED:                         "true"
+				REPAIR_INIT_CONTAINER_NAME:             "istio-validation"
+				REPAIR_LABEL_PODS:                      "false"
+				REPAIR_REPAIR_PODS:                     "true"
+			}
+			kind: "ConfigMap"
+			metadata: {
+				labels: {
+					app:                                         "istio-cni"
+					"app.kubernetes.io/instance":                "istio-cni"
+					"app.kubernetes.io/managed-by":              "Holos"
+					"app.kubernetes.io/name":                    "istio-cni"
+					"app.kubernetes.io/part-of":                 "istio"
+					"app.kubernetes.io/version":                 "1.32.2"
+					"helm.sh/chart":                             "cni-1.32.2"
+					"install.operator.istio.io/owning-resource": "unknown"
+					"istio.io/rev":                              "default"
+					"operator.istio.io/component":               "Cni"
+					release:                                     "istio-cni"
+				}
+				name:      "istio-cni-config"
+				namespace: "istio-system"
+			}
+		}
 		if _options.gke {
-			ResourceQuota: "istio-system/istio-cni-resource-quota": {
+			"v1/ResourceQuota": "istio-system/istio-cni-resource-quota": {
 				apiVersion: "v1"
 				kind:       "ResourceQuota"
 				metadata: {
 					labels: {
 						"app.kubernetes.io/instance":   "istio-cni"
-						"app.kubernetes.io/managed-by": "Helm"
+						"app.kubernetes.io/managed-by": "Holos"
 						"app.kubernetes.io/name":       "istio-cni"
 						"app.kubernetes.io/part-of":    "istio"
 						"app.kubernetes.io/version":    "1.32.2"
@@ -473,14 +473,14 @@ package istio_cni
 				}
 			}
 		}
-		ServiceAccount: "istio-system/istio-cni": {
+		"v1/ServiceAccount": "istio-system/istio-cni": {
 			apiVersion: "v1"
 			kind:       "ServiceAccount"
 			metadata: {
 				labels: {
 					app:                                         "istio-cni"
 					"app.kubernetes.io/instance":                "istio-cni"
-					"app.kubernetes.io/managed-by":              "Helm"
+					"app.kubernetes.io/managed-by":              "Holos"
 					"app.kubernetes.io/name":                    "istio-cni"
 					"app.kubernetes.io/part-of":                 "istio"
 					"app.kubernetes.io/version":                 "1.32.2"
