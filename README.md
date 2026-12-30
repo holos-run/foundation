@@ -587,6 +587,49 @@ flag that names a file or a directory. With `"Caller"` they can, and then the pa
 `intermediate` are wrong, so read the directory. The site still has to write every path in
 `artifacts`.
 
+### What may change in v0
+
+CUE takes one `v0` of the shared module for a whole site, the highest that any of its packages asks
+for. So a release can change what every package of a site renders, although no package changed.
+Within `v0`:
+
+- **The module only gains optional fields.** No field goes, no default changes, and no field takes
+  less than before. A caller never has to set a new field. That holds for the fields of a site, for
+  `parts`, and for the other definitions. An open struct, such as `buildContext`, takes every name
+  already, so a new field there may not limit the value.
+- **Every boolean is `false` by default,** as the zero value in Go is. So the name of a field says
+  what `true` turns on, such as `noSlice`.
+- **The same input gives the same output.** That is the files, and what a caller reads in
+  `artifacts`: the paths, the prefix `intermediate/` and the names of the tasks. No task of the shape
+  has a name that starts with `caller-`.
+- **A breaking change is a new major version,** `v1`, which is a module of its own.
+
+Two tests compare the module with its newest release on Quay.io, in each pull request and before
+each release of the module:
+
+- `TestReleaseInterface` goes through the fields. It refuses one that is gone, that a caller has to
+  set now or that takes less, and another default. It also refuses some changes that would work, such
+  as a higher limit or a pattern that takes more names. It does not see a rule inside an expression,
+  such as an `if` or an `error()` for one value.
+- `TestReleaseOutput` renders every component in `packages/` with both, also one that still has a copy
+  of `component.cue`: with its defaults, annotations, patches, `noSlice` and a caller. It does not
+  render a meta-package, whose components have their own turn. Packages in other repositories need
+  such a test there.
+
+**Only a bug fix may change the output.** Put the exact difference in the pull request, where a
+reviewer reads it:
+
+```bash
+go test ./convert -run TestReleaseOutput -update
+```
+
+It writes `convert/testdata/shape-since-<version>.diff`, and the test then refuses any other
+difference. The file has the version of the release that it compares with, so it has no use after the
+next release. Remove it then. Make that release soon, since until then a change of a package can
+change the file too.
+
+Before the first release there is nothing to compare with. The tests say so, and only render.
+
 ## Change a meta-package
 
 A person also writes a meta-package. Its `cue.mod/module.cue` says what it supports
@@ -680,7 +723,8 @@ The workflow [`release`](.github/workflows/release.yml) has two jobs:
 
 1. **`publish`** refuses a tag that is not on `main`. For a meta-package,
    `holos module check` verifies that it pulls in what it tested, and that Holos
-   signed all of it. Then `holospkg publish` checks and renders the package, and
+   signed all of it. For the shared module, the tests of
+   [What may change in v0](#what-may-change-in-v0) run again. Then `holospkg publish` checks and renders the package, and
    pushes it to Quay.io. It never replaces a version.
 2. **`sign`** runs on another machine, with cosign and the key and none of the code
    of the first job. It signs the digest together with the module path and the

@@ -157,7 +157,7 @@ func renderPackage(t *testing.T, dir, fields string) (objects, error) {
 // artifacts by path.
 func renderFiles(t *testing.T, dir, fields string) (map[string][]byte, error) {
 	t.Helper()
-	component, err := loadComponent(dir)
+	component, err := loadComponent(dir, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -212,8 +212,23 @@ func runTasks(t *testing.T, root string, taskSet cue.Value) (map[string][]byte, 
 		}
 	}
 	if task, ok := spec.Tasks["customize"]; ok {
-		write("kustomization.yaml", task.Kustomize.Kustomization)
-		m, err := krusty.MakeKustomizer(krusty.MakeDefaultOptions()).Run(store, ".")
+		if task.Kind != "Kustomize" {
+			return nil, fmt.Errorf("the task customize has the kind %q", task.Kind)
+		}
+		inputs := filesys.MakeFsInMemory() // Kustomize sees only the inputs.
+		for _, input := range task.Inputs {
+			b, err := store.ReadFile(input)
+			if err != nil {
+				return nil, fmt.Errorf("the task customize: missing input %s: %w", input, err)
+			}
+			if err := inputs.WriteFile(input, b); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := inputs.WriteFile("kustomization.yaml", task.Kustomize.Kustomization); err != nil {
+			t.Fatal(err)
+		}
+		m, err := krusty.MakeKustomizer(krusty.MakeDefaultOptions()).Run(inputs, ".")
 		if err != nil {
 			return nil, err
 		}
@@ -229,20 +244,26 @@ func runTasks(t *testing.T, root string, taskSet cue.Value) (map[string][]byte, 
 			InputFile: filepath.Join(tmp, "in.yaml"), OutputDirectory: filepath.Join(tmp, "out"),
 			GoTemplate: slice.DefaultTemplateName, Quiet: true,
 		}
-		want := []string{"holos", "kubectl-slice", "--quiet"}
-		for _, arg := range task.Command.Args {
-			if kind, ok := strings.CutPrefix(arg, "--exclude-kind="); ok {
-				opts.ExcludedKinds = append(opts.ExcludedKinds, kind)
-				want = append(want, arg)
-			}
-			if text, ok := strings.CutPrefix(arg, "--template="); ok {
-				opts.GoTemplate = text
-				want = append(want, arg)
+		if task.Kind != "Command" || len(task.Inputs) != 1 {
+			return nil, fmt.Errorf("the task slice has the kind %q and the inputs %q", task.Kind, task.Inputs)
+		}
+		// TestShapeSliceArgs has the exact command. This one takes the flags that it knows, since
+		// a release can have another command than the working tree.
+		ends := []string{"-f", "/build/" + task.Inputs[0], "-o", "/build/" + task.Output}
+		args, ok := task.Command.Args, len(task.Command.Args) >= 6
+		if ok = ok && slices.Equal(args[:2], []string{"holos", "kubectl-slice"}) && slices.Equal(args[len(args)-4:], ends); ok {
+			for _, arg := range args[2 : len(args)-4] {
+				if kind, found := strings.CutPrefix(arg, "--exclude-kind="); found {
+					opts.ExcludedKinds = append(opts.ExcludedKinds, kind)
+				} else if text, found := strings.CutPrefix(arg, "--template="); found {
+					opts.GoTemplate = text
+				} else if arg != "--quiet" {
+					ok = false
+				}
 			}
 		}
-		want = append(want, "-f", "/build/"+task.Inputs[0], "-o", "/build/"+task.Output)
-		if !slices.Equal(task.Command.Args, want) {
-			t.Fatalf("the command is %q, want %q", task.Command.Args, want)
+		if !ok {
+			return nil, fmt.Errorf("the test does not know the command %q", args)
 		}
 		in, err := store.ReadFile(task.Inputs[0])
 		if err != nil {
@@ -717,7 +738,7 @@ func TestCustomize(t *testing.T) {
 func TestCustomizeOne(t *testing.T) {
 	dir := demo(t, nil)
 	mustRun(t, dir)
-	component, err := loadComponent(dir)
+	component, err := loadComponent(dir, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -867,7 +888,7 @@ func TestSeparateCRDs(t *testing.T) {
 		{".", `config: values: host: "x"`, "demo-app", "ConfigMap demo/demo, Deployment demo/demo, Service demo/demo, ServiceAccount demo/demo"},
 		{"crds", `annotations: a: "b"`, "demo-app-crds", "CustomResourceDefinition demos.example.com"},
 	} {
-		c, err := loadComponent(filepath.Join(dir, test.dir))
+		c, err := loadComponent(filepath.Join(dir, test.dir), nil)
 		if err != nil {
 			t.Fatal(err)
 		}

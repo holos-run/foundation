@@ -30,23 +30,26 @@ func serveShape(t *testing.T) *modregistry.Client {
 	t.Helper()
 	registry := ocimem.New()
 	client := modregistry.NewClient(registry)
-	putModule(t, client, shapeModule, shapeDir)
+	putModule(t, client, shapeModule, "v0.0.1", shapeDir)
 	srv := httptest.NewServer(ociserver.New(registry, nil))
 	t.Cleanup(srv.Close)
 
 	cache := t.TempDir()
-	t.Cleanup(func() { // CUE makes its cache read-only.
-		filepath.WalkDir(cache, func(name string, _ fs.DirEntry, _ error) error { return os.Chmod(name, 0o700) })
-	})
+	t.Cleanup(func() { makeWritable(cache) })
 	t.Setenv("CUE_CACHE_DIR", cache)
 	t.Setenv("CUE_REGISTRY", strings.TrimPrefix(srv.URL, "http://")+"+insecure")
 	return client
 }
 
-// putModule releases the module in dir as v0.0.1.
-func putModule(t *testing.T, client *modregistry.Client, path, dir string) {
+// makeWritable lets a test remove the cache of CUE, which CUE makes read-only.
+func makeWritable(dir string) {
+	filepath.WalkDir(dir, func(name string, _ fs.DirEntry, _ error) error { return os.Chmod(name, 0o700) })
+}
+
+// putModule releases the module in dir.
+func putModule(t *testing.T, client *modregistry.Client, path, version, dir string) {
 	t.Helper()
-	mv := module.MustNewVersion(path+"@v0", "v0.0.1")
+	mv := module.MustNewVersion(path+"@v0", version)
 	var zip bytes.Buffer
 	if err := modzip.CreateFromDir(&zip, mv, dir); err != nil {
 		t.Fatal(err)
@@ -56,19 +59,27 @@ func putModule(t *testing.T, client *modregistry.Client, path, dir string) {
 	}
 }
 
-// shaped copies a package and puts the shared module in the place of its copy of
-// component.cue. Only the objects and #Config stay.
+// shaped copies a package and puts the shared module in the place of each copy of
+// component.cue. Only the objects and #Config stay. A component that uses the shared
+// module already stays as it is.
 func shaped(t *testing.T, name string) string {
 	t.Helper()
 	dir := t.TempDir()
 	if err := os.CopyFS(dir, os.DirFS("../packages/"+name)); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.RemoveAll(filepath.Join(dir, "component.gen.cue")); err != nil {
-		t.Fatal(err)
-	}
-	writeFile(t, dir, "component.cue", `package `+strings.ReplaceAll(name, "-", "_")+`
-
+	_, shapeCopy, _ := strings.Cut(componentCUE, "package component\n")
+	for _, component := range componentDirs(t, dir) {
+		for _, file := range []string{"component.cue", "component.gen.cue"} {
+			b, err := os.ReadFile(filepath.Join(component, file))
+			head, isCopy := strings.CutSuffix(string(b), shapeCopy)
+			if err != nil || !isCopy {
+				continue
+			}
+			if err := os.Remove(filepath.Join(component, file)); err != nil {
+				t.Fatal(err)
+			}
+			writeFile(t, component, "component.cue", head[strings.LastIndex(head, "package "):]+`
 import "packages.holos.run/package:shape"
 
 #Component: {
@@ -83,11 +94,52 @@ import "packages.holos.run/package:shape"
 
 _#ContainerResources: shape.#ContainerResources
 `)
+		}
+	}
 	writeFile(t, dir, "cue.mod/module.cue", `module: "packages.holos.run/`+name+`@v0"
 language: version: "v0.17.1"
 deps: "`+shapeModule+`@v0": v: "v0.0.1"
 `)
 	return dir
+}
+
+// componentDirs returns each directory of the package in dir that has a #Component. It
+// refuses a CUE package that has neither that nor a #MetaPackage, so that none goes
+// untested.
+func componentDirs(t *testing.T, dir string) []string {
+	t.Helper()
+	var dirs []string
+	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || !d.IsDir() {
+			return err
+		}
+		if d.Name() == "cue.mod" {
+			return fs.SkipDir
+		}
+		files, err := filepath.Glob(filepath.Join(path, "*.cue"))
+		if err != nil || len(files) == 0 {
+			return err
+		}
+		var source []byte
+		for _, file := range files {
+			b, err := os.ReadFile(file)
+			if err != nil {
+				return err
+			}
+			source = append(source, b...)
+		}
+		switch {
+		case bytes.Contains(source, []byte("\n#Component: ")):
+			dirs = append(dirs, path)
+		case !bytes.Contains(source, []byte("\n#MetaPackage: ")):
+			t.Errorf("%s has no #Component and no #MetaPackage", path)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return dirs
 }
 
 func writeFile(t *testing.T, dir, name, content string) {
@@ -196,7 +248,7 @@ func TestShapeRefuses(t *testing.T) {
 
 	// holos first loads a site without its tags, so a patch without the buildContext is
 	// no error until a value is needed.
-	component, err := loadComponent(coredns)
+	component, err := loadComponent(coredns, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -234,7 +286,7 @@ func TestShapeRefuses(t *testing.T) {
 // they are.
 func TestShapeSliceArgs(t *testing.T) {
 	serveShape(t)
-	component, err := loadComponent(shaped(t, "coredns"))
+	component, err := loadComponent(shaped(t, "coredns"), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -256,7 +308,7 @@ func TestShapeSliceArgs(t *testing.T) {
 // TestShapePathFlag has each way to make kubectl-slice read or write other files.
 func TestShapePathFlag(t *testing.T) {
 	serveShape(t)
-	component, err := loadComponent(shaped(t, "coredns"))
+	component, err := loadComponent(shaped(t, "coredns"), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -282,6 +334,14 @@ func TestShapePathFlag(t *testing.T) {
 		}
 	}
 }
+
+// takeIntermediate is a caller that takes each intermediate file as it is.
+const takeIntermediate = `
+	artifactProducer: "Caller"
+	artifacts:        _
+	buildContext: tempDir: "/build"
+	taskSet: spec: tasks: {for A in artifacts {(A.task): inputs: [A.intermediate]}}
+`
 
 // TestShapeCaller adds a step that changes every file, as a site does.
 func TestShapeCaller(t *testing.T) {
@@ -309,12 +369,6 @@ done
 				for Path, A in artifacts {(A.task): inputs: ["marked/\(Path)"]}
 			}
 		`
-		direct = `
-			artifactProducer: "Caller"
-			artifacts:        _
-			buildContext: tempDir: "/build"
-			taskSet: spec: tasks: {for A in artifacts {(A.task): inputs: [A.intermediate]}}
-		`
 		patch  = `patches: Deployment: "kube-system/coredns": spec: template: spec: hostNetwork: true` + "\n"
 		remove = `patches: Service: "kube-system/kube-dns": "$patch": "delete"` + "\n"
 	)
@@ -329,7 +383,7 @@ done
 			if err != nil {
 				t.Fatal(err)
 			}
-			got, err := renderFiles(t, dir, test.fields+direct)
+			got, err := renderFiles(t, dir, test.fields+takeIntermediate)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -391,7 +445,7 @@ func TestReadmeCaller(t *testing.T) {
 	direct, script, meta := block("cue"), block("bash"), block("cue")
 
 	client := serveShape(t)
-	putModule(t, client, "packages.holos.run/coredns", shaped(t, "coredns"))
+	putModule(t, client, "packages.holos.run/coredns", "v0.0.1", shaped(t, "coredns"))
 	// The meta-package has the form of packages/foundation-shoal, with one component.
 	dir := t.TempDir()
 	if err := os.Mkdir(filepath.Join(dir, "cue.mod"), 0o755); err != nil {
@@ -417,7 +471,7 @@ import "packages.holos.run/coredns"
 	taskSets: {for Name, C in config.components {(Name): C.taskSet}}
 }
 `)
-	putModule(t, client, "packages.holos.run/foundation-shoal", dir)
+	putModule(t, client, "packages.holos.run/foundation-shoal", "v0.0.1", dir)
 
 	for _, test := range []struct{ name, site, taskSet string }{
 		{"direct", direct, "components.coredns.taskSet"},

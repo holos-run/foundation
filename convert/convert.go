@@ -322,7 +322,7 @@ func convert(ctx context.Context, s Spec, digestsOf func(images []string) (diges
 
 // compare fails when the package in dir does not give the wanted objects.
 func compare(dir string, config map[string]any, want objects, checksums map[string]string) error {
-	components, err := loadComponents(dir, config)
+	components, err := loadComponents(dir, nil, config)
 	if err != nil {
 		return err
 	}
@@ -360,8 +360,8 @@ func IsConverted(dir string) bool {
 // site would, and refuses one that does not write one file for each object, or that
 // names an image without a digest. A required parameter has the example of
 // package.yaml, or that of #Example in a package that a person wrote. It is for any
-// package, also one that a person wrote. The dependencies of a meta-package come from
-// the registry. The shared module with the shape has no objects, so it only has to
+// package, also one that a person wrote. The dependencies of a package come from the
+// registry. The shared module with the shape has no objects, so it only has to
 // compile.
 func Render(dir string, registry modconfig.Registry) error {
 	pkg, err := loadPackage(dir, registry)
@@ -380,7 +380,7 @@ func Render(dir string, registry modconfig.Registry) error {
 		}
 		config = s.examples()
 	}
-	components, err := loadComponents(dir, config)
+	components, err := loadComponents(dir, registry, config)
 	if err != nil {
 		return err
 	}
@@ -450,7 +450,7 @@ func renderMetaPackage(meta, example cue.Value) error {
 // loadComponents returns the #Component of each CUE package of the module in dir.
 // The first is that of dir itself, and it gets the config. A package without a
 // #Component is an error, so that no component goes unchecked.
-func loadComponents(dir string, config map[string]any) ([]cue.Value, error) {
+func loadComponents(dir string, registry modconfig.Registry, config map[string]any) ([]cue.Value, error) {
 	var components []cue.Value
 	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
 		if err != nil || !d.IsDir() {
@@ -462,7 +462,7 @@ func loadComponents(dir string, config map[string]any) ([]cue.Value, error) {
 		if files, _ := filepath.Glob(filepath.Join(path, "*.cue")); path != dir && len(files) == 0 {
 			return nil
 		}
-		c, err := loadComponent(path)
+		c, err := loadComponent(path, registry)
 		if err != nil {
 			return err
 		}
@@ -477,8 +477,8 @@ func loadComponents(dir string, config map[string]any) ([]cue.Value, error) {
 
 // loadComponent returns the #Component of the CUE package in dir, with the config of
 // #Example when the package has one.
-func loadComponent(dir string) (cue.Value, error) {
-	pkg, err := loadPackage(dir, nil)
+func loadComponent(dir string, registry modconfig.Registry) (cue.Value, error) {
+	pkg, err := loadPackage(dir, registry)
 	if err != nil {
 		return cue.Value{}, err
 	}
