@@ -44,7 +44,7 @@ jobs:
         run: |
           package=packages/${GITHUB_REF_NAME%/*}
           grep -q holos.run/meta-package@v0 "$package/cue.mod/module.cue" || exit 0
-          go install github.com/holos-run/holos/cmd/holos@v0.109.0
+          go install github.com/holos-run/holos/cmd/holos@v0.109.1
           cp -r "$package" "$RUNNER_TEMP/check"
           key=$(sed '/^-----/d' signing-keys/holos-foundation.pub | tr -d '\n')
           echo "packages.holos.run/... $key" > "$RUNNER_TEMP/check/cue.mod/holos.keys"
