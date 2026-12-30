@@ -17,7 +17,7 @@ import (
 //	#Component: {
 //		shape.#Component
 //		config: #Config
-//		parts: {name: "coredns", schema: #Config, resources: {...}}
+//		parts: {name: "coredns", #Schema: #Config, resources: {...}}
 //	}
 #Component: {
 	// config has the parameters. The package closes it with its #Config.
@@ -101,8 +101,10 @@ import (
 		// always the name of the component in a site.
 		name: string
 
-		// schema is the package's #Config.
-		schema: {...}
+		// #Schema is the package's #Config. It is a definition, since a required
+		// parameter has no value here, and a regular field without one makes the whole
+		// component incomplete for cue vet -c and cue export.
+		#Schema: {...}
 
 		// resources has the objects, by kind and then by name, or by namespace/name
 		// for an object that has a namespace.
@@ -228,7 +230,7 @@ import (
 		for Kind, Objects in annotationsFor for Name, _ in Objects if parts.resources[Kind][Name] == _|_ {
 			error("annotationsFor: the package has no \(Kind) \(Name)")
 		},
-		if len(json.Marshal(close(parts.schema & config))) > 0 {parts.name},
+		if len(json.Marshal(close(parts.#Schema & config))) > 0 {parts.name},
 	][0]
 
 	// _patches waits for _dir, since an error in config would show here as an object

@@ -543,7 +543,7 @@ import "packages.holos.run/package:shape"
 #Component: {
 	shape.#Component
 	config: #Config
-	parts: {name: "demo", schema: #Config, resources: _resources}
+	parts: {name: "demo", #Schema: #Config, resources: _resources}
 }
 ```
 
