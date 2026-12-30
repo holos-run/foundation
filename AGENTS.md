@@ -19,9 +19,10 @@ package is and how a release is signed.
   wrote. It takes the place of `convert/component.cue`, one package at a time, so change a
   rule that both have in both. A new field goes only here. Its releases stay compatible: see
   the rule below.
-- `packages/cluster-ca/`: a package that a person wrote. Its `component.cue` is a
-  copy of `convert/component.cue`, so change both.
-- `packages/argo-cd-apps/`: a package that a person wrote too, with a copy of the same file.
+- `packages/cluster-ca/`: a package that a person wrote. Its `component.cue`
+  imports the shared module.
+- `packages/argo-cd-apps/`: a package that a person wrote too, with a copy of
+  `convert/component.cue`, so change both.
 - `packages/network-cilium/resources/`: the component `cilium-resources`, which a
   person wrote. It is a part of the module `network-cilium`, and it has a copy too.
 - `packages/network-cilium/`, `network-istio/`, `foundation-shoal/`: the
