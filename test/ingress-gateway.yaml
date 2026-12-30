@@ -1,0 +1,105 @@
+# What the test puts behind the gateway, and the certificate authority as a Bundle.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: test
+  labels:
+    holos.run/ingress: platform
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: echo
+  namespace: test
+spec:
+  selector:
+    matchLabels:
+      app: echo
+  template:
+    metadata:
+      labels:
+        app: echo
+    spec:
+      containers:
+        - name: echo
+          image: registry.k8s.io/e2e-test-images/agnhost:2.53@sha256:99c6b4bb4a1e1df3f0b3752168c89358794d02258ebebc26bf21c29399011a85
+          args: [netexec, --http-port=8080]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: echo
+  namespace: test
+spec:
+  selector:
+    app: echo
+  ports:
+    - port: 8080
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: echo
+  namespace: test
+spec:
+  parentRefs:
+    - name: ingress
+      namespace: istio-ingress
+  hostnames:
+    - api.example.com
+    - login.example.com
+    - page.sites.example.com
+  rules:
+    - backendRefs:
+        - name: echo
+          port: 8080
+---
+# A namespace without the label gets no route.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: stranger
+  namespace: default
+spec:
+  parentRefs:
+    - name: ingress
+      namespace: istio-ingress
+  hostnames:
+    - stranger.example.com
+  rules:
+    - backendRefs:
+        - name: kubernetes
+          port: 443
+---
+apiVersion: trust.cert-manager.io/v1alpha1
+kind: Bundle
+metadata:
+  name: cluster-ca
+spec:
+  sources:
+    - secret:
+        name: cluster-ca
+        key: ca.crt
+  target:
+    configMap:
+      key: ca.crt
+---
+# A client in the cluster, which trusts the Bundle.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: client
+  namespace: test
+spec:
+  terminationGracePeriodSeconds: 0
+  containers:
+    - name: curl
+      image: docker.io/curlimages/curl:8.11.1@sha256:c1fe1679c34d9784c1b0d1e5f62ac0a79fca01fb6377cdd33e90473c6f9f9a69
+      command: [sleep, infinity]
+      volumeMounts:
+        - name: ca
+          mountPath: /ca
+  volumes:
+    - name: ca
+      configMap:
+        name: cluster-ca

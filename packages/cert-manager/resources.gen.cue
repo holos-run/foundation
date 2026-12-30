@@ -7,6 +7,12 @@ package cert_manager
 #Config: {
 	// Upstream: "cert-manager"
 	name?: string
+	options: {
+		// The DNS of the cluster answers names of a public zone itself. Before cert-manager tells
+		// the issuer that a DNS challenge is ready, it looks for the record. With this, it asks the
+		// public resolvers of Cloudflare and Google, over HTTPS, and not the DNS of the cluster.
+		publicNameservers?: bool
+	}
 	workloads: "apps/v1/Deployment": {
 		"cert-manager/cert-manager": {
 			containers: "cert-manager-controller": {
@@ -54,6 +60,7 @@ package cert_manager
 	_name:   [if _config.name != _|_ {_config.name}, "cert-manager"][0]
 	_config: _
 	_values: {}
+	_options: publicNameservers: [if _config.options.publicNameservers != _|_ {_config.options.publicNameservers}, false][0]
 	_resources: {
 		"admissionregistration.k8s.io/v1/MutatingWebhookConfiguration": "cert-manager-webhook": {
 			apiVersion: "admissionregistration.k8s.io/v1"
@@ -175,7 +182,7 @@ package cert_manager
 						}
 						spec: {
 							containers: [{
-								args: ["--v=2", "--cluster-resource-namespace=$(POD_NAMESPACE)", "--leader-election-namespace=kube-system", "--acme-http01-solver-image=quay.io/jetstack/cert-manager-acmesolver:v1.20.5@sha256:ad8df9de893f0200eec00f288550ddd82b99f84aa4085b8dc0339758bb119fac", "--max-concurrent-challenges=60"]
+								args: [if _options.publicNameservers {["--v=2", "--cluster-resource-namespace=$(POD_NAMESPACE)", "--leader-election-namespace=kube-system", "--acme-http01-solver-image=quay.io/jetstack/cert-manager-acmesolver:v1.20.5@sha256:ad8df9de893f0200eec00f288550ddd82b99f84aa4085b8dc0339758bb119fac", "--max-concurrent-challenges=60", "--dns01-recursive-nameservers-only=true", "--dns01-recursive-nameservers=https://1.1.1.1/dns-query,https://8.8.8.8/dns-query"]}, ["--v=2", "--cluster-resource-namespace=$(POD_NAMESPACE)", "--leader-election-namespace=kube-system", "--acme-http01-solver-image=quay.io/jetstack/cert-manager-acmesolver:v1.20.5@sha256:ad8df9de893f0200eec00f288550ddd82b99f84aa4085b8dc0339758bb119fac", "--max-concurrent-challenges=60"]][0]
 								env: [{
 									name: "POD_NAMESPACE"
 									valueFrom: fieldRef: fieldPath: "metadata.namespace"
