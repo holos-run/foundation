@@ -59,47 +59,45 @@ func putModule(t *testing.T, client *modregistry.Client, path, version, dir stri
 	}
 }
 
-// shaped copies a package and puts the shared module in the place of each copy of
-// component.cue. Only the objects and #Config stay. A component that uses the shared
-// module already stays as it is.
+// shaped copies a package and lets each component import the shared module. Only the
+// objects and #Config stay.
 func shaped(t *testing.T, name string) string {
 	t.Helper()
+	return withComponent(t, name, shapedCUE, "deps: \""+shapeModule+"@v0\": v: \"v0.0.1\"\n")
+}
+
+// copied copies a package and gives each component a copy of component.cue.
+func copied(t *testing.T, name string) string {
+	t.Helper()
+	return withComponent(t, name, componentCUE, "")
+}
+
+// withComponent copies a package and replaces component.cue or component.gen.cue in each
+// component, whether it has the copy or imports the shared module. A component whose file
+// has another form stays as it is.
+func withComponent(t *testing.T, name, content, deps string) string {
+	t.Helper()
+	const header = "package component\n"
 	dir := t.TempDir()
 	if err := os.CopyFS(dir, os.DirFS("../packages/"+name)); err != nil {
 		t.Fatal(err)
 	}
-	_, shapeCopy, _ := strings.Cut(componentCUE, "package component\n")
 	for _, component := range componentDirs(t, dir) {
 		for _, file := range []string{"component.cue", "component.gen.cue"} {
 			b, err := os.ReadFile(filepath.Join(component, file))
-			head, isCopy := strings.CutSuffix(string(b), shapeCopy)
-			if err != nil || !isCopy {
+			if err != nil {
 				continue
 			}
-			if err := os.Remove(filepath.Join(component, file)); err != nil {
-				t.Fatal(err)
+			for _, form := range []string{componentCUE, shapedCUE} {
+				if head, ok := strings.CutSuffix(string(b), strings.TrimPrefix(form[strings.Index(form, header):], header)); ok {
+					writeFile(t, component, file, strings.Replace(content, header, head[strings.LastIndex(head, "package "):], 1))
+				}
 			}
-			writeFile(t, component, "component.cue", head[strings.LastIndex(head, "package "):]+`
-import "packages.holos.run/package:shape"
-
-#Component: {
-	shape.#Component
-	config: #Config
-	parts: {name: _name, #Schema: #Config, resources: _resources}
-
-	_config: config
-	_name:   string
-	_resources: [string]: [string]: {...}
-}
-
-_#ContainerResources: shape.#ContainerResources
-`)
 		}
 	}
 	writeFile(t, dir, "cue.mod/module.cue", `module: "packages.holos.run/`+name+`@v0"
 language: version: "v0.17.1"
-deps: "`+shapeModule+`@v0": v: "v0.0.1"
-`)
+`+deps)
 	return dir
 }
 
@@ -151,7 +149,7 @@ func writeFile(t *testing.T, dir, name, content string) {
 
 const buildContext = `, buildContext: tempDir: "/build"`
 
-// TestShapeFiles renders packages with the shared module and as they are today.
+// TestShapeFiles renders packages with the shared module and with a copy.
 func TestShapeFiles(t *testing.T) {
 	serveShape(t)
 	for _, pkg := range []struct{ name, fields, patch, delete, stays string }{
@@ -165,9 +163,9 @@ func TestShapeFiles(t *testing.T) {
 			`patches: Certificate: "cert-manager/cluster-ca": "$patch": "delete"`,
 			`Certificate: "cert-manager/cluster-ca": "config.kubernetes.io/local-config": "false"`},
 	} {
-		dir := shaped(t, pkg.name)
+		dir, copyDir := shaped(t, pkg.name), copied(t, pkg.name)
 		local := strings.Replace(pkg.delete, `"$patch": "delete"`, `metadata: annotations: "config.kubernetes.io/local-config": "true"`, 1)
-		for _, test := range []struct{ name, now, today string }{
+		for _, test := range []struct{ name, now, copy string }{
 			{"defaults", `{}`, `{}`},
 			{"annotations and parameters", pkg.fields, pkg.fields},
 			{"a patch", pkg.patch + buildContext, pkg.patch + `, slice: true` + buildContext},
@@ -186,7 +184,7 @@ func TestShapeFiles(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				want, err := renderFiles(t, "../packages/"+pkg.name, test.today)
+				want, err := renderFiles(t, copyDir, test.copy)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -335,12 +333,8 @@ func TestShapePathFlag(t *testing.T) {
 	}
 }
 
-// takeIntermediate is a caller that takes each intermediate file as it is.
-const takeIntermediate = `
-	artifactProducer: "Caller"
-	artifacts:        _
-	buildContext: tempDir: "/build"
-	taskSet: spec: tasks: {for A in artifacts {(A.task): inputs: [A.intermediate]}}
+// callerCopies is a caller of a component that can have a patch.
+const callerCopies = takeIntermediate + `buildContext: tempDir: "/build"
 `
 
 // TestShapeCaller adds a step that changes every file, as a site does.
@@ -383,7 +377,7 @@ done
 			if err != nil {
 				t.Fatal(err)
 			}
-			got, err := renderFiles(t, dir, test.fields+takeIntermediate)
+			got, err := renderFiles(t, dir, test.fields+callerCopies)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -575,6 +569,133 @@ func TestShapeConcrete(t *testing.T) {
 	}
 	site = component.Unify(component.Context().CompileString(strings.TrimPrefix(strings.TrimSpace(buildContext), ",")))
 	wantError(t, site.Validate(cue.Concrete(true)), "k8sServiceHost")
+}
+
+// TestShapeSwitch converts the same chart without the shape and with it.
+func TestShapeSwitch(t *testing.T) {
+	serveShape(t)
+	for _, test := range []struct{ name, spec string }{
+		{"one component", ""},
+		{"separate CRDs", "separateCRDs: true\n"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			dir := demo(t, nil, "host", "port")
+			edit(t, dir, "module:", test.spec+"module:")
+			before := map[string]map[string][]byte{}
+			for _, shape := range []string{"", "shape: v0.0.1\n"} {
+				edit(t, dir, "module:", shape+"module:")
+				mustRun(t, dir)
+				if _, err := Check(t.Context(), dir, nil); err != nil {
+					t.Errorf("check with %q: %v", shape, err)
+				}
+				if err := Render(dir, nil); err != nil {
+					t.Errorf("render with %q: %v", shape, err)
+				}
+				for _, component := range componentDirs(t, dir) {
+					files, err := renderFiles(t, component, `annotations: a: "b"`)
+					if err != nil {
+						t.Fatal(err)
+					}
+					if shape == "" {
+						before[component] = files
+					} else if len(files) == 0 || !maps.EqualFunc(files, before[component], bytes.Equal) {
+						t.Errorf("%s changes with the shape", component)
+					}
+				}
+			}
+			mod, err := os.ReadFile(filepath.Join(dir, "cue.mod/module.cue"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(string(mod), `"packages.holos.run/package@v0"`) {
+				t.Errorf("the module file does not have the shared module:\n%s", mod)
+			}
+			writeFile(t, dir, "site.cue", "package demo_app\n\nsite: #Component & {slice: true}\n")
+			_, err = loadPackage(dir, nil)
+			wantError(t, err, "slice: field not allowed")
+			if err := os.Remove(filepath.Join(dir, "site.cue")); err != nil {
+				t.Fatal(err)
+			}
+
+			// The shared module is a dependency of this package alone, so it goes too.
+			edit(t, dir, "shape: v0.0.1\n", "")
+			_, err = Check(t.Context(), dir, nil)
+			wantError(t, err, "component.gen.cue is not what holospkg convert writes")
+			wantError(t, err, "cue.mod/module.cue is not what holospkg convert writes")
+		})
+	}
+}
+
+func TestShapeVersion(t *testing.T) {
+	serveShape(t)
+	for _, test := range []struct{ shape, want string }{
+		{"0.0.1", "shape: "},
+		{"v0", "shape: "},
+		{"latest", "shape: "},
+		{"v0.0.2", "packages.holos.run/package@v0.0.2"},
+	} {
+		dir := demo(t, nil)
+		edit(t, dir, "module:", "shape: "+test.shape+"\nmodule:")
+		_, err := Run(t.Context(), Options{ResolveImage: testDigest, Dir: dir})
+		wantError(t, err, test.want)
+	}
+}
+
+// TestShapeSiteFields sets the fields that are for a site alone, as a mistake in a package
+// that a person writes.
+func TestShapeSiteFields(t *testing.T) {
+	serveShape(t)
+	dir := shaped(t, "cluster-ca")
+	for _, test := range []struct{ fields, want string }{
+		{`noSlice: false, artifactProducer: *"Package" | "Caller", sliceArgs: []`, ""},
+		{`noSlice: true`, "noSlice is not false by default"},
+		{`noSlice: bool | *true`, "noSlice is not false by default"},
+		{`artifactProducer: "Caller"`, `artifactProducer is not "Package" by default`},
+		{`sliceArgs: ["--sort-by-kind"]`, "sliceArgs is not empty by default"},
+		{`sliceArgs: *["--sort-by-kind"] | [...string]`, "sliceArgs is not empty by default"},
+		{`sliceArgs: [string]`, "sliceArgs is not empty by default"},
+		// The default is right, and a caller can't produce the artifacts.
+		{`artifactProducer: "Package"`, `with artifactProducer: "Caller"`},
+	} {
+		writeFile(t, dir, "site.cue", "package cluster_ca\n\n#Component: {"+test.fields+"}\n")
+		err := Render(dir, nil)
+		if test.want == "" {
+			if err != nil {
+				t.Errorf("%s: %v", test.fields, err)
+			}
+			continue
+		}
+		if err == nil || !strings.Contains(err.Error(), test.want) {
+			t.Errorf("%s: got the error %v, want one with %q", test.fields, err, test.want)
+		}
+	}
+}
+
+// TestShapeMetaPackage has a component of a meta-package that no caller can use.
+func TestShapeMetaPackage(t *testing.T) {
+	serveShape(t)
+	dir := shaped(t, "cluster-ca")
+	for _, test := range []struct{ fields, want string }{
+		{"", ""},
+		{`artifactProducer: "Package"`, `"cluster-ca": with artifactProducer: "Caller"`},
+		{`noSlice: true`, `"cluster-ca": noSlice is not false by default`},
+	} {
+		writeFile(t, dir, "meta.cue", `package cluster_ca
+
+#MetaPackage: {
+	config: components: "cluster-ca": #Component & {`+test.fields+`}
+	taskSets: {for Name, C in config.components {(Name): C.taskSet}}
+}
+`)
+		err := Render(dir, nil)
+		if test.want == "" {
+			if err != nil {
+				t.Error(err)
+			}
+			continue
+		}
+		wantError(t, err, test.want)
+	}
 }
 
 // TestRenderShape checks the shared module itself, which has no objects. No other module

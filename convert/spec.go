@@ -10,7 +10,9 @@ import (
 	"slices"
 	"strings"
 
+	"cuelang.org/go/mod/module"
 	"go.yaml.in/yaml/v3"
+	"golang.org/x/mod/semver"
 	k8syaml "sigs.k8s.io/yaml"
 )
 
@@ -21,7 +23,11 @@ const specFile = "package.yaml"
 type Spec struct {
 	// Module is the CUE module path of the package, with its major version,
 	// such as packages.holos.run/coredns@v0.
-	Module   string   `json:"module"`
+	Module string `json:"module"`
+	// Shape is the version of the shared module packages.holos.run/package that the
+	// package imports, such as v0.1.0. Without it, the package gets a copy of
+	// convert/component.cue, as every package did before.
+	Shape    string   `json:"shape"`
 	Upstream Upstream `json:"upstream"`
 	// Helm says how to render the upstream file. Without it, the upstream file
 	// is a plain manifest.
@@ -130,6 +136,11 @@ func (s Spec) Name() string {
 	return path.Base(p)
 }
 
+// shape returns the version of the shared module that the package imports.
+func (s Spec) shape() (module.Version, error) {
+	return module.NewVersion(shapeModule+"@"+semver.Major(s.Shape), s.Shape)
+}
+
 func loadSpec(dir string) (Spec, error) {
 	var s Spec
 	name := filepath.Join(dir, specFile)
@@ -145,6 +156,11 @@ func loadSpec(dir string) (Spec, error) {
 	}
 	if !strings.Contains(s.Module, "@v") {
 		return s, fmt.Errorf("%s: module %q has no major version, such as @v0", name, s.Module)
+	}
+	if s.Shape != "" {
+		if _, err := s.shape(); err != nil {
+			return s, fmt.Errorf("%s: shape: %w", name, err)
+		}
 	}
 	if s.Upstream.URL == "" || s.Upstream.Version == "" {
 		return s, fmt.Errorf("%s: upstream needs a url and a version", name)

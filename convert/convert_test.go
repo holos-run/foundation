@@ -402,7 +402,7 @@ func TestRun(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dir, "crds/demos.example.com.yaml")); err != nil {
 		t.Errorf("the CRD is not a file: %v", err)
 	}
-	if _, err := Check(context.Background(), dir); err != nil {
+	if _, err := Check(context.Background(), dir, nil); err != nil {
 		t.Errorf("check after convert: %v", err)
 	}
 
@@ -505,7 +505,7 @@ func TestLicense(t *testing.T) {
 	if err := os.Remove(filepath.Join(dir, "upstream/LICENSE")); err != nil {
 		t.Fatal(err)
 	}
-	_, err := Check(context.Background(), dir)
+	_, err := Check(context.Background(), dir, nil)
 	wantError(t, err, "upstream/LICENSE is not what holospkg convert writes")
 
 	name := filepath.Join(dir, specFile)
@@ -558,7 +558,7 @@ func TestCheckRefusesHandEdits(t *testing.T) {
 		if err := os.WriteFile(path, append(b, '\n'), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		_, err = Check(context.Background(), dir)
+		_, err = Check(context.Background(), dir, nil)
 		wantError(t, err, name+" is not what holospkg convert writes")
 		if err := os.WriteFile(path, b, 0o644); err != nil {
 			t.Fatal(err)
@@ -568,7 +568,7 @@ func TestCheckRefusesHandEdits(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "extra.cue"), []byte("package demo_app\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	_, err := Check(context.Background(), dir)
+	_, err := Check(context.Background(), dir, nil)
 	wantError(t, err, "extra.cue is not a file of the package")
 }
 
@@ -838,7 +838,7 @@ func TestRequired(t *testing.T) {
 	if fmt.Sprint(r.Parameters, r.Required) != "[host port] [host]" {
 		t.Errorf("got the parameters %v and required %v", r.Parameters, r.Required)
 	}
-	if _, err := Check(context.Background(), dir); err != nil {
+	if _, err := Check(context.Background(), dir, nil); err != nil {
 		t.Errorf("check: %v", err)
 	}
 	if err := Render(dir, nil); err != nil {
@@ -878,7 +878,7 @@ func TestSeparateCRDs(t *testing.T) {
 	if r := mustRun(t, dir); r.Objects != 5 {
 		t.Errorf("got %d objects, want 5", r.Objects)
 	}
-	if _, err := Check(context.Background(), dir); err != nil {
+	if _, err := Check(context.Background(), dir, nil); err != nil {
 		t.Errorf("check: %v", err)
 	}
 	if err := Render(dir, nil); err != nil {
@@ -910,10 +910,13 @@ func TestSeparateCRDs(t *testing.T) {
 }
 
 // checkComponentCopy checks the copy of convert/component.cue in a package that a person
-// wrote.
+// wrote. A package that imports the shared module has none.
 func checkComponentCopy(t *testing.T, dir, name string) {
 	t.Helper()
 	b, err := os.ReadFile(dir + "/component.cue")
+	if os.IsNotExist(err) || strings.Contains(string(b), shapeModule+":shape") {
+		return
+	}
 	if err != nil {
 		t.Fatal(err)
 	}

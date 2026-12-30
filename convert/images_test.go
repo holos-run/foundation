@@ -86,13 +86,13 @@ func TestImages(t *testing.T) {
 		if err := os.WriteFile(name, []byte(strings.Replace(string(b), test.old, test.new, 1)), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		_, err := Check(context.Background(), dir)
+		_, err := Check(context.Background(), dir, nil)
 		wantError(t, err, test.want)
 	}
 
 	// A new conversion asks for each digest again, so an old one can't stay.
 	mustRun(t, dir)
-	if _, err := Check(context.Background(), dir); err != nil {
+	if _, err := Check(context.Background(), dir, nil); err != nil {
 		t.Error(err)
 	}
 	_, err = Run(context.Background(), Options{Dir: dir, ResolveImage: func(context.Context, string) (string, error) {
@@ -109,7 +109,7 @@ func TestVersionInValues(t *testing.T) {
 	if want := pinned("example.com/proxy:1.0.0-a"); !strings.Contains(strings.Join(r.Images, " "), want) {
 		t.Errorf("got the images %q, want %q too", r.Images, want)
 	}
-	if _, err := Check(context.Background(), dir); err != nil {
+	if _, err := Check(context.Background(), dir, nil); err != nil {
 		t.Error(err)
 	}
 }

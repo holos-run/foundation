@@ -34,3 +34,4 @@ jobs:
           VERSION: ${{ inputs.version }}
           SHA256: ${{ inputs.sha256 }}
           GH_TOKEN: ${{ github.token }}
+          CUE_REGISTRY: packages.holos.run=quay.io/holos-run

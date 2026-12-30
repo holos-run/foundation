@@ -10,14 +10,15 @@ package is and how a release is signed.
 
 - `cmd/holospkg/`: the command, which only reads flags and calls `convert/`.
 - `convert/`: the converter, as functions that know no flags. Only
-  `pullrequest.go` knows GitHub. `component.cue` goes into every package.
+  `pullrequest.go` knows GitHub. `component.cue` goes into every package whose
+  `package.yaml` has no `shape`.
 - `publish/`: checks a package and puts it in a registry, as functions too.
 - `release/`: the script that signs and verifies with cosign. It is not Go, since
   nothing but cosign may run beside the key.
 - `packages/package/`: the shared module with the shape of a package, which a person
-  wrote. It takes the place of `convert/component.cue` later. No package imports it yet,
-  so change a rule that both have in both. A new field goes only here. Its releases stay
-  compatible: see the rule below.
+  wrote. It takes the place of `convert/component.cue`, one package at a time, so change a
+  rule that both have in both. A new field goes only here. Its releases stay compatible: see
+  the rule below.
 - `packages/cluster-ca/`: a package that a person wrote. Its `component.cue` is a
   copy of `convert/component.cue`, so change both.
 - `packages/argo-cd-apps/`: a package that a person wrote too, with a copy of the same file.
@@ -50,11 +51,14 @@ package is and how a release is signed.
 - **Jobs run on GitHub's runners**, never on a runner of our own, since anybody
   can open a pull request here.
 - **A package writes one file for each object**, named as `kubectl-slice` names it, and
-  its defaults run no Kustomize and no `kubectl-slice`. So use `convert/component.cue`
-  in a package that you write, and set the defaults of a meta-package with
-  parameters, `annotations` and `annotationsFor`, never with `patches`. Only a site
-  sets `patches` and `slice`. `holospkg check` and `publish` refuse any other package:
-  fix the package, not the check. See "One file for each object" in README.md.
+  its defaults run no Kustomize and no `kubectl-slice`. So set the defaults of a
+  meta-package with parameters, `annotations` and `annotationsFor`, never with `patches`.
+  Only a site sets `patches`, `slice`, `noSlice`, `sliceArgs` and `artifactProducer`.
+  `holospkg check` and `publish` refuse any other package: fix the package, not the check.
+  See "One file for each object" in README.md.
+- **A new package imports the shared module from the start,** with `shape` in its
+  `package.yaml`, or with the import when you write it by hand. See "The shared shape" in
+  README.md.
 - **A package names each image with its digest,** in flags and in the texts of a
   `ConfigMap` too. `holospkg convert` adds the digests, and `check` and `publish` refuse
   an image without one. See "Images" in README.md.
@@ -68,7 +72,7 @@ package is and how a release is signed.
   compare the module with its newest release, in the jobs `test` and `release`. See "What may
   change in v0" in README.md.
 - **Test with `go test ./...` and `go run ./cmd/holospkg check -all`,** with
-  `CUE_REGISTRY` as in README.md. The tests need `bash`, `kubectl` and Quay.io. A change of
+  `CUE_REGISTRY` as in README.md for both. The tests need `bash`, `kubectl` and Quay.io. A change of
   the converter or of its Helm or CUE version can change every package: convert
   them all again in the same pull request.
 - **A package made from upstream has upstream's license.** The converter sees to it.

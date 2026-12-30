@@ -40,10 +40,10 @@ jobs:
           QUAY_USERNAME: ${{ secrets.QUAY_USERNAME }}
           QUAY_TOKEN: ${{ secrets.QUAY_TOKEN }}
       # In a copy, since the package in the registry has no holos.keys.
-      - name: A meta-package pulls in what it tested
+      - name: Holos signed the dependencies, and a meta-package pulls in what it tested
         run: |
           package=packages/${GITHUB_REF_NAME%/*}
-          grep -q holos.run/meta-package@v0 "$package/cue.mod/module.cue" || exit 0
+          grep -q '^deps:' "$package/cue.mod/module.cue" || exit 0
           go install github.com/holos-run/holos/cmd/holos@v0.109.1
           cp -r "$package" "$RUNNER_TEMP/check"
           key=$(sed '/^-----/d' signing-keys/holos-foundation.pub | tr -d '\n')

@@ -558,7 +558,7 @@ func componentOutput(t *testing.T, dir, id string, registry modconfig.Registry, 
 		label   = `metadata: labels: "example.com/a": "b"`
 	)
 	patch := on("patches", label, objs...)
-	caller := takeIntermediate + `taskSet: spec: tasks: "` + callerTask + `": {kind: "Command", inputs: [], output: "more", command: args: ["mkdir", "/build/more"]}`
+	caller := callerCopies + `taskSet: spec: tasks: "` + callerTask + `": {kind: "Command", inputs: [], output: "more", command: args: ["mkdir", "/build/more"]}`
 	cases := []struct{ name, fields string }{
 		{"the defaults", ""},
 		{"annotations", `annotations: "example.com/a": "all"` + "\n" + on("annotationsFor", `"example.com/a": "one"`, objs[0])},

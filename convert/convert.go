@@ -84,7 +84,7 @@ func Run(ctx context.Context, o Options) (Result, error) {
 	if resolve == nil {
 		resolve = resolveImage
 	}
-	r, files, err := convert(ctx, s, func(images []string) (digests, error) {
+	r, files, err := convert(ctx, s, nil, func(images []string) (digests, error) {
 		d := digests{}
 		for _, image := range images {
 			var err error
@@ -122,8 +122,9 @@ func Run(ctx context.Context, o Options) (Result, error) {
 
 // Check converts the package again, and refuses one whose generated files are
 // not what the converter writes. It takes the digests of the images from the package,
-// so a tag that upstream moves later changes nothing.
-func Check(ctx context.Context, dir string) (Result, error) {
+// so a tag that upstream moves later changes nothing. The shared module comes from the
+// registry, or without one from that of $CUE_REGISTRY.
+func Check(ctx context.Context, dir string, registry modconfig.Registry) (Result, error) {
 	s, err := loadSpec(dir)
 	if err != nil {
 		return Result{}, err
@@ -132,7 +133,7 @@ func Check(ctx context.Context, dir string) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	r, want, err := convert(ctx, s, func([]string) (digests, error) {
+	r, want, err := convert(ctx, s, registry, func([]string) (digests, error) {
 		var d digests
 		err := yaml.UnmarshalStrict(got[imagesFile], &d)
 		return d, err
@@ -156,7 +157,7 @@ func Check(ctx context.Context, dir string) (Result, error) {
 
 // convert returns the generated files of the package, by path. digestsOf returns the
 // digests of images that upstream names by a tag alone.
-func convert(ctx context.Context, s Spec, digestsOf func(images []string) (digests, error)) (Result, map[string][]byte, error) {
+func convert(ctx context.Context, s Spec, registry modconfig.Registry, digestsOf func(images []string) (digests, error)) (Result, map[string][]byte, error) {
 	r := Result{Name: s.Name(), Upstream: s.Upstream}
 	s.expandValues()
 	upstream, err := fetch(ctx, s.Upstream.url(), s.Upstream.SHA256)
@@ -308,11 +309,11 @@ func convert(ctx context.Context, s Spec, digestsOf func(images []string) (diges
 		return r, nil, err
 	}
 	for _, v := range vs {
-		if err := compare(dir, v.config(s.examples()), v.want, nil); err != nil {
+		if err := compare(dir, registry, v.config(s.examples()), v.want, nil); err != nil {
 			return r, nil, v.error(err)
 		}
 		if v.probes != nil {
-			if err := compare(dir, v.config(map[string]any{"values": probes}), v.probes, v.checksums); err != nil {
+			if err := compare(dir, registry, v.config(map[string]any{"values": probes}), v.probes, v.checksums); err != nil {
 				return r, nil, v.error(fmt.Errorf("with the probes: %w", err))
 			}
 		}
@@ -321,8 +322,8 @@ func convert(ctx context.Context, s Spec, digestsOf func(images []string) (diges
 }
 
 // compare fails when the package in dir does not give the wanted objects.
-func compare(dir string, config map[string]any, want objects, checksums map[string]string) error {
-	components, err := loadComponents(dir, nil, config)
+func compare(dir string, registry modconfig.Registry, config map[string]any, want objects, checksums map[string]string) error {
+	components, err := loadComponents(dir, registry, config)
 	if err != nil {
 		return err
 	}
@@ -388,7 +389,7 @@ func Render(dir string, registry modconfig.Registry) error {
 		components = components[1:] // It has no objects until a package fills it.
 	}
 	for _, c := range components {
-		if err := checkSlice(c); err != nil {
+		if err := checkSiteFields(c); err != nil {
 			return err
 		}
 		if _, err := resources(c); err != nil {
@@ -423,7 +424,10 @@ func renderMetaPackage(meta, example cue.Value) error {
 		return cueError(err)
 	}
 	for components.Next() {
-		if err := checkSlice(components.Value()); err != nil {
+		if err := checkSiteFields(components.Value()); err != nil {
+			return fmt.Errorf("%s: %w", components.Selector(), err)
+		}
+		if err := checkCaller(components.Value()); err != nil {
 			return fmt.Errorf("%s: %w", components.Selector(), err)
 		}
 	}
@@ -500,8 +504,42 @@ func loadPackage(dir string, registry modconfig.Registry) (cue.Value, error) {
 	return pkg, cueError(pkg.Validate())
 }
 
-// resources returns the objects that a component writes.
+// resources returns the objects that a component writes, after checkCaller.
 func resources(component cue.Value) (objects, error) {
+	if err := checkCaller(component); err != nil {
+		return nil, err
+	}
+	return componentObjects(component)
+}
+
+// checkCaller refuses a component that does not write the same objects when a caller
+// produces the artifacts. It is for one that imports the shared module.
+func checkCaller(component cue.Value) error {
+	if !component.LookupPath(cue.ParsePath("artifactProducer")).Exists() {
+		return nil
+	}
+	want, err := componentObjects(component)
+	if err != nil {
+		return err
+	}
+	got, err := componentObjects(component.Unify(component.Context().CompileString(takeIntermediate)))
+	if err != nil {
+		return fmt.Errorf("with artifactProducer: \"Caller\": %w", err)
+	}
+	if d := diff(want, got, nil); len(d) > 0 {
+		return fmt.Errorf("with artifactProducer: \"Caller\", the objects differ:\n  %s", strings.Join(d, "\n  "))
+	}
+	return nil
+}
+
+// takeIntermediate is a caller that takes each intermediate file as it is.
+const takeIntermediate = `
+	artifactProducer: "Caller"
+	artifacts:        _
+	taskSet: spec: tasks: {for A in artifacts {(A.task): inputs: [A.intermediate]}}
+`
+
+func componentObjects(component cue.Value) (objects, error) {
 	b, err := component.LookupPath(cue.ParsePath("taskSet")).MarshalJSON()
 	if err != nil {
 		return nil, cueError(err)

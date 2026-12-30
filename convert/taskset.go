@@ -17,7 +17,7 @@ import (
 
 // fixTaskSet ends every error of taskSetObjects.
 const fixTaskSet = "with its defaults, a package writes one file for each object, without Kustomize or kubectl-slice: " +
-	`use convert/component.cue, and see "One file for each object" in README.md`
+	`use the shared shape, and see "One file for each object" in README.md`
 
 var fileNameTemplate = template.Must(template.New("file name").Funcs(slicetemplate.Functions).Parse(slice.DefaultTemplateName))
 
@@ -46,15 +46,29 @@ func checkFileNames(objs objects) error {
 	return nil
 }
 
-// checkSlice refuses a component that sets slice by default. No task shows it until
-// a site adds a patch.
-func checkSlice(component cue.Value) error {
-	v := component.LookupPath(cue.ParsePath("slice"))
-	if !v.Exists() {
-		return nil
+// checkSiteFields refuses a component that sets a field by default that is for a site
+// alone. No task shows most of them until a site adds a patch. A component has slice, or
+// the other three when it imports the shared module.
+func checkSiteFields(component cue.Value) error {
+	for _, name := range []string{"slice", "noSlice"} {
+		v := component.LookupPath(cue.ParsePath(name))
+		if !v.Exists() {
+			continue
+		}
+		if on, err := v.Bool(); err != nil || on {
+			return fmt.Errorf("%s is not false by default, and only a site sets it", name)
+		}
 	}
-	if on, err := v.Bool(); err != nil || on {
-		return errors.New("slice is not false by default, and only a site sets it")
+	if v := component.LookupPath(cue.ParsePath("artifactProducer")); v.Exists() {
+		if producer, err := v.String(); err != nil || producer != "Package" {
+			return errors.New(`artifactProducer is not "Package" by default, and only a site sets it`)
+		}
+	}
+	if v := component.LookupPath(cue.ParsePath("sliceArgs")); v.Exists() {
+		var args []string
+		if err := v.Decode(&args); err != nil || len(args) > 0 {
+			return errors.New("sliceArgs is not empty by default, and only a site sets it")
+		}
 	}
 	return nil
 }

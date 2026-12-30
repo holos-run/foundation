@@ -105,8 +105,13 @@ func moduleVersion(dir, version string) (module.Version, error) {
 // check refuses a package that is not fit for a release. A registry takes a
 // module that does not even compile.
 func check(ctx context.Context, dir, registry string) error {
+	// The dependencies are those that a site gets, such as the packages of a meta-package.
+	reg, err := modconfig.NewRegistry(&modconfig.Config{CUERegistry: registry, ClientType: "holospkg"})
+	if err != nil {
+		return err
+	}
 	if convert.IsConverted(dir) {
-		if _, err := convert.Check(ctx, dir); err != nil {
+		if _, err := convert.Check(ctx, dir, reg); err != nil {
 			return err
 		}
 	}
@@ -121,11 +126,6 @@ func check(ctx context.Context, dir, registry string) error {
 	// a symbolic link.
 	if len(files.Omitted) > 0 {
 		return fmt.Errorf("the module would lack some files: %w", modzip.FileErrorList(files.Omitted))
-	}
-	// A meta-package has to render with the packages that a site gets.
-	reg, err := modconfig.NewRegistry(&modconfig.Config{CUERegistry: registry, ClientType: "holospkg"})
-	if err != nil {
-		return err
 	}
 	if err := convert.Render(dir, reg); err != nil {
 		return fmt.Errorf("render %s: %w", dir, err)
