@@ -187,7 +187,10 @@ directory that renders each component:
 // component/component.cue
 package holos
 
-_name: string @tag(holos_component_name)
+// holos sets these tags for each component.
+_name:         string @tag(holos_component_name)
+_path:         string @tag(holos_component_path)
+_buildContext: string @tag(holos_build_context)
 
 holos: _components[_name]
 holos: spec: policy: _policy
@@ -200,8 +203,8 @@ _policy: object: {
 	}
 	// Add a label to every object.
 	[_]: [_]: metadata: labels: team: "net"
-	// Give a default, and check the value.
-	["apps/v1/Deployment"]: [_]: spec: replicas: *2 | >=2
+	// Give a default where the file has no value, and check the value.
+	["apps/v1/Deployment"]: [_]: spec: replicas: *2 | >=1
 	// Pin the images of each workload.
 	[=~"^apps/v1/(Deployment|DaemonSet|StatefulSet)$"]: [_]: spec: template: spec: {
 		containers:      _pinned
@@ -224,7 +227,9 @@ component of a meta-package and for a `TaskSet` of your own.
 - **Give each field one default at most.** A narrower rule sets a fixed value, not another default.
 - **`field?:` checks a field that can be absent, and `field:` adds it.**
 - **`error()` is the form for "forbidden".** Holos prints its text, and never a value of a `Secret`.
-- **A misspelled reference stops the render,** and so does a condition that CUE cannot decide.
+- **A misspelled field, such as `_limits.raedy`, stops the render when the rule selects an object,** and so
+  does a condition that CUE cannot decide. Before that nothing reports it. So try a new rule on an object
+  that it should refuse. A misspelled name, such as `_limts`, always stops the render.
 - **A `Command` task that validates runs before the policy,** so it does not see what the policy adds.
 - **A file that is no Kubernetes object needs `artifact: type:`** in a component with a policy, such as
   `type: "settings"`. No package here writes one. A step of your own can.
@@ -236,7 +241,8 @@ component of a meta-package and for a `TaskSet` of your own.
 the errors that it gives.
 
 **To start with a policy,** raise `holos` first, then the shared shape and the packages. Render, and see
-that no file changes. Then add one rule at a time and read the difference. Set
+that no file changes. Then add one rule at a time and read the difference. A rule that adds a field also
+writes the file with another indentation, so read it with `git diff -w`. Set
 `policyMode: "Required"` last.
 
 ### Which field to use
@@ -262,7 +268,8 @@ A key that selects nothing does not do the same in both:
 | --- | --- | --- |
 | plain, `"apps/v1/Deployment": "a/b":` | stops the render | a warning |
 | an exact name in brackets, `["apps/v1/Deployment"]: ["a/b"]:` | nothing | a warning |
-| a regular expression, or `[_]` | nothing | nothing |
+| an exact kind in brackets, `["apps/v1/Deployment"]: [_]:` | nothing | an info line that names the kind |
+| a regular expression, or `[_]`, as the kind | nothing | nothing |
 
 ### One file for each object
 
