@@ -1,6 +1,7 @@
 # RustFS, an object store with the S3 API: one pod with one volume. External Secrets makes
 # the keys of its root user.
 module: packages.holos.run/rustfs@v0
+shape: v0.1.0
 upstream:
   url: https://charts.rustfs.com/rustfs-{version}.tgz
   version: 1.1.0
