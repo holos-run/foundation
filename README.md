@@ -42,8 +42,7 @@ components: "coredns": coredns.#Component & {
   [check](#constraints) what the package sets.
 - `patches` are strategic merge patches for what no parameter does, on the objects that you select.
 - `buildContext` and `noSlice` are for the files of a component with patches, as
-  described [below](#one-file-for-each-object). A package with a copy of the
-  [shape](#the-shared-shape) has `slice` in place of `noSlice`.
+  described [below](#one-file-for-each-object).
 
 A required parameter has no default, since only the site knows the value. Without
 it, the render stops and names it. Cilium's `k8sServiceHost` is one.
@@ -101,9 +100,7 @@ components: "coredns": coredns.#Component & {
 - **A package gives each namespaced object its namespace,** since it cannot know which kinds have one.
   An object without a namespace has its bare name as the key.
 
-This is for a package on [the shared shape](#the-shared-shape) v0.2.0 or later. Before that, only the
-kind alone selects, a pattern does nothing, and there are no `constraints`. The names under
-`applications`, `loadBalancerIPPools` and `l2AnnouncementPolicies` make objects and select none.
+The names under `applications`, `loadBalancerIPPools` and `l2AnnouncementPolicies` make objects and select none.
 
 ### Workloads
 
@@ -128,9 +125,6 @@ components: "coredns": coredns.#Component & {
   the old key stops the render.
 - A workload is a `Deployment`, `StatefulSet` or `DaemonSet` of the group `apps`, or a `Job` or
   `CronJob` of the group `batch`.
-
-An older version of a package has one key with the kind and the name, `Deployment/coredns`. So do the
-packages that the meta-packages pull in, up to v0.3.0 of each.
 
 ### Constraints
 
@@ -169,7 +163,7 @@ components: "coredns": coredns.#Component & {
 
 - `annotations: null` and `labels: null` in an object of upstream count as absent.
 - **They are for a site.** A meta-package sets none, since a site could not take one back. To set them
-  for all components of a meta-package at once, every one needs the shared shape v0.2.0 or later:
+  for all components of a meta-package at once:
   `_foundation: config: components: [string]: constraints: {...}`.
 
 **The same rules fit a platform policy.** Its design gives a policy the rendered objects as
@@ -197,9 +191,7 @@ slash: `<component>/<apiVersion>_<kind>_<namespace>_<name>.yaml`, such as
 `coredns/apps_v1_Deployment_kube-system_coredns.yaml` or `coredns/v1_Service_kube-system_kube-dns.yaml`.
 An object without a namespace leaves that part out. So the file names of a pull request say which
 objects changed, and a new API version of an object renames its file. The package does this itself, and it runs neither Kustomize nor
-[`kubectl-slice`](https://github.com/patrickdappollonio/kubectl-slice) unless the site sets `patches`. This is
-for a package that imports [the shared shape](#the-shared-shape), which also has the difference for
-one with a copy:
+[`kubectl-slice`](https://github.com/patrickdappollonio/kubectl-slice) unless the site sets `patches`:
 
 | The site sets | Tasks for the objects | Files |
 | --- | --- | --- |
@@ -226,11 +218,6 @@ components: "cert-manager": cert_manager.#Component & {
 
 Kustomize writes YAML with another indentation. So the first patch of a component
 changes the text of all its files once.
-
-**Before v0.2.0 of the shared shape, a file had the kind and the name alone,** as `kubectl-slice` names
-it by default: `coredns/deployment-coredns.yaml`. A package with a copy of the shape still does. There,
-two objects of one component can't need the same file name, such as the same `Role`
-in two namespaces. The render stops and names both.
 
 ### Images
 
@@ -492,8 +479,6 @@ import "packages.holos.run/foundation-shoal:foundation_shoal"
 _foundation: foundation_shoal.#MetaPackage & {
 	config: components: {
 		cilium: config: values: k8sServiceHost: "api.example.com"
-		// v0.3.0 of foundation-shoal has the older key "Deployment/coredns" here, unless
-		// the site raises coredns to v0.5.0.
 		coredns: config: workloads: "apps/v1/Deployment": "kube-system/coredns": replicas: 3
 	}
 }
@@ -502,11 +487,23 @@ _foundation: foundation_shoal.#MetaPackage & {
 ```
 
 A component there takes every field of its package, such as `config`,
-`annotationsFor`, `patches` and `slice`. For `slice`, and for `patches` of a package made from the
-[shared shape](#the-shared-shape), give the `buildContext` to `#MetaPackage` once, beside `config`.
+`annotationsFor`, `patches` and `artifactProducer`. For `patches`, give the `buildContext` to
+`#MetaPackage` once, beside `config`.
 CUE merges components by name, so a platform has one CoreDNS although both network
 packages ask for it. Settings that conflict stop the render. What a meta-package
 sets is a default, so a site can always set another value.
+
+v0.4.0 of each meta-package is the first one whose components all take the shared shape. A site
+that comes from v0.3.0 gets the same objects, in files with other names, and Helm charts get the
+label `app.kubernetes.io/managed-by: Holos`. Take it with
+`cue mod get packages.holos.run/foundation-shoal@v0.4.0`, which raises the other packages too, and
+delete the old files of your render. Then:
+
+- **`slice: true` is refused.** Take it out. After a patch a component writes one file for each
+  object, and needs the `buildContext`. `noSlice: true` keeps one `resources.yaml` without it.
+- **`config: workloads` takes full keys only,** such as `"apps/v1/Deployment": "kube-system/coredns"`.
+- **`cue.mod/holos.keys` needs a line for `packages.holos.run/package`** when it names single
+  packages. [Verify a package](#verify-a-package) has the key.
 
 `cilium-resources` has what a cluster needs from Cilium after Cilium runs. A person wrote
 it, in [`packages/network-cilium/resources`](packages/network-cilium/resources):
@@ -629,7 +626,7 @@ that renders.
 
 `check` also refuses any package, a meta-package included, that does not write
 [one file for each object](#one-file-for-each-object) with its defaults, or that names
-an image without a digest. No package may set `slice`, `noSlice`, `sliceArgs`, `artifactProducer` or
+an image without a digest. No package may set `noSlice`, `sliceArgs`, `artifactProducer` or
 `constraints` to anything but its default, since those are for a site.
 
 [`test/external-secrets.sh`](test/external-secrets.sh) installs `external-secrets` from your clone
@@ -675,23 +672,21 @@ The converter also writes the license files of the package:
 package has in common: the fields that a site sets, the tasks, the patches and the rules that
 stop a render. Its releases are signed as those of a package are.
 
-**Every package of the foundation uses it, and a new one does from the start.** Such a package has
-`packages.holos.run/package` in the `deps` of its `cue.mod/module.cue`. The component `cilium-resources`
-and the older versions still have a copy of [`convert/component.cue`](convert/component.cue). A
-meta-package can take such an older version until a site asks for a newer one.
+**Every package of the foundation takes its shape from there.** Such a package has
+`packages.holos.run/package` in the `deps` of its `cue.mod/module.cue`.
 
-For a package that `holospkg` makes, the field `shape` in `package.yaml` is the switch. It has the
-version of the shared module:
+For a package that `holospkg` makes, the field `shape` in `package.yaml` has the version of the shared
+module. It has to be there, with v0.2.0 or later:
 
 ```yaml
 module: packages.holos.run/demo@v0
 shape: v0.2.0
 ```
 
-Then run `holospkg convert`. It writes the import and the dependency in place of the copy. To take a
-newer version of the shared module, change `shape` and convert again. That changes this package
-alone, but [a site can get a newer version](#what-may-change-in-v0) than its packages ask for. A site
-asks for one itself with `cue mod get packages.holos.run/package@v0.2.0`.
+`holospkg convert` writes the import and the dependency. To take a newer version of the shared
+module, change `shape` and convert again. That changes this package alone, but
+[a site can get a newer version](#what-may-change-in-v0) than its packages ask for. A site asks for
+one itself with `cue mod get packages.holos.run/package@v0.2.0`.
 
 A package that a person writes imports the module itself, with the version in the `deps` of its
 `cue.mod/module.cue`. It embeds the shape and gives it a name, a `#Config` and the objects:
@@ -713,32 +708,6 @@ package has one kind from two groups. The render stops when a key does not fit i
 package alone, and a site never sets it. A package that adds fields of its own to `#Component`
 declares them in the same struct that embeds the shape. In another one, CUE refuses them.
 
-Such a package gives the same objects as one with a copy. What differs:
-
-| | With a copy | With the shared shape |
-| --- | --- | --- |
-| `deps` in `cue.mod/module.cue` | none | `packages.holos.run/package` |
-| the names of the files | `deployment-coredns.yaml` | `apps_v1_Deployment_kube-system_coredns.yaml`, from v0.2.0 on |
-| [`constraints`](#constraints), and [full keys and patterns](#select-an-object) | none | from v0.2.0 on |
-| `patches` alone | one `resources.yaml` | one file for each object, and it needs the `buildContext` |
-| the other form | `slice: true` | `noSlice: true` |
-| more arguments for `kubectl-slice` | none | `sliceArgs` |
-
-Each kind refuses the field of the other. So while a site has both, it can't set `slice` or `noSlice`
-for all components at once.
-
-**When a package moves, a site without `patches` renders the same objects,** and the files get their full
-names when the site has v0.2.0 of the shared shape or later. What a site changes:
-
-- When `cue.mod/holos.keys` names single packages, add a line for
-  [the shared module](#verify-a-package).
-- Take out `slice`, which is refused with `field not allowed`.
-
-With `patches`, also one of these:
-
-- For one `resources.yaml` as before, set `noSlice: true`.
-- For one file for each object, give the `buildContext`, as in [One file for each object](#one-file-for-each-object).
-
 `sliceArgs` are part of a command that runs on the computer that renders. Put nothing in them that
 comes from outside the site.
 
@@ -754,8 +723,7 @@ that then gives other objects.
 
 A site can change every file of a package, or check it, before it is written. It sets
 `artifactProducer: "Caller"`. The package then applies the patches and runs `kubectl-slice` as
-always, but it stops at its intermediate files, and the site produces the artifacts. This needs a
-package made from the shared shape, such as `coredns` from v0.4.0 on.
+always, but it stops at its intermediate files, and the site produces the artifacts.
 
 - The path of an intermediate file is the path of the artifact with `intermediate/` in front:
   `coredns/v1_Service_kube-system_kube-dns.yaml` comes from
@@ -886,9 +854,9 @@ each release of the module:
   set now or that takes less, and another default. It also refuses some changes that would work, such
   as a higher limit or a pattern that takes more names. It does not see a rule inside an expression,
   such as an `if` or an `error()` for one value.
-- `TestReleaseOutput` renders every component in `packages/` with both, also one that still has a copy
-  of `component.cue`: with its defaults, annotations, patches, `noSlice` and a caller. It does not
-  render a meta-package, whose components have their own turn. Packages in other repositories need
+- `TestReleaseOutput` renders every component in `packages/` with both: with its defaults,
+  annotations, patches, `noSlice` and a caller. It does not render a meta-package, whose components
+  have their own turn. Packages in other repositories need
   such a test there.
 
 **Only a bug fix may change the output.** A file that has only another name shows as one line. Put
@@ -916,9 +884,9 @@ in a `custom` block, which CUE ignores and `holos module check` reads:
 - `tested` has the version and the digest that ran together. Any other version in
   the range is a warning in a site.
 
-Once one of its components imports [the shared module](#the-shared-shape), the meta-package also
-needs `packages.holos.run/package@v0` in its `deps`, which `cue mod tidy` adds, and in `tested`, with
-the version and the digest. Without the second, `holos module check` stops its release.
+[The shared module](#the-shared-shape), `packages.holos.run/package@v0`, is one of them, since each
+component imports it. `cue mod tidy` adds it to `deps`. Write it into `tested` too, with the version
+and the digest. Without that, `holos module check` stops its release.
 
 `holospkg check` renders a meta-package with its `#Example`, which sets what only a
 site knows. It looks for the components in `config.components`, or in `components`

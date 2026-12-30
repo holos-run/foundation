@@ -14,7 +14,7 @@ import (
 )
 
 // #Config has each component by its name. A component is the #Component of its
-// package, so it takes config, annotations, annotationsFor, patches and slice.
+// package, so it takes every field of it, such as config, annotationsFor and patches.
 //
 // Every value here is a default, so a site can set another one. Cilium's
 // k8sServiceHost has no default, since only the site knows it.
@@ -27,9 +27,9 @@ import (
 		// In Cilium's own wave they would stop a sync, since cluster-ca waits for
 		// cert-manager, and cert-manager waits for the network.
 		annotationsFor: {
-			Certificate: "kube-system/hubble-relay-client-certs": (_wave): string | *"-10"
-			Certificate: "kube-system/hubble-server-certs": (_wave):       string | *"-10"
-			Deployment: "kube-system/hubble-relay": (_wave):               string | *"-10"
+			"cert-manager.io/v1/Certificate": "kube-system/hubble-relay-client-certs": (_wave): string | *"-10"
+			"cert-manager.io/v1/Certificate": "kube-system/hubble-server-certs": (_wave):       string | *"-10"
+			"apps/v1/Deployment": "kube-system/hubble-relay": (_wave):                          string | *"-10"
 		}
 	}
 	// Cilium registers the types of these when it starts, so they come after it.
@@ -50,7 +50,7 @@ let _wave = "argocd.argoproj.io/sync-wave"
 	config: components: [string]: "buildContext": buildContext
 
 	// buildContext is what holos gives to a component in the tag
-	// holos_build_context. Only a component that sets slice needs it.
+	// holos_build_context. Only a component with patches needs it.
 	buildContext: {...}
 
 	taskSets: {for Name, C in config.components {(Name): C.taskSet}}

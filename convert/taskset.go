@@ -7,81 +7,28 @@ import (
 	"maps"
 	"slices"
 	"strings"
-	"text/template"
 
 	"cuelang.org/go/cue"
-	"github.com/patrickdappollonio/kubectl-slice/slice"
-	slicetemplate "github.com/patrickdappollonio/kubectl-slice/slice/template"
 	utiljson "k8s.io/apimachinery/pkg/util/json"
 )
 
 // fixTaskSet ends every error of taskSetObjects.
 const fixTaskSet = "with its defaults, a package writes one file for each object, without Kustomize or kubectl-slice: " +
-	`use the shared shape, and see "One file for each object" in README.md`
+	"use the shared shape, " + minShape + ` or later, and see "One file for each object" in README.md`
 
-// fullNames is the first version of the shared module that names a file by the full keys
-// of its object, and that takes the objects of a package by these keys.
-const fullNames = "v0.2.0"
-
-// A fileName returns the name of the file of an object.
-type fileName func(o map[string]any) (string, error)
-
-var sliceTemplate = template.Must(template.New("file name").Funcs(slicetemplate.Functions).Parse(slice.DefaultTemplateName))
-
-// sliceName is the name that kubectl-slice gives by default, such as
-// deployment-coredns.yaml. A package without the shared module has it, and one with a
-// version before fullNames.
-func sliceName(o map[string]any) (string, error) {
-	var b strings.Builder
-	err := sliceTemplate.Execute(&b, o)
-	return b.String(), err
-}
-
-// fullName is the name by the full keys, such as apps_v1_Deployment_kube-system_coredns.yaml.
-func fullName(o map[string]any) (string, error) {
+// fileName is the name of the file of an object, by its two keys, such as
+// apps_v1_Deployment_kube-system_coredns.yaml.
+func fileName(o map[string]any) (string, error) {
 	kind, name, err := objectKeys(o)
 	return strings.ReplaceAll(kind+"_"+name, "/", "_") + ".yaml", err
 }
 
-// fileNameOf returns how a component names its files. A site can have a newer version of
-// the shared module than the package asks for, so it goes by the field constraints, which
-// came with the full names.
-func fileNameOf(component cue.Value) fileName {
-	if component.LookupPath(cue.ParsePath("constraints")).Exists() {
-		return fullName
-	}
-	return sliceName
-}
-
-// checkSliceNames refuses two objects that need the same file name from sliceName. It puts
-// both in one file, so no package can have them in one component.
-func checkSliceNames(objs objects) error {
-	seen := map[string]string{}
-	for kind, name := range objs.all() {
-		file, err := sliceName(objs[kind][name])
-		if err != nil {
-			return err
-		}
-		id := kind + " " + name
-		if other, ok := seen[file]; ok {
-			return fmt.Errorf("%s and %s need the same file name, %s: a component can have only one of them, unless it uses the shared shape %s or later", other, id, file, fullNames)
-		}
-		seen[file] = id
-	}
-	return nil
-}
-
 // checkSiteFields refuses a component that sets a field by default that is for a site
-// alone. No task shows most of them until a site adds a patch. A component has slice, or
-// the other three when it imports the shared module.
+// alone. No task shows most of them until a site adds a patch.
 func checkSiteFields(component cue.Value) error {
-	for _, name := range []string{"slice", "noSlice"} {
-		v := component.LookupPath(cue.ParsePath(name))
-		if !v.Exists() {
-			continue
-		}
+	if v := component.LookupPath(cue.ParsePath("noSlice")); v.Exists() {
 		if on, err := v.Bool(); err != nil || on {
-			return fmt.Errorf("%s is not false by default, and only a site sets it", name)
+			return errors.New("noSlice is not false by default, and only a site sets it")
 		}
 	}
 	if v := component.LookupPath(cue.ParsePath("artifactProducer")); v.Exists() {
@@ -119,9 +66,9 @@ func unconstrained(v cue.Value, levels int) bool {
 }
 
 // taskSetObjects returns the objects of a TaskSet in JSON. It refuses a TaskSet
-// that does not write one file for each object, with the name that fileName gives it, or
-// that needs any other task to do so. It also refuses an image without a digest.
-func taskSetObjects(taskSet []byte, fileName fileName) (objects, error) {
+// that does not write one file for each object, with the name of fileName, or that
+// needs any other task to do so. It also refuses an image without a digest.
+func taskSetObjects(taskSet []byte) (objects, error) {
 	var ts struct {
 		Metadata struct{ Name string }
 		Spec     struct {

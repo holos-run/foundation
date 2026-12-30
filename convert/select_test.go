@@ -50,9 +50,9 @@ func selectPackage(t *testing.T, resources string) string {
 	}
 	writeFile(t, dir, "cue.mod/module.cue", `module: "packages.holos.run/demo@v0"
 language: version: "v0.17.1"
-deps: "`+shapeModule+`@v0": v: "`+fullNames+`"
+deps: "`+shapeModule+`@v0": v: "`+minShape+`"
 `)
-	writeFile(t, dir, "component.cue", strings.Replace(shapedCUE, "package component", "package demo", 1))
+	writeFile(t, dir, "component.cue", strings.Replace(componentCUE, "package component", "package demo", 1))
 	writeFile(t, dir, "demo.cue", `package demo
 
 #Config: {}
@@ -183,7 +183,7 @@ func TestSelectFiles(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if name, err := fullName(o); err != nil || path != "demo/"+name {
+			if name, err := fileName(o); err != nil || path != "demo/"+name {
 				t.Errorf("with %s the file %s has the object of %s: %v", fields, path, name, err)
 			}
 		}
@@ -502,9 +502,6 @@ func TestConverterKeys(t *testing.T) {
 	// One name in two namespaces needs the full file names.
 	dir := demo(t, nil)
 	edit(t, dir, "module:", extra(role, "Role", role, "Role", "b"))
-	_, err := Run(t.Context(), Options{ResolveImage: testDigest, Dir: dir})
-	wantError(t, err, "unless it uses the shared shape "+fullNames)
-	edit(t, dir, "module:", "shape: "+fullNames+"\nmodule:")
 	mustRun(t, dir)
 	if err := Render(dir, nil); err != nil {
 		t.Error(err)
@@ -519,21 +516,15 @@ func TestConverterKeys(t *testing.T) {
 
 	// So does one name in two groups.
 	dir = demo(t, nil)
-	edit(t, dir, "module:", "shape: "+fullNames+"\n"+extra("networking.istio.io/v1", "Gateway", "gateway.networking.k8s.io/v1", "Gateway", "a"))
+	edit(t, dir, "module:", extra("networking.istio.io/v1", "Gateway", "gateway.networking.k8s.io/v1", "Gateway", "a"))
 	mustRun(t, dir)
 	if err := Render(dir, nil); err != nil {
 		t.Error(err)
 	}
 
-	for _, test := range []struct{ shape, extra, want string }{
-		{"shape: " + fullNames + "\n", extra("networking.istio.io/v1", "Gateway", "networking.istio.io/v1beta1", "Gateway", "a"),
-			"networking.istio.io/v1/Gateway a/x and networking.istio.io/v1beta1/Gateway a/x are one object in two versions"},
-		{"", extra("networking.istio.io/v1", "Gateway", "gateway.networking.k8s.io/v1", "Gateway", "a"),
-			"gateway.networking.k8s.io/v1/Gateway a/x and networking.istio.io/v1/Gateway a/x need the same file name, gateway-x.yaml"},
-	} {
-		dir := demo(t, nil)
-		edit(t, dir, "module:", test.shape+test.extra)
-		_, err := Run(t.Context(), Options{ResolveImage: testDigest, Dir: dir})
-		wantError(t, err, test.want)
-	}
+	// One object in two versions is refused.
+	dir = demo(t, nil)
+	edit(t, dir, "module:", extra("networking.istio.io/v1", "Gateway", "networking.istio.io/v1beta1", "Gateway", "a"))
+	_, err = Run(t.Context(), Options{ResolveImage: testDigest, Dir: dir})
+	wantError(t, err, "networking.istio.io/v1/Gateway a/x and networking.istio.io/v1beta1/Gateway a/x are one object in two versions")
 }

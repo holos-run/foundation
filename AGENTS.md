@@ -10,20 +10,16 @@ package is and how a release is signed.
 
 - `cmd/holospkg/`: the command, which only reads flags and calls `convert/`.
 - `convert/`: the converter, as functions that know no flags. Only
-  `pullrequest.go` knows GitHub. `component.cue` goes into every package whose
-  `package.yaml` has no `shape`.
+  `pullrequest.go` knows GitHub.
 - `publish/`: checks a package and puts it in a registry, as functions too.
 - `release/`: the script that signs and verifies with cosign. It is not Go, since
   nothing but cosign may run beside the key.
 - `packages/package/`: the shared module with the shape of a package, which a person
-  wrote. It takes the place of `convert/component.cue`, one package at a time, so change a
-  rule that both have in both. A new field goes only here. Its releases stay compatible: see
-  the rule below.
+  wrote. Its releases stay compatible: see the rule below.
 - `packages/cluster-ca/`, `packages/argo-cd-apps/`: packages that a person wrote. Each imports
   the shared module in its `component.cue`.
 - `packages/network-cilium/resources/`: the component `cilium-resources`, which a
-  person wrote. It is a part of the module `network-cilium`, and its `component.cue` is a
-  copy of `convert/component.cue`, so change both.
+  person wrote. It is a part of the module `network-cilium`, and imports the shared module too.
 - `packages/network-cilium/`, `network-istio/`, `foundation-shoal/`: the
   meta-packages, which a person also writes. README.md says how to change one.
 - `packages/<package>/`: any other package. A person writes `package.yaml`, and
@@ -53,13 +49,13 @@ package is and how a release is signed.
 - **A package writes one file for each object**, named by the object's keys, and
   its defaults run no Kustomize and no `kubectl-slice`. So set the defaults of a
   meta-package with parameters, `annotations` and `annotationsFor`, never with `patches`.
-  Only a site sets `patches`, `constraints`, `slice`, `noSlice`, `sliceArgs` and `artifactProducer`.
+  Only a site sets `patches`, `constraints`, `noSlice`, `sliceArgs` and `artifactProducer`.
   `holospkg check` and `publish` refuse any other package: fix the package, not the check.
   See "One file for each object" in README.md.
 - **An object has two keys,** `<apiVersion>/<kind>` and `<namespace>/<name>`, in Go, in CUE and in
   errors. The keys, the file names and the type of `constraints` are those of the platform policies
   of holos v1beta1, so keep them. See "Select an object" in README.md.
-- **A new package imports the shared module from the start,** with `shape` in its
+- **A package takes its shape from the shared module,** and never from a copy: with `shape` in its
   `package.yaml`, or with the import when you write it by hand. See "The shared shape" in
   README.md.
 - **A package names each image with its digest,** in flags and in the texts of a
