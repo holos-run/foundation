@@ -577,6 +577,80 @@ import "packages.holos.run/foundation-shoal:foundation_shoal"
 	}
 }
 
+// TestPolicy sets the policy of a site on the final TaskSet of each component, as "Policy" in
+// README.md says.
+func TestPolicy(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, "cue.mod"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, dir, "cue.mod/module.cue", serveMetaPackage(t))
+	writeFile(t, dir, "site.cue", `package holos
+
+import (
+	"packages.holos.run/cert-manager/crds"
+	"packages.holos.run/foundation-shoal:foundation_shoal"
+)
+
+_foundation: foundation_shoal.#MetaPackage & {
+	config: components: cilium: config: values: k8sServiceHost: "api.example.com"
+}
+
+_components: _foundation.taskSets
+_components: bare: crds.#Component.taskSet
+
+_policy: object: ["v1/Service"]: [_]: metadata: labels: "example.com/a": "b"
+
+components: {
+	for Name, _ in _components {
+		(Name): {
+			without: _components[Name]
+			with:    _components[Name]
+			with: spec: policy: _policy
+		}
+	}
+}
+`)
+	site, err := loadPackage(dir, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	components, err := site.LookupPath(cue.ParsePath("components")).Fields()
+	if err != nil {
+		t.Fatal(cueError(err))
+	}
+	n := 0
+	for ; components.Next(); n++ {
+		name, c := components.Selector().Unquoted(), components.Value()
+		if c.LookupPath(cue.ParsePath("without.spec.policy")).Exists() {
+			t.Errorf("%s has a policy that the site does not set", name)
+		}
+		policy := c.LookupPath(cue.ParsePath("with.spec.policy"))
+		if err := policy.LookupPath(cue.ParsePath("object")).Err(); err != nil {
+			t.Errorf("%s does not take the policy: %v", name, cueError(err))
+		}
+		// holos evaluates the component a second time for such a policy.
+		if policy.IsClosedRecursively() {
+			t.Errorf("%s: a definition closes the policy", name)
+		}
+		tasks := cue.ParsePath("spec.tasks")
+		with, err := c.LookupPath(cue.ParsePath("with")).LookupPath(tasks).MarshalJSON()
+		if err != nil {
+			t.Fatal(cueError(err))
+		}
+		without, err := c.LookupPath(cue.ParsePath("without")).LookupPath(tasks).MarshalJSON()
+		if err != nil {
+			t.Fatal(cueError(err))
+		}
+		if !bytes.Equal(with, without) {
+			t.Errorf("the policy changes the tasks of %s", name)
+		}
+	}
+	if n != 12 {
+		t.Errorf("the site has %d components, want 12", n)
+	}
+}
+
 // TestReadmeCaller renders the two sites of "Add a step of your own" in README.md, with
 // the script there. It needs bash and kubectl.
 func TestReadmeCaller(t *testing.T) {
@@ -716,6 +790,8 @@ func TestShapeSiteFields(t *testing.T) {
 		{`constraints: "v1/Service"?: [_]: spec: {...}`, "constraints is not empty by default"},
 		{`constraints: [_]: [_]: metadata: labels: a: "b"`, "constraints is not empty by default"},
 		{`constraints: [string]: [string]: kind?: string`, "constraints is not empty by default"},
+		{`taskSet: spec: policy: object: ["v1/Service"]: [_]: metadata: labels: a: "b"`, "taskSet.spec.policy is set"},
+		{`taskSet: spec: policy: {}`, "taskSet.spec.policy is set"},
 		// The default is right, and a caller can't produce the artifacts.
 		{`artifactProducer: "Package"`, `with artifactProducer: "Caller"`},
 	} {
@@ -741,6 +817,7 @@ func TestShapeMetaPackage(t *testing.T) {
 		{"", ""},
 		{`artifactProducer: "Package"`, `"cluster-ca": with artifactProducer: "Caller"`},
 		{`noSlice: true`, `"cluster-ca": noSlice is not false by default`},
+		{`taskSet: spec: policy: {}`, `"cluster-ca": taskSet.spec.policy is set`},
 		{`constraints: "cert-manager.io/v1/ClusterIssuer": "cluster-ca": {metadata: {annotations: {a: string | *"b", ...}, ...}, ...}`, ""},
 		{`constraints: [_]: [_]: {metadata: {annotations: {a: *"b" | string, ...}, ...}, ...}`, ""},
 		{`constraints: "cert-manager.io/v1/ClusterIssuer": "cluster-ca": {metadata: {annotations: a: string | *"b", ...}, ...}`, `.metadata.annotations is closed, so a site cannot add a constraint`},

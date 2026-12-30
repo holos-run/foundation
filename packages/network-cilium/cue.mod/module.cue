@@ -7,7 +7,7 @@ deps: {
 	"packages.holos.run/cluster-ca@v0": v:   "v0.4.0"
 	"packages.holos.run/coredns@v0": v:      "v0.5.0"
 	"packages.holos.run/gateway-api@v0": v:  "v0.4.0"
-	"packages.holos.run/package@v0": v:      "v0.3.0"
+	"packages.holos.run/package@v0": v:      "v0.4.0"
 }
 custom: "holos.run/meta-package@v0": components: {
 	"packages.holos.run/cert-manager@v0": {
@@ -30,5 +30,5 @@ custom: "holos.run/meta-package@v0": components: {
 		upstream: {min: "1.5.0", before: "2.0.0"}
 		tested: {version: "v0.4.0", digest: "sha256:7d8afec928d28e3a7d6b5fc74f903d79561d756ca78097512f4462c8c4e16847"}
 	}
-	"packages.holos.run/package@v0": tested: {version: "v0.3.0", digest: "sha256:f4dc046df109828a6c4fc08a7efe1f64f5b6b78a425e3a346794c619ac34e386"}
+	"packages.holos.run/package@v0": tested: {version: "v0.4.0", digest: "sha256:bfc053acfd0d58a5d2e4efdbfaf5707df36a19d35c3091193eb9d7b78175cf41"}
 }

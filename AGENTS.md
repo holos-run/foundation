@@ -49,12 +49,12 @@ package is and how a release is signed.
 - **A package writes one file for each object**, named by the object's keys, and
   its defaults run no Kustomize and no `kubectl-slice`. So set the defaults of a
   meta-package with parameters, `annotations` and `constraints`, never with `patches`.
-  Only a site sets `patches`, `noSlice`, `sliceArgs` and `artifactProducer`, and only a site or a
+  Only a site sets `patches`, `noSlice`, `sliceArgs`, `artifactProducer` and a policy, and only a site or a
   meta-package `constraints`.
   `holospkg check` and `publish` refuse any other package: fix the package, not the check.
   See "One file for each object" in README.md.
 - **An object has two keys,** `<apiVersion>/<kind>` and `<namespace>/<name>`, in Go, in CUE and in
-  errors. The keys, the file names and the type of `constraints` are those of the platform policies
+  errors. The keys, the file names and the type of `constraints` are those of the policy
   of holos v1beta1, so keep them. See "Select an object" in README.md.
 - **A package takes its shape from the shared module,** and never from a copy: with `shape` in its
   `package.yaml`, or with the import when you write it by hand. See "The shared shape" in
