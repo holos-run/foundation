@@ -13,7 +13,6 @@ set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
 cluster=foundation-data-services
-port=19000 # on this computer, for RustFS
 forward=
 
 step() {
@@ -72,9 +71,14 @@ s3() {
 		--config - "$@" "http://127.0.0.1:$port$path" <<<"user = \"$keys\""
 }
 
+# forward takes a free port, since another program can have any fixed one, such as a
+# port-forward to another cluster.
 forward() {
-	kubectl port-forward --namespace rustfs service/rustfs-svc "$port:9000" >/dev/null 2>&1 &
+	: >"$tmp/forward" # without the port of the last one
+	kubectl port-forward --namespace rustfs service/rustfs-svc :9000 >"$tmp/forward" 2>&1 &
 	forward=$!
+	retry 30 grep -q '^Forwarding from 127.0.0.1:' "$tmp/forward" || fail "there is no way to RustFS"
+	port=$(sed -n 's/^Forwarding from 127.0.0.1:\([0-9]*\) .*/\1/p' "$tmp/forward")
 	retry 30 curl --silent --fail --max-time 2 "http://127.0.0.1:$port/health/ready" || fail "RustFS does not answer"
 }
 
