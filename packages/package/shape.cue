@@ -53,8 +53,41 @@ import (
 	noSlice: bool | *false
 
 	// sliceArgs are more arguments for kubectl-slice. They do nothing without
-	// patches, or with noSlice.
+	// patches, or with noSlice. They are part of a command that runs on the computer
+	// that renders, so trust them as you trust a command, and put nothing in them that
+	// comes from outside the site. Every file in artifacts still has to be written, so
+	// only a caller that produces the artifacts can change the file names here.
 	sliceArgs: [...string]
+
+	// artifactProducer says who fills the artifacts. With "Package" each one is its
+	// intermediate file. With "Caller" the package still applies the patches and
+	// slices, and stops at the intermediate files. Then the caller adds tasks of its
+	// own to taskSet.spec.tasks, and gives inputs to the task of each artifact. An
+	// artifact without inputs stops the render. Nothing checks what the caller writes.
+	// The shape never names a task caller-, so a caller's names start with that.
+	artifactProducer: *"Package" | "Caller"
+
+	// artifacts has each file that the component writes, by its path. The package fills
+	// it, and a caller only reads it. task is the name of the Artifact task that writes
+	// the file. intermediate is the path of the file before the caller's steps, which is
+	// the path of the artifact with intermediate/ in front. A caller that gives the files
+	// other names with sliceArgs reads the directory instead.
+	artifacts: {
+		if len(_patches) > 0 && noSlice {
+			(_dir + "/resources.yaml"): {
+				task:         "artifact"
+				intermediate: _intermediate + "/resources.yaml"
+			}
+		}
+		if len(_patches) == 0 || !noSlice {
+			for File, F in _files if len(_patches) == 0 || !(_#LeftOut & {object: F.resources[F.kind][F.name], patch: *patches[F.kind][F.name] | {}}).out {
+				(_dir + "/\(File)"): {
+					task:         "artifact-\(F.task)"
+					intermediate: _intermediate + "/\(File)"
+				}
+			}
+		}
+	}
 
 	// buildContext is what holos gives to a component in the tag
 	// holos_build_context. Only a component with patches needs it.
@@ -91,18 +124,25 @@ import (
 		apiVersion: "v1beta1"
 		metadata: name: parts.name
 		spec: tasks: {
+			// Only a caller that produces the artifacts may add tasks.
+			if artifactProducer == "Caller" {...}
+
+			for Path, A in artifacts {
+				(A.task): {
+					kind: "Artifact"
+					if artifactProducer == "Package" {inputs: [A.intermediate]}
+					if artifactProducer == "Caller" {inputs!: [string]}
+					artifact: path: Path
+				}
+			}
+
+			// Without patches the objects are the intermediate files already.
+			let Objects = [if len(_patches) > 0 {"resources"}, _intermediate][0]
 			for File, F in _files {
 				"resource-\(F.task)": {
 					kind:      "Resources"
-					output:    "resources/\(File)"
+					output:    Objects + "/\(File)"
 					resources: F.resources
-				}
-				if len(_patches) == 0 {
-					"artifact-\(F.task)": {
-						kind: "Artifact"
-						inputs: ["resources/\(File)"]
-						artifact: path: _dir + "/\(File)"
-					}
 				}
 			}
 			if len(_patches) > 0 {
@@ -110,17 +150,10 @@ import (
 				customize: {
 					kind:   "Kustomize"
 					inputs: Resources
-					output: "customized.yaml"
+					output: [if noSlice {_intermediate + "/resources.yaml"}, "customized.yaml"][0]
 					kustomize: kustomization: {
 						resources: Resources
 						"patches": _patches
-					}
-				}
-				if noSlice {
-					artifact: {
-						kind: "Artifact"
-						inputs: ["customized.yaml"]
-						artifact: path: _dir + "/resources.yaml"
 					}
 				}
 				if !noSlice {
@@ -128,22 +161,30 @@ import (
 					// error(), since holos first loads the whole site without its tags. A
 					// site that gives the buildContext lacks it there too.
 					"slice": [
+						if artifactProducer == "Package" for A in sliceArgs if A =~ _pathFlag {
+							error("sliceArgs: \(A) can change where the files go, which needs artifactProducer: \"Caller\"")
+						},
 						if buildContext.tempDir == _|_ {"patches need buildContext, or noSlice: true"!: _},
 						(#KubectlSlice & {
 							input:          "customized.yaml"
+							output:         _intermediate
 							args:           sliceArgs
 							"buildContext": buildContext
 						}).task,
 					][0]
-					artifact: {
-						kind: "Artifact"
-						inputs: ["sliced"]
-						artifact: path: _dir
-					}
 				}
 			}
 		}
 	}
+
+	// _intermediate is the directory of the intermediate files.
+	_intermediate: "intermediate/" + _dir
+
+	// _pathFlag is a flag of kubectl-slice that changes the files it reads or writes. A
+	// template of the file names, an output directory or a config file can lead out of the
+	// directory of the render, and -- makes the flags after it no flags. The short forms
+	// can follow others in one argument, such as -qt.
+	_pathFlag: "^(--(template|config|input-file|input-folder|output-dir)(=|$)|--$|-[hqrsv]*[cdfot])"
 
 	// _files has the objects by file name. Two objects that need the same name
 	// conflict in id, and two that need the same task conflict in its output.
@@ -157,6 +198,8 @@ import (
 			}
 			"\(ID).yaml": {
 				id:   "\(Kind) \(Name)"
+				kind: Kind
+				name: Name
 				task: regexp.ReplaceAll("[^a-z0-9]+", strings.ToLower(ID), "-")
 				resources: (Kind): (Name): [
 					if len(Added) == 0 {O},
@@ -242,6 +285,19 @@ _#BuildContext: {
 			"-o", buildContext.tempDir + "/" + output,
 		]
 	}
+}
+
+// _#LeftOut says if Kustomize leaves an object out: a patch deletes it, or it or its patch
+// has the annotation of Kustomize for an object that is not for the cluster.
+_#LeftOut: {
+	object: _
+	patch:  _
+	out: list.Contains([
+		(*patch["$patch"] | "") == "delete",
+		for O in [object, patch]
+		let Local = O.metadata.annotations["config.kubernetes.io/local-config"]
+		if Local != _|_ {Local != null && Local != "false"},
+	], true)
 }
 
 // _#Containers has the containers, or the init containers, of a workload.

@@ -476,11 +476,116 @@ site sets `patches`:
 | the other form | `slice: true` | `noSlice: true` |
 | more arguments for `kubectl-slice` | none | `sliceArgs` |
 
+`sliceArgs` are part of a command that runs on the computer that renders. Put nothing in them that
+comes from outside the site.
+
 `#KubectlSlice` is the step with `kubectl-slice` alone, for a pipeline of your own. Its field
 `task` is the task. `#ContainerResources` merges the requests and limits of a container with
 those of upstream.
 
 `holospkg check` and `publish` only compile this module, since it has no objects.
+
+### Add a step of your own
+
+A site can change every file of a package, or check it, before it is written. It sets
+`artifactProducer: "Caller"`. The package then applies the patches and runs `kubectl-slice` as
+always, but it stops at its intermediate files, and the site produces the artifacts. This needs a
+package made from the shared shape, and none is released yet.
+
+- The path of an intermediate file is the path of the artifact with `intermediate/` in front:
+  `coredns/deployment-coredns.yaml` comes from `intermediate/coredns/deployment-coredns.yaml`. That
+  is the same with and without patches. Only with `patches` and `noSlice` is there one file,
+  `resources.yaml`.
+- `artifacts` has each file that the package declares, by its path. `task` is the name of its
+  `Artifact` task, and `intermediate` the path of its intermediate file.
+- The site adds tasks of its own, and gives each `Artifact` task its `inputs`, with exactly one path.
+  An artifact without `inputs` stops the render, and the error names its task.
+- Start the names of your tasks with `caller-`. The shape never uses such a name, so a patch or a
+  later version can't add a task with the same name.
+
+This site adds a label to every object of `coredns`:
+
+```cue
+package holos
+
+import (
+	"encoding/json"
+	"packages.holos.run/coredns"
+)
+
+_buildContext: string @tag(holos_build_context)
+
+components: "coredns": coredns.#Component & {
+	artifactProducer: "Caller"
+	artifacts:        _
+	buildContext:     json.Unmarshal(_buildContext)
+	taskSet: spec: tasks: {
+		"caller-label": {
+			kind: "Command"
+			inputs: ["intermediate/coredns"]
+			output: "labeled"
+			command: args: ["bash", "label.sh", buildContext.tempDir + "/intermediate", buildContext.tempDir + "/labeled"]
+		}
+		for Path, A in artifacts {(A.task): inputs: ["labeled/\(Path)"]}
+	}
+}
+```
+
+The line `artifacts: _` makes the name known there. `intermediate/coredns` is the directory of the
+package, which can differ from the name of the component in the site. holos runs the command in the
+root of the site, and this is `label.sh` there:
+
+```bash
+#!/usr/bin/env bash
+# Usage: label.sh <input directory> <output directory>
+set -euo pipefail
+cd "$1"
+find . -name '*.yaml' | while read -r f; do
+  mkdir -p "$2/$(dirname "$f")"
+  kubectl label --local -f "$f" example.com/step=yes -o yaml > "$2/$f"
+done
+```
+
+The same step for a package that comes with a meta-package:
+
+```cue
+package holos
+
+import (
+	"encoding/json"
+	"packages.holos.run/foundation-shoal:foundation_shoal"
+)
+
+_buildContext: string @tag(holos_build_context)
+
+_foundation: foundation_shoal.#MetaPackage & {
+	buildContext: json.Unmarshal(_buildContext)
+	config: components: coredns: {
+		artifactProducer: "Caller"
+		artifacts:        _
+		buildContext:     _
+		taskSet: spec: tasks: {
+			"caller-label": {
+				kind: "Command"
+				inputs: ["intermediate/coredns"]
+				output: "labeled"
+				command: args: ["bash", "label.sh", buildContext.tempDir + "/intermediate", buildContext.tempDir + "/labeled"]
+			}
+			for Path, A in artifacts {(A.task): inputs: ["labeled/\(Path)"]}
+		}
+	}
+}
+```
+
+**Nothing checks what your step writes.** The rules of the package, such as the key of a
+`Certificate` and the digest of an image, hold for the files in `intermediate/` and not for what a
+step makes of them.
+
+With `"Package"`, the default, a site can't add a task. `sliceArgs` can't change the file names
+either: a file that they leave out stops the render, and the shape refuses `--template` and every
+flag that names a file or a directory. With `"Caller"` they can, and then the paths in
+`intermediate` are wrong, so read the directory. The site still has to write every path in
+`artifacts`.
 
 ## Change a meta-package
 

@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -160,8 +161,15 @@ func renderFiles(t *testing.T, dir, fields string) (map[string][]byte, error) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	v := component.Unify(component.Context().CompileString(fields))
-	b, err := v.LookupPath(cue.ParsePath("taskSet.spec")).MarshalJSON()
+	return runTasks(t, dir, component.Unify(component.Context().CompileString(fields)).LookupPath(cue.ParsePath("taskSet")))
+}
+
+// runTasks does what holos does with a TaskSet in the site root, where the tempDir of
+// the buildContext is /build. It runs kubectl-slice as a library, and any other command
+// for real. A command can take only what the package made, and not what another made.
+func runTasks(t *testing.T, root string, taskSet cue.Value) (map[string][]byte, error) {
+	t.Helper()
+	b, err := taskSet.LookupPath(cue.ParsePath("spec")).MarshalJSON()
 	if err != nil {
 		return nil, cueError(err)
 	}
@@ -217,7 +225,22 @@ func renderFiles(t *testing.T, dir, fields string) (map[string][]byte, error) {
 	}
 	if task, ok := spec.Tasks["slice"]; ok {
 		tmp := t.TempDir()
-		want := []string{"holos", "kubectl-slice", "--quiet", "-f", "/build/" + task.Inputs[0], "-o", "/build/" + task.Output}
+		opts := slice.Options{
+			InputFile: filepath.Join(tmp, "in.yaml"), OutputDirectory: filepath.Join(tmp, "out"),
+			GoTemplate: slice.DefaultTemplateName, Quiet: true,
+		}
+		want := []string{"holos", "kubectl-slice", "--quiet"}
+		for _, arg := range task.Command.Args {
+			if kind, ok := strings.CutPrefix(arg, "--exclude-kind="); ok {
+				opts.ExcludedKinds = append(opts.ExcludedKinds, kind)
+				want = append(want, arg)
+			}
+			if text, ok := strings.CutPrefix(arg, "--template="); ok {
+				opts.GoTemplate = text
+				want = append(want, arg)
+			}
+		}
+		want = append(want, "-f", "/build/"+task.Inputs[0], "-o", "/build/"+task.Output)
 		if !slices.Equal(task.Command.Args, want) {
 			t.Fatalf("the command is %q, want %q", task.Command.Args, want)
 		}
@@ -228,10 +251,7 @@ func renderFiles(t *testing.T, dir, fields string) (map[string][]byte, error) {
 		if err := os.WriteFile(filepath.Join(tmp, "in.yaml"), in, 0o644); err != nil {
 			t.Fatal(err)
 		}
-		s, err := slice.New(slice.Options{
-			InputFile: filepath.Join(tmp, "in.yaml"), OutputDirectory: filepath.Join(tmp, "out"),
-			GoTemplate: slice.DefaultTemplateName, Quiet: true,
-		})
+		s, err := slice.New(opts)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -251,6 +271,55 @@ func renderFiles(t *testing.T, dir, fields string) (map[string][]byte, error) {
 		}
 	}
 
+	for name, task := range spec.Tasks {
+		if task.Kind != "Command" || name == "slice" {
+			continue
+		}
+		tmp := t.TempDir()
+		for _, input := range task.Inputs {
+			err := store.Walk(input, func(path string, info fs.FileInfo, err error) error {
+				if err != nil || info.IsDir() {
+					return err
+				}
+				b, err := store.ReadFile(path)
+				if err != nil {
+					return err
+				}
+				if err := os.MkdirAll(filepath.Dir(filepath.Join(tmp, path)), 0o755); err != nil {
+					return err
+				}
+				return os.WriteFile(filepath.Join(tmp, path), b, 0o644)
+			})
+			if err != nil {
+				return nil, fmt.Errorf("the task %s: missing input %s: %w", name, input, err)
+			}
+		}
+		var args []string
+		for _, arg := range task.Command.Args {
+			args = append(args, strings.Replace(arg, "/build", tmp, 1))
+		}
+		cmd := exec.CommandContext(t.Context(), args[0], args[1:]...)
+		cmd.Dir = root
+		if out, err := cmd.CombinedOutput(); err != nil {
+			return nil, fmt.Errorf("the task %s: %w: %s", name, err, out)
+		}
+		err := filepath.WalkDir(filepath.Join(tmp, task.Output), func(path string, d fs.DirEntry, err error) error {
+			if err != nil || d.IsDir() {
+				return err
+			}
+			b, err := os.ReadFile(path)
+			if err != nil {
+				return err
+			}
+			name, err := filepath.Rel(tmp, path)
+			write(name, b)
+			return err
+		})
+		if err != nil {
+			return nil, fmt.Errorf("the task %s: %w", name, err)
+		}
+	}
+
 	files := map[string][]byte{}
 	for name, task := range spec.Tasks {
 		if task.Kind != "Artifact" {
@@ -258,6 +327,9 @@ func renderFiles(t *testing.T, dir, fields string) (map[string][]byte, error) {
 		}
 		if len(task.Inputs) != 1 {
 			t.Fatalf("the task %s has the inputs %q", name, task.Inputs)
+		}
+		if !store.Exists(task.Inputs[0]) {
+			return nil, fmt.Errorf("missing input %s", task.Inputs[0])
 		}
 		err := store.Walk(task.Inputs[0], func(path string, info fs.FileInfo, err error) error {
 			if err != nil || info.IsDir() {
