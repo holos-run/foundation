@@ -540,10 +540,10 @@ The converter also writes the license files of the package:
 package has in common: the fields that a site sets, the tasks, the patches and the rules that
 stop a render. Its releases are signed as those of a package are.
 
-Packages move to it one by one, and `coredns` v0.4.0 is the first. **A new package uses it from the
-start.** The others still have a copy of [`convert/component.cue`](convert/component.cue) and stay as
-they are. A package that uses it has `packages.holos.run/package` in the `deps` of its
-`cue.mod/module.cue`.
+**Every package of the foundation uses it, and a new one does from the start.** Such a package has
+`packages.holos.run/package` in the `deps` of its `cue.mod/module.cue`. The component `cilium-resources`
+and the older versions still have a copy of [`convert/component.cue`](convert/component.cue). A
+meta-package can take such an older version until a site asks for a newer one.
 
 For a package that `holospkg` makes, the field `shape` in `package.yaml` is the switch. It has the
 version of the shared module:
