@@ -1,0 +1,15 @@
+# The smallest database: one instance, with the image that the operator gives it.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: test
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: db
+  namespace: test
+spec:
+  instances: 1
+  storage:
+    size: 1Gi
