@@ -246,7 +246,7 @@ func rules(v cue.Value) []string {
 // shapeFields returns the fields in v by their paths, such as #Component.patches.[string].
 func shapeFields(path string, v cue.Value) (map[string]shapeField, error) {
 	fields := map[string]shapeField{}
-	iter, err := v.Fields(cue.Optional(true), cue.Patterns(true), cue.Definitions(path == ""))
+	iter, err := v.Fields(cue.Optional(true), cue.Patterns(true), cue.Definitions(true))
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", path, cueError(err))
 	}
@@ -755,6 +755,7 @@ func TestInterfaceChanges(t *testing.T) {
 		{"a new field without a value", noSlice, noSlice + "more: string\n", "#Component.more has to be set now"},
 		{"a new struct with a required field", noSlice, noSlice + "more: {a?: string, b: {c!: string}}\n", "#Component.more.b.c has to be set now"},
 		{"a new required field of a package", "\t\tname: string\n", "\t\tname: string\n\t\ttitle!: string\n", "#Component.parts.title has to be set now"},
+		{"a new required field in a definition of a package", "#Schema: {...}", "#Schema: {more!: string, ...}", "#Component.parts.#Schema.more has to be set now"},
 		{"a narrower type", "annotations: [string]: string\n", "annotations: [string]: =~\"^a\"\n", "#Component.annotations.[string] takes"},
 		{"a narrower list", "\tsliceArgs: [...string]\n", "\tsliceArgs: [...=~\"^-\"]\n", "#Component.sliceArgs takes"},
 		{"one value less", `*"Package" | "Caller"`, `"Package"`, `#Component.artifactProducer takes "Package", and it took`},

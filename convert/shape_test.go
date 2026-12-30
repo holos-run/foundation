@@ -85,7 +85,7 @@ import "packages.holos.run/package:shape"
 #Component: {
 	shape.#Component
 	config: #Config
-	parts: {name: _name, schema: #Config, resources: _resources}
+	parts: {name: _name, #Schema: #Config, resources: _resources}
 
 	_config: config
 	_name:   string
@@ -559,6 +559,22 @@ func TestShapeNullAnnotations(t *testing.T) {
 	if got := get(t, objs["Namespace"]["more"], "metadata.annotations.a"); got != "b" {
 		t.Errorf("the annotation is %v, want b", got)
 	}
+}
+
+// TestShapeConcrete exports the whole component of a package with a required parameter, as
+// cue vet -c does. No field may stay without a value once the site has set it in config.
+func TestShapeConcrete(t *testing.T) {
+	serveShape(t)
+	component, err := loadComponent(shaped(t, "cilium"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	site := component.Unify(component.Context().CompileString(`config: values: k8sServiceHost: "api.example.com"` + buildContext))
+	if err := site.Validate(cue.Concrete(true)); err != nil {
+		t.Errorf("a value is missing: %v", cueError(err))
+	}
+	site = component.Unify(component.Context().CompileString(strings.TrimPrefix(strings.TrimSpace(buildContext), ",")))
+	wantError(t, site.Validate(cue.Concrete(true)), "k8sServiceHost")
 }
 
 // TestRenderShape checks the shared module itself, which has no objects. No other module
