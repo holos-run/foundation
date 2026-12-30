@@ -47,7 +47,8 @@ components: "coredns": coredns.#Component & {
 A required parameter has no default, since only the site knows the value. Without
 it, the render stops and names it. Cilium's `k8sServiceHost` is one.
 
-A package has one component, except `cert-manager`, `external-secrets` and `argo-cd`. Their
+A package has one component, except `cert-manager`, `external-secrets`, `argo-cd` and
+`cloudnative-pg`. Their
 CRDs are a component of their own, so that a site can deploy them first. All have the same
 fields:
 
@@ -212,6 +213,85 @@ components: "external-secrets": external_secrets.#Component
 - While the webhook does not run, the API server refuses to change or delete an
   `ExternalSecret` or a store. The Secrets that exist stay. The webhook has one replica, and
   a site can set more.
+
+### Databases
+
+`cloudnative-pg` has the operator of [CloudNativePG](https://cloudnative-pg.io), which runs
+PostgreSQL. It needs the packages `cert-manager` and `cluster-ca`, which issue the certificate of
+its webhooks. Its CRDs are a component of their own:
+
+```cue
+import (
+	"packages.holos.run/cloudnative-pg/crds"
+	"packages.holos.run/cloudnative-pg:cloudnative_pg"
+)
+
+components: "cloudnative-pg-crds": crds.#Component & {
+	annotations: "argocd.argoproj.io/sync-options": "Prune=false,Delete=false"
+}
+components: "cloudnative-pg": cloudnative_pg.#Component
+```
+
+The package makes no database. A `Cluster` does, in the namespace of the application that uses it:
+
+```yaml
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: db
+  namespace: example
+spec:
+  instances: 1
+  storage:
+    size: 1Gi
+```
+
+- **The application finds the database** `app` at `db-rw.example.svc`, and its user and password in
+  the Secret `db-app`, which the operator makes.
+- **Deleting a `Cluster` deletes its volumes,** and deleting the CRDs deletes every `Cluster`. So
+  let Argo CD delete neither, as above.
+- **Apply it server-side.** Two of the CRDs are larger than the annotation of `kubectl apply` can be.
+- A `Cluster` without `imageName` gets PostgreSQL 19, whose digest the package has. The `Cluster`
+  keeps that image when a later version of the package has another one.
+- **A new version of the operator restarts every database,** since each pod runs a part of it. A
+  `Cluster` with one instance is away for that time, and one with more moves to a replica.
+- **One instance blocks the drain of its node,** since the operator protects it with a
+  `PodDisruptionBudget`. Use three instances, or set `enablePDB: false` in the `Cluster` when it
+  may be away during a drain.
+- It has no backups. A site sets them up in each `Cluster`.
+- While the operator does not run, the databases that run go on. But a pod that is lost does not
+  come back, no replica takes over, and nobody can make or change a `Cluster`. The operator has one
+  replica and elects a leader, so a site can set more.
+
+### Object storage
+
+`rustfs` has [RustFS](https://rustfs.com), which keeps objects in buckets behind the S3 API. It
+needs the package `external-secrets`, which makes the keys, and a default StorageClass.
+
+```cue
+import "packages.holos.run/rustfs"
+
+components: "rustfs": rustfs.#Component & {
+	config: values: storageclass: dataStorageSize: "50Gi"
+}
+```
+
+- **The endpoint is `http://rustfs-svc.rustfs.svc:9000`,** with the region `us-east-1` and the bucket
+  in the path. It has no TLS and no address outside the cluster.
+- **The keys are in the Secret `rustfs-root`** of the namespace `rustfs`, as `RUSTFS_ACCESS_KEY` and
+  `RUSTFS_SECRET_KEY`. They are those of the root user, who can do everything. So give an
+  application a user of its own.
+- **It is one pod with one volume,** `rustfs-data`, so an update stops it for some seconds, and the
+  volume alone protects the data. Do not set `replicas`, since a second pod would need the same volume.
+- **The volume is 10 GiB** when a site sets nothing. It can grow and not shrink.
+- **Argo CD deletes neither the volume nor the keys** when the package leaves Git. Whoever deletes
+  the namespace deletes both.
+- **Keep a copy of the Secret** outside the cluster when the data matters. Its third key,
+  `RUSTFS_IAM_MASTER_KEY`, encrypts the users on the volume, and RustFS cannot read them without it.
+  External Secrets makes the Secret once and never writes into it again. So to have new keys for the
+  root user, replace the Secret by hand, keep that third key, and restart the pod.
+- The web console is off. `config: values: config: rustfs: console_enable: "true"` turns it on, on
+  port 9001.
 
 ### A cluster that follows a Git repository
 
@@ -418,6 +498,9 @@ about two minutes, and every pull request runs it.
 [`test/argo-cd.sh`](test/argo-cd.sh) does the same for `argo-cd` and `argo-cd-apps`. It applies a
 small site by hand, lets Argo CD take it over from a Git server, and tries each promise
 [above](#a-cluster-that-follows-a-git-repository), in about three minutes.
+
+[`test/data-services.sh`](test/data-services.sh) does it for `cloudnative-pg` and `rustfs`. It writes
+a row and an object, replaces both pods, and reads them again.
 
 ### On GitHub
 
