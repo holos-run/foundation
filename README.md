@@ -41,9 +41,9 @@ components: "coredns": coredns.#Component & {
   `name` for an object that has no namespace. They win over all others.
 - `patches` are strategic merge patches for what no parameter does, by kind and name
   as in `annotationsFor`.
-- `slice` and `buildContext` are for the files of a component with patches, as
-  described [below](#one-file-for-each-object). A package made from the
-  [shared shape](#the-shared-shape) has `noSlice` in place of `slice`.
+- `buildContext` and `noSlice` are for the files of a component with patches, as
+  described [below](#one-file-for-each-object). A package with a copy of the
+  [shape](#the-shared-shape) has `slice` in place of `noSlice`.
 
 A required parameter has no default, since only the site knows the value. Without
 it, the render stops and names it. Cilium's `k8sServiceHost` is one.
@@ -74,17 +74,17 @@ A package writes one file for each object, with the name that
 [`kubectl-slice`](https://github.com/patrickdappollonio/kubectl-slice) gives it:
 `<component>/<kind>-<name>.yaml`, such as `coredns/deployment-coredns.yaml`. So the
 file names of a pull request say which objects changed. The package does this
-itself, and it runs neither Kustomize nor `kubectl-slice` unless the site asks for it. This is for
-a package with a copy of the shape, and [the shared shape](#the-shared-shape) has the
-difference for one that imports it:
+itself, and it runs neither Kustomize nor `kubectl-slice` unless the site sets `patches`. This is
+for a package that imports [the shared shape](#the-shared-shape), which also has the difference for
+one with a copy:
 
 | The site sets | Tasks for the objects | Files |
 | --- | --- | --- |
 | no `patches` | one `Resources` and one `Artifact` task for each object | one for each object |
-| `patches` | the same `Resources` tasks, one `Kustomize` task, one `Artifact` task | `<component>/resources.yaml` |
-| `patches` and `slice: true` | the same, with `holos kubectl-slice` after Kustomize | one for each object, with the same names |
+| `patches` | the same tasks, with one `Kustomize` task and `holos kubectl-slice` between them | one for each object, with the same names |
+| `patches` and `noSlice: true` | the same `Resources` tasks, one `Kustomize` task, one `Artifact` task | `<component>/resources.yaml` |
 
-`slice: true` also needs the `buildContext`, which holos gives to each component of a
+`patches` without `noSlice` also need the `buildContext`, which holos gives to each component of a
 site in a tag:
 
 ```cue
@@ -97,13 +97,12 @@ _buildContext: string @tag(holos_build_context)
 
 components: "cert-manager": cert_manager.#Component & {
 	patches: Deployment: "cert-manager/cert-manager": spec: template: spec: priorityClassName: "system-cluster-critical"
-	slice:        true
 	buildContext: json.Unmarshal(_buildContext)
 }
 ```
 
 Kustomize writes YAML with another indentation. So the first patch of a component
-changes the text of all its files once, also with `slice: true`.
+changes the text of all its files once.
 
 Two objects of one component can't need the same file name, such as the same `Role`
 in two namespaces. The render stops and names both.
