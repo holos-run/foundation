@@ -117,12 +117,13 @@ components: "coredns": coredns.#Component & {
 }
 ```
 
-- **A constraint cannot set such a value,** since upstream's is in the object already, and another one
-  stops the render.
+- **A constraint cannot change a value that upstream has,** such as the replicas. Another value stops
+  the render.
 - **It takes the full keys alone.** The kind alone and a misspelled name stop the render with
   `field not allowed`.
 - **A pattern sets each workload that it matches,** and nothing when it matches none:
-  `config: workloads: [=~"/Deployment$"]: [_]: replicas: 2`.
+  `config: workloads: [=~"/Deployment$"]: [_]: replicas: 2`. The render stops when one of them does not
+  have the setting, such as the replicas of a `DaemonSet`, or a container that the pattern names.
 - **The version is in the key.** So when upstream moves a workload to a new API version, a setting under
   the old key stops the render.
 - A workload is a `Deployment`, `StatefulSet` or `DaemonSet` of the group `apps`, or a `Job` or
@@ -491,15 +492,14 @@ import "packages.holos.run/foundation-shoal:foundation_shoal"
 _foundation: foundation_shoal.#MetaPackage & {
 	config: components: {
 		cilium: config: values: k8sServiceHost: "api.example.com"
+		// v0.3.0 of foundation-shoal has the older key "Deployment/coredns" here, unless
+		// the site raises coredns to v0.5.0.
 		coredns: config: workloads: "apps/v1/Deployment": "kube-system/coredns": replicas: 3
 	}
 }
 
 // _foundation.taskSets.cilium is the TaskSet of Cilium, and so on.
 ```
-
-The [key of a workload](#workloads) goes by the version of its package, so v0.3.0 of
-`foundation-shoal` needs the older `"Deployment/coredns"` until the site raises `coredns` itself.
 
 A component there takes every field of its package, such as `config`,
 `annotationsFor`, `patches` and `slice`. For `slice`, and for `patches` of a package made from the
@@ -591,7 +591,7 @@ version, the conversion stops and names the new key.
 Helm does not manage the objects of a package. So the converter changes the label
 `app.kubernetes.io/managed-by: Helm` to `Holos`, in pod templates and CRDs too. It adds the label to no
 object, and it leaves `helm.sh/chart` and the older `heritage`. It refuses a chart that has the label
-with `Helm` in a selector. It does not see a selector in a text, such as a flag, so look for one
+with `Helm` where it can be a selector. It does not see a selector in a text, such as a flag, so look for one
 when you add a package.
 
 `convert` asks the registry of each image that upstream names by a tag alone for the

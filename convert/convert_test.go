@@ -477,7 +477,6 @@ module:`)
 		// constraints takes the same keys and checks what workloads sets.
 		{`config: workloads: "apps/v1/Deployment": "demo/demo": replicas: 2
 		constraints: "apps/v1/Deployment": "demo/demo": {spec: {replicas: >=2, ...}, ...}`, "demo/demo 2, other/demo 1"},
-		{`config: workloads: "batch/v1/Job": "other/run": containers: x: limits: memory: "1Gi"`, "demo/demo 1, other/demo 1"},
 	} {
 		objs, err := renderPackage(t, dir, test.fields)
 		if err != nil {
@@ -491,6 +490,13 @@ module:`)
 		if s := strings.Join(got, ", "); s != test.want {
 			t.Errorf("%s: got the replicas %s, want %s", test.fields, s, test.want)
 		}
+	}
+	objs, err := renderPackage(t, dir, `config: workloads: "batch/v1/Job": "other/run": containers: x: limits: memory: "1Gi"`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := get(t, objs["batch/v1/Job"]["other/run"], "spec.template.spec.containers[0].resources.limits.memory"); got != "1Gi" {
+		t.Errorf("the Job has the memory limit %v, want 1Gi", got)
 	}
 	for _, test := range []struct{ fields, want string }{
 		{`config: workloads: "Deployment/demo": replicas: 2`, `workloads."Deployment/demo": field not allowed`},
@@ -524,15 +530,15 @@ func TestManagedBy(t *testing.T) {
 		t.Errorf("the label heritage is %v, want Helm", got)
 	}
 	_, err = Run(t.Context(), Options{ResolveImage: testDigest, Dir: demo(t, map[string]any{"selectHelm": true})})
-	wantError(t, err, "apps/v1/Deployment demo/demo.spec.selector.matchLabels selects by the label "+managedBy)
+	wantError(t, err, "apps/v1/Deployment demo/demo.spec.selector.matchLabels has the label "+managedBy)
 
 	for _, test := range []struct{ spec, want, err string }{
 		{`{labels: {app.kubernetes.io/managed-by: Helm}}`, `{labels: {app.kubernetes.io/managed-by: Holos}}`, ""},
 		{`{labels: {app.kubernetes.io/managed-by: Kustomize, helm.sh/chart: x}}`, `{labels: {app.kubernetes.io/managed-by: Kustomize, helm.sh/chart: x}}`, ""},
 		{`{selector: {matchExpressions: [{key: app, operator: In, values: [Helm]}]}}`, `{selector: {matchExpressions: [{key: app, operator: In, values: [Helm]}]}}`, ""},
-		{`{selector: {app.kubernetes.io/managed-by: Helm}}`, "", "v1/X x.spec.selector selects"},
-		{`{selector: {matchExpressions: [{key: app.kubernetes.io/managed-by, operator: In, values: [Helm]}]}}`, "", "v1/X x.spec.selector.matchExpressions[0] selects"},
-		{`{workloadSelector: {labels: {app.kubernetes.io/managed-by: Helm}}}`, "", "v1/X x.spec.workloadSelector.labels selects"},
+		{`{selector: {app.kubernetes.io/managed-by: Helm}}`, "", "v1/X x.spec.selector has"},
+		{`{selector: {matchExpressions: [{key: app.kubernetes.io/managed-by, operator: In, values: [Helm]}]}}`, "", "v1/X x.spec.selector.matchExpressions[0] has"},
+		{`{workloadSelector: {labels: {app.kubernetes.io/managed-by: Helm}}}`, "", "v1/X x.spec.workloadSelector.labels has"},
 	} {
 		parse := func(spec string) objects {
 			objs, err := parseObjects([]byte("{apiVersion: v1, kind: X, metadata: {name: x}, spec: " + spec + "}"))

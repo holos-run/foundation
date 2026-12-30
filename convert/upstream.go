@@ -71,8 +71,8 @@ func render(ctx context.Context, h *Helm, upstream []byte, values map[string]any
 const managedBy = "app.kubernetes.io/managed-by"
 
 // setManagedBy changes the value Helm of the label to Holos, on the objects and in what
-// they make objects from, such as a pod template. It refuses a selector with that value,
-// which would select nothing after the change. It does not look into a text, such as a flag.
+// they make objects from, such as a pod template. It refuses that value
+// anywhere else, since a selector would select nothing after the change. It does not look into a text, such as a flag.
 func (objs objects) setManagedBy() error {
 	var errs []error
 	var walk func(at, field string, v any)
@@ -86,7 +86,7 @@ func (objs objects) setManagedBy() error {
 			case v[managedBy] == "Helm" && isLabels:
 				v[managedBy] = "Holos"
 			case v[managedBy] == "Helm", v["key"] == managedBy && slices.Contains(values, any("Helm")):
-				errs = append(errs, fmt.Errorf("%s selects by the label %s with the value Helm, which the package changes to Holos", at, managedBy))
+				errs = append(errs, fmt.Errorf("%s has the label %s with the value Helm where it can be a selector, and the package changes that label to Holos", at, managedBy))
 			}
 			for _, k := range slices.Sorted(maps.Keys(v)) {
 				walk(at+"."+k, k, v[k])
