@@ -15,7 +15,7 @@ package crds
 	_name:   [if _config.name != _|_ {_config.name}, "cert-manager-crds"][0]
 	_config: _
 	_values: {}
-	_resources: CustomResourceDefinition: {
+	_resources: "apiextensions.k8s.io/v1/CustomResourceDefinition": {
 		"certificaterequests.cert-manager.io": _ @embed(file="certificaterequests.cert-manager.io.yaml")
 		"certificates.cert-manager.io":        _ @embed(file="certificates.cert-manager.io.yaml")
 		"challenges.acme.cert-manager.io":     _ @embed(file="challenges.acme.cert-manager.io.yaml")

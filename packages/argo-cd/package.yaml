@@ -1,7 +1,7 @@
 # Argo CD, which applies what a Git repository has to the cluster. The package argo-cd-apps
 # has the Applications.
 module: packages.holos.run/argo-cd@v0
-shape: v0.1.0
+shape: v0.2.0
 upstream:
   url: https://github.com/argoproj/argo-helm/releases/download/argo-cd-{version}/argo-cd-{version}.tgz
   version: 10.20.14

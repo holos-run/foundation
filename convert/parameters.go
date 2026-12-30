@@ -290,14 +290,13 @@ func (f *finder) checksum(base, probe string) (expr, bool) {
 
 // workloads makes the usual settings of a workload parameters: replicas, node
 // selector, tolerations, and the image, requests and limits of each container.
-// They go by the names of the workload and the container, so that a new order
-// in an upgrade moves no setting. It returns the fields of #Config.
+// They go by the two keys of the workload, as in objects, and the name of the container, so
+// that a new order in an upgrade moves no setting. It returns the fields of #Config.
 func workloads(objs objects) (map[string]any, error) {
 	config := map[string]any{}
 	for kind, name := range objs.all() {
 		o := objs[kind][name]
 		spec, _ := o["spec"].(map[string]any)
-		short := groupKind(kind).Kind
 		switch groupKind(kind).String() {
 		case "Deployment.apps", "StatefulSet.apps", "DaemonSet.apps", "Job.batch":
 		case "CronJob.batch":
@@ -312,13 +311,12 @@ func workloads(objs objects) (map[string]any, error) {
 			return nil, fmt.Errorf("%s %s has no pod template", kind, name)
 		}
 
-		id := short + "/" + name[strings.LastIndex(name, "/")+1:]
-		if config[id] != nil {
-			return nil, fmt.Errorf("two workloads are %s, in different namespaces", id)
-		}
-		ref := "_config.workloads[" + quote(id) + "]"
+		ref := "_config.workloads[" + quote(kind) + "][" + quote(name) + "]"
 		w := map[string]any{}
-		config[id] = w
+		if config[kind] == nil {
+			config[kind] = map[string]any{}
+		}
+		config[kind].(map[string]any)[name] = w
 
 		if n, ok := spec["replicas"]; ok {
 			w["replicas"] = optional{"int & >=0", n}
@@ -341,7 +339,7 @@ func workloads(objs objects) (map[string]any, error) {
 				c, _ := x.(map[string]any)
 				cname, _ := c["name"].(string)
 				if cname == "" || containers[cname] != nil {
-					return nil, fmt.Errorf("%s has a container with no name, or two with the name %q", id, cname)
+					return nil, fmt.Errorf("%s %s has a container with no name, or two with the name %q", kind, name, cname)
 				}
 				containers[cname] = container(c, ref+".containers["+quote(cname)+"]")
 			}

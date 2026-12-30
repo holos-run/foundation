@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -68,10 +69,31 @@ func shaped(t *testing.T, name string) string {
 	return withComponent(t, name, shapedCUE, "deps: \""+shapeModule+"@v0\": v: \"v0.0.1\"\n")
 }
 
-// copied copies a package and gives each component a copy of component.cue.
+// fullKind is the full kind of an object in _resources.
+var fullKind = regexp.MustCompile(`(?m)^(\t\t|\t_resources: )"[^" ]+/([A-Za-z]+)": `)
+
+// copied copies a package and gives each component a copy of component.cue, which takes
+// the objects by the kind alone.
 func copied(t *testing.T, name string) string {
 	t.Helper()
-	return withComponent(t, name, componentCUE, "")
+	dir := withComponent(t, name, componentCUE, "")
+	for _, component := range componentDirs(t, dir) {
+		files, err := filepath.Glob(component + "/*.cue")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, file := range files {
+			b, err := os.ReadFile(file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if i := bytes.Index(b, []byte("\t_resources: ")); i >= 0 {
+				b = append(b[:i:i], fullKind.ReplaceAll(b[i:], []byte("$1$2: "))...)
+				writeFile(t, component, filepath.Base(file), string(b))
+			}
+		}
+	}
+	return dir
 }
 
 // withComponent copies a package and replaces component.cue or component.gen.cue in each
@@ -178,7 +200,7 @@ func TestShapeFiles(t *testing.T) {
 	serveShape(t)
 	for _, pkg := range []struct{ name, fields, patch, delete, stays string }{
 		{"coredns", `annotations: a: "all", annotationsFor: Service: "kube-system/kube-dns": a: "one"
-			config: workloads: "Deployment/coredns": containers: coredns: limits: {cpu: null, memory: "256Mi"}`,
+			config: workloads: "apps/v1/Deployment": "kube-system/coredns": containers: coredns: limits: {cpu: null, memory: "256Mi"}`,
 			`patches: Deployment: "kube-system/coredns": spec: template: spec: hostNetwork: true`,
 			`patches: Service: "kube-system/kube-dns": "$patch": "delete"`,
 			`Deployment: "kube-system/coredns": "config.kubernetes.io/local-config": "false"`},

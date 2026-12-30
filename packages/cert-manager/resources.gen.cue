@@ -7,8 +7,8 @@ package cert_manager
 #Config: {
 	// Upstream: "cert-manager"
 	name?: string
-	workloads: {
-		"Deployment/cert-manager": {
+	workloads: "apps/v1/Deployment": {
+		"cert-manager/cert-manager": {
 			containers: "cert-manager-controller": {
 				// Upstream: "quay.io/jetstack/cert-manager-controller:v1.20.5@sha256:62df7490e10bc668edc34d4083a5439b4b684073eb78ddadf58cf35e655d8298"
 				image?: string
@@ -21,7 +21,7 @@ package cert_manager
 			replicas?:    int & >=0
 			tolerations?: [...{...}]
 		}
-		"Deployment/cert-manager-cainjector": {
+		"cert-manager/cert-manager-cainjector": {
 			containers: "cert-manager-cainjector": {
 				// Upstream: "quay.io/jetstack/cert-manager-cainjector:v1.20.5@sha256:d08d2695ad3714ba42a04c07f3a15fef6e1accd02716a5ac66ba1fa8f99afca6"
 				image?: string
@@ -34,7 +34,7 @@ package cert_manager
 			replicas?:    int & >=0
 			tolerations?: [...{...}]
 		}
-		"Deployment/cert-manager-webhook": {
+		"cert-manager/cert-manager-webhook": {
 			containers: "cert-manager-webhook": {
 				// Upstream: "quay.io/jetstack/cert-manager-webhook:v1.20.5@sha256:85367b4b5a6662e5a05c0f2465815e2dd9e4eb1957a2123be2b20f9de5135252"
 				image?: string
@@ -55,7 +55,374 @@ package cert_manager
 	_config: _
 	_values: {}
 	_resources: {
-		ClusterRole: {
+		"admissionregistration.k8s.io/v1/MutatingWebhookConfiguration": "cert-manager-webhook": {
+			apiVersion: "admissionregistration.k8s.io/v1"
+			kind:       "MutatingWebhookConfiguration"
+			metadata: {
+				annotations: "cert-manager.io/inject-ca-from-secret": "cert-manager/cert-manager-webhook-ca"
+				labels: {
+					app:                            "webhook"
+					"app.kubernetes.io/component":  "webhook"
+					"app.kubernetes.io/instance":   "cert-manager"
+					"app.kubernetes.io/managed-by": "Holos"
+					"app.kubernetes.io/name":       "webhook"
+					"app.kubernetes.io/version":    "v1.20.5"
+					"helm.sh/chart":                "cert-manager-v1.20.5"
+				}
+				name: "cert-manager-webhook"
+			}
+			webhooks: [{
+				admissionReviewVersions: ["v1"]
+				clientConfig: service: {
+					name:      "cert-manager-webhook"
+					namespace: "cert-manager"
+					path:      "/mutate"
+				}
+				failurePolicy: "Fail"
+				matchPolicy:   "Equivalent"
+				name:          "webhook.cert-manager.io"
+				rules: [{
+					apiGroups:   ["cert-manager.io"]
+					apiVersions: ["v1"]
+					operations:  ["CREATE"]
+					resources:   ["certificaterequests"]
+				}]
+				sideEffects:    "None"
+				timeoutSeconds: 30
+			}]
+		}
+		"admissionregistration.k8s.io/v1/ValidatingWebhookConfiguration": "cert-manager-webhook": {
+			apiVersion: "admissionregistration.k8s.io/v1"
+			kind:       "ValidatingWebhookConfiguration"
+			metadata: {
+				annotations: "cert-manager.io/inject-ca-from-secret": "cert-manager/cert-manager-webhook-ca"
+				labels: {
+					app:                            "webhook"
+					"app.kubernetes.io/component":  "webhook"
+					"app.kubernetes.io/instance":   "cert-manager"
+					"app.kubernetes.io/managed-by": "Holos"
+					"app.kubernetes.io/name":       "webhook"
+					"app.kubernetes.io/version":    "v1.20.5"
+					"helm.sh/chart":                "cert-manager-v1.20.5"
+				}
+				name: "cert-manager-webhook"
+			}
+			webhooks: [{
+				admissionReviewVersions: ["v1"]
+				clientConfig: service: {
+					name:      "cert-manager-webhook"
+					namespace: "cert-manager"
+					path:      "/validate"
+				}
+				failurePolicy: "Fail"
+				matchPolicy:   "Equivalent"
+				name:          "webhook.cert-manager.io"
+				namespaceSelector: matchExpressions: [{
+					key:      "cert-manager.io/disable-validation"
+					operator: "NotIn"
+					values:   ["true"]
+				}]
+				rules: [{
+					apiGroups:   ["cert-manager.io", "acme.cert-manager.io"]
+					apiVersions: ["v1"]
+					operations:  ["CREATE", "UPDATE"]
+					resources:   ["*/*"]
+				}]
+				sideEffects:    "None"
+				timeoutSeconds: 30
+			}]
+		}
+		"apps/v1/Deployment": {
+			"cert-manager/cert-manager": {
+				apiVersion: "apps/v1"
+				kind:       "Deployment"
+				metadata: {
+					labels: {
+						app:                            "cert-manager"
+						"app.kubernetes.io/component":  "controller"
+						"app.kubernetes.io/instance":   "cert-manager"
+						"app.kubernetes.io/managed-by": "Holos"
+						"app.kubernetes.io/name":       "cert-manager"
+						"app.kubernetes.io/version":    "v1.20.5"
+						"helm.sh/chart":                "cert-manager-v1.20.5"
+					}
+					name:      "cert-manager"
+					namespace: "cert-manager"
+				}
+				spec: {
+					replicas: [if _config.workloads["apps/v1/Deployment"]["cert-manager/cert-manager"].replicas != _|_ {_config.workloads["apps/v1/Deployment"]["cert-manager/cert-manager"].replicas}, 1][0]
+					selector: matchLabels: {
+						"app.kubernetes.io/component": "controller"
+						"app.kubernetes.io/instance":  "cert-manager"
+						"app.kubernetes.io/name":      "cert-manager"
+					}
+					template: {
+						metadata: {
+							annotations: {
+								"prometheus.io/path":   "/metrics"
+								"prometheus.io/port":   "9402"
+								"prometheus.io/scrape": "true"
+							}
+							labels: {
+								app:                            "cert-manager"
+								"app.kubernetes.io/component":  "controller"
+								"app.kubernetes.io/instance":   "cert-manager"
+								"app.kubernetes.io/managed-by": "Holos"
+								"app.kubernetes.io/name":       "cert-manager"
+								"app.kubernetes.io/version":    "v1.20.5"
+								"helm.sh/chart":                "cert-manager-v1.20.5"
+							}
+						}
+						spec: {
+							containers: [{
+								args: ["--v=2", "--cluster-resource-namespace=$(POD_NAMESPACE)", "--leader-election-namespace=kube-system", "--acme-http01-solver-image=quay.io/jetstack/cert-manager-acmesolver:v1.20.5@sha256:ad8df9de893f0200eec00f288550ddd82b99f84aa4085b8dc0339758bb119fac", "--max-concurrent-challenges=60"]
+								env: [{
+									name: "POD_NAMESPACE"
+									valueFrom: fieldRef: fieldPath: "metadata.namespace"
+								}]
+								image:           [if _config.workloads["apps/v1/Deployment"]["cert-manager/cert-manager"].containers["cert-manager-controller"].image != _|_ {_config.workloads["apps/v1/Deployment"]["cert-manager/cert-manager"].containers["cert-manager-controller"].image}, "quay.io/jetstack/cert-manager-controller:v1.20.5@sha256:62df7490e10bc668edc34d4083a5439b4b684073eb78ddadf58cf35e655d8298"][0]
+								imagePullPolicy: "IfNotPresent"
+								livenessProbe: {
+									failureThreshold: 8
+									httpGet: {
+										path:   "/livez"
+										port:   "http-healthz"
+										scheme: "HTTP"
+									}
+									initialDelaySeconds: 10
+									periodSeconds:       10
+									successThreshold:    1
+									timeoutSeconds:      15
+								}
+								name: "cert-manager-controller"
+								ports: [{
+									containerPort: 9402
+									name:          "http-metrics"
+									protocol:      "TCP"
+								}, {
+									containerPort: 9403
+									name:          "http-healthz"
+									protocol:      "TCP"
+								}]
+								if len(_config.workloads["apps/v1/Deployment"]["cert-manager/cert-manager"].containers["cert-manager-controller"].requests)+len(_config.workloads["apps/v1/Deployment"]["cert-manager/cert-manager"].containers["cert-manager-controller"].limits) > 0 {
+									resources: (_#ContainerResources & {config: _config.workloads["apps/v1/Deployment"]["cert-manager/cert-manager"].containers["cert-manager-controller"]}).out
+								}
+								securityContext: {
+									allowPrivilegeEscalation: false
+									capabilities: drop: ["ALL"]
+									readOnlyRootFilesystem: true
+								}
+							}]
+							enableServiceLinks: false
+							nodeSelector: [if _config.workloads["apps/v1/Deployment"]["cert-manager/cert-manager"].nodeSelector != _|_ {_config.workloads["apps/v1/Deployment"]["cert-manager/cert-manager"].nodeSelector}, {
+								"kubernetes.io/os": "linux"
+							}][0]
+							securityContext: {
+								runAsNonRoot: true
+								seccompProfile: type: "RuntimeDefault"
+							}
+							serviceAccountName: "cert-manager"
+							if _config.workloads["apps/v1/Deployment"]["cert-manager/cert-manager"].tolerations != _|_ {
+								tolerations: _config.workloads["apps/v1/Deployment"]["cert-manager/cert-manager"].tolerations
+							}
+						}
+					}
+				}
+			}
+			"cert-manager/cert-manager-cainjector": {
+				apiVersion: "apps/v1"
+				kind:       "Deployment"
+				metadata: {
+					labels: {
+						app:                            "cainjector"
+						"app.kubernetes.io/component":  "cainjector"
+						"app.kubernetes.io/instance":   "cert-manager"
+						"app.kubernetes.io/managed-by": "Holos"
+						"app.kubernetes.io/name":       "cainjector"
+						"app.kubernetes.io/version":    "v1.20.5"
+						"helm.sh/chart":                "cert-manager-v1.20.5"
+					}
+					name:      "cert-manager-cainjector"
+					namespace: "cert-manager"
+				}
+				spec: {
+					replicas: [if _config.workloads["apps/v1/Deployment"]["cert-manager/cert-manager-cainjector"].replicas != _|_ {_config.workloads["apps/v1/Deployment"]["cert-manager/cert-manager-cainjector"].replicas}, 1][0]
+					selector: matchLabels: {
+						"app.kubernetes.io/component": "cainjector"
+						"app.kubernetes.io/instance":  "cert-manager"
+						"app.kubernetes.io/name":      "cainjector"
+					}
+					template: {
+						metadata: {
+							annotations: {
+								"prometheus.io/path":   "/metrics"
+								"prometheus.io/port":   "9402"
+								"prometheus.io/scrape": "true"
+							}
+							labels: {
+								app:                            "cainjector"
+								"app.kubernetes.io/component":  "cainjector"
+								"app.kubernetes.io/instance":   "cert-manager"
+								"app.kubernetes.io/managed-by": "Holos"
+								"app.kubernetes.io/name":       "cainjector"
+								"app.kubernetes.io/version":    "v1.20.5"
+								"helm.sh/chart":                "cert-manager-v1.20.5"
+							}
+						}
+						spec: {
+							containers: [{
+								args: ["--v=2", "--leader-election-namespace=kube-system"]
+								env: [{
+									name: "POD_NAMESPACE"
+									valueFrom: fieldRef: fieldPath: "metadata.namespace"
+								}]
+								image:           [if _config.workloads["apps/v1/Deployment"]["cert-manager/cert-manager-cainjector"].containers["cert-manager-cainjector"].image != _|_ {_config.workloads["apps/v1/Deployment"]["cert-manager/cert-manager-cainjector"].containers["cert-manager-cainjector"].image}, "quay.io/jetstack/cert-manager-cainjector:v1.20.5@sha256:d08d2695ad3714ba42a04c07f3a15fef6e1accd02716a5ac66ba1fa8f99afca6"][0]
+								imagePullPolicy: "IfNotPresent"
+								name:            "cert-manager-cainjector"
+								ports: [{
+									containerPort: 9402
+									name:          "http-metrics"
+									protocol:      "TCP"
+								}]
+								if len(_config.workloads["apps/v1/Deployment"]["cert-manager/cert-manager-cainjector"].containers["cert-manager-cainjector"].requests)+len(_config.workloads["apps/v1/Deployment"]["cert-manager/cert-manager-cainjector"].containers["cert-manager-cainjector"].limits) > 0 {
+									resources: (_#ContainerResources & {config: _config.workloads["apps/v1/Deployment"]["cert-manager/cert-manager-cainjector"].containers["cert-manager-cainjector"]}).out
+								}
+								securityContext: {
+									allowPrivilegeEscalation: false
+									capabilities: drop: ["ALL"]
+									readOnlyRootFilesystem: true
+								}
+							}]
+							enableServiceLinks: false
+							nodeSelector: [if _config.workloads["apps/v1/Deployment"]["cert-manager/cert-manager-cainjector"].nodeSelector != _|_ {_config.workloads["apps/v1/Deployment"]["cert-manager/cert-manager-cainjector"].nodeSelector}, {
+								"kubernetes.io/os": "linux"
+							}][0]
+							securityContext: {
+								runAsNonRoot: true
+								seccompProfile: type: "RuntimeDefault"
+							}
+							serviceAccountName: "cert-manager-cainjector"
+							if _config.workloads["apps/v1/Deployment"]["cert-manager/cert-manager-cainjector"].tolerations != _|_ {
+								tolerations: _config.workloads["apps/v1/Deployment"]["cert-manager/cert-manager-cainjector"].tolerations
+							}
+						}
+					}
+				}
+			}
+			"cert-manager/cert-manager-webhook": {
+				apiVersion: "apps/v1"
+				kind:       "Deployment"
+				metadata: {
+					labels: {
+						app:                            "webhook"
+						"app.kubernetes.io/component":  "webhook"
+						"app.kubernetes.io/instance":   "cert-manager"
+						"app.kubernetes.io/managed-by": "Holos"
+						"app.kubernetes.io/name":       "webhook"
+						"app.kubernetes.io/version":    "v1.20.5"
+						"helm.sh/chart":                "cert-manager-v1.20.5"
+					}
+					name:      "cert-manager-webhook"
+					namespace: "cert-manager"
+				}
+				spec: {
+					replicas: [if _config.workloads["apps/v1/Deployment"]["cert-manager/cert-manager-webhook"].replicas != _|_ {_config.workloads["apps/v1/Deployment"]["cert-manager/cert-manager-webhook"].replicas}, 1][0]
+					selector: matchLabels: {
+						"app.kubernetes.io/component": "webhook"
+						"app.kubernetes.io/instance":  "cert-manager"
+						"app.kubernetes.io/name":      "webhook"
+					}
+					template: {
+						metadata: {
+							annotations: {
+								"prometheus.io/path":   "/metrics"
+								"prometheus.io/port":   "9402"
+								"prometheus.io/scrape": "true"
+							}
+							labels: {
+								app:                            "webhook"
+								"app.kubernetes.io/component":  "webhook"
+								"app.kubernetes.io/instance":   "cert-manager"
+								"app.kubernetes.io/managed-by": "Holos"
+								"app.kubernetes.io/name":       "webhook"
+								"app.kubernetes.io/version":    "v1.20.5"
+								"helm.sh/chart":                "cert-manager-v1.20.5"
+							}
+						}
+						spec: {
+							containers: [{
+								args: ["--v=2", "--secure-port=10250", "--dynamic-serving-ca-secret-namespace=$(POD_NAMESPACE)", "--dynamic-serving-ca-secret-name=cert-manager-webhook-ca", "--dynamic-serving-dns-names=cert-manager-webhook", "--dynamic-serving-dns-names=cert-manager-webhook.$(POD_NAMESPACE)", "--dynamic-serving-dns-names=cert-manager-webhook.$(POD_NAMESPACE).svc"]
+								env: [{
+									name: "POD_NAMESPACE"
+									valueFrom: fieldRef: fieldPath: "metadata.namespace"
+								}]
+								image:           [if _config.workloads["apps/v1/Deployment"]["cert-manager/cert-manager-webhook"].containers["cert-manager-webhook"].image != _|_ {_config.workloads["apps/v1/Deployment"]["cert-manager/cert-manager-webhook"].containers["cert-manager-webhook"].image}, "quay.io/jetstack/cert-manager-webhook:v1.20.5@sha256:85367b4b5a6662e5a05c0f2465815e2dd9e4eb1957a2123be2b20f9de5135252"][0]
+								imagePullPolicy: "IfNotPresent"
+								livenessProbe: {
+									failureThreshold: 3
+									httpGet: {
+										path:   "/livez"
+										port:   "healthcheck"
+										scheme: "HTTP"
+									}
+									initialDelaySeconds: 60
+									periodSeconds:       10
+									successThreshold:    1
+									timeoutSeconds:      1
+								}
+								name: "cert-manager-webhook"
+								ports: [{
+									containerPort: 10250
+									name:          "https"
+									protocol:      "TCP"
+								}, {
+									containerPort: 6080
+									name:          "healthcheck"
+									protocol:      "TCP"
+								}, {
+									containerPort: 9402
+									name:          "http-metrics"
+									protocol:      "TCP"
+								}]
+								readinessProbe: {
+									failureThreshold: 3
+									httpGet: {
+										path:   "/healthz"
+										port:   "healthcheck"
+										scheme: "HTTP"
+									}
+									initialDelaySeconds: 5
+									periodSeconds:       5
+									successThreshold:    1
+									timeoutSeconds:      1
+								}
+								if len(_config.workloads["apps/v1/Deployment"]["cert-manager/cert-manager-webhook"].containers["cert-manager-webhook"].requests)+len(_config.workloads["apps/v1/Deployment"]["cert-manager/cert-manager-webhook"].containers["cert-manager-webhook"].limits) > 0 {
+									resources: (_#ContainerResources & {config: _config.workloads["apps/v1/Deployment"]["cert-manager/cert-manager-webhook"].containers["cert-manager-webhook"]}).out
+								}
+								securityContext: {
+									allowPrivilegeEscalation: false
+									capabilities: drop: ["ALL"]
+									readOnlyRootFilesystem: true
+								}
+							}]
+							enableServiceLinks: false
+							nodeSelector: [if _config.workloads["apps/v1/Deployment"]["cert-manager/cert-manager-webhook"].nodeSelector != _|_ {_config.workloads["apps/v1/Deployment"]["cert-manager/cert-manager-webhook"].nodeSelector}, {
+								"kubernetes.io/os": "linux"
+							}][0]
+							securityContext: {
+								runAsNonRoot: true
+								seccompProfile: type: "RuntimeDefault"
+							}
+							serviceAccountName: "cert-manager-webhook"
+							if _config.workloads["apps/v1/Deployment"]["cert-manager/cert-manager-webhook"].tolerations != _|_ {
+								tolerations: _config.workloads["apps/v1/Deployment"]["cert-manager/cert-manager-webhook"].tolerations
+							}
+						}
+					}
+				}
+			}
+		}
+		"rbac.authorization.k8s.io/v1/ClusterRole": {
 			"cert-manager-cainjector": {
 				apiVersion: "rbac.authorization.k8s.io/v1"
 				kind:       "ClusterRole"
@@ -64,7 +431,7 @@ package cert_manager
 						app:                            "cainjector"
 						"app.kubernetes.io/component":  "cainjector"
 						"app.kubernetes.io/instance":   "cert-manager"
-						"app.kubernetes.io/managed-by": "Helm"
+						"app.kubernetes.io/managed-by": "Holos"
 						"app.kubernetes.io/name":       "cainjector"
 						"app.kubernetes.io/version":    "v1.20.5"
 						"helm.sh/chart":                "cert-manager-v1.20.5"
@@ -105,7 +472,7 @@ package cert_manager
 						app:                                                     "cert-manager"
 						"app.kubernetes.io/component":                           "controller"
 						"app.kubernetes.io/instance":                            "cert-manager"
-						"app.kubernetes.io/managed-by":                          "Helm"
+						"app.kubernetes.io/managed-by":                          "Holos"
 						"app.kubernetes.io/name":                                "cert-manager"
 						"app.kubernetes.io/version":                             "v1.20.5"
 						"helm.sh/chart":                                         "cert-manager-v1.20.5"
@@ -127,7 +494,7 @@ package cert_manager
 						app:                            "cert-manager"
 						"app.kubernetes.io/component":  "cert-manager"
 						"app.kubernetes.io/instance":   "cert-manager"
-						"app.kubernetes.io/managed-by": "Helm"
+						"app.kubernetes.io/managed-by": "Holos"
 						"app.kubernetes.io/name":       "cert-manager"
 						"app.kubernetes.io/version":    "v1.20.5"
 						"helm.sh/chart":                "cert-manager-v1.20.5"
@@ -149,7 +516,7 @@ package cert_manager
 						app:                            "cert-manager"
 						"app.kubernetes.io/component":  "controller"
 						"app.kubernetes.io/instance":   "cert-manager"
-						"app.kubernetes.io/managed-by": "Helm"
+						"app.kubernetes.io/managed-by": "Holos"
 						"app.kubernetes.io/name":       "cert-manager"
 						"app.kubernetes.io/version":    "v1.20.5"
 						"helm.sh/chart":                "cert-manager-v1.20.5"
@@ -190,7 +557,7 @@ package cert_manager
 						app:                            "cert-manager"
 						"app.kubernetes.io/component":  "cert-manager"
 						"app.kubernetes.io/instance":   "cert-manager"
-						"app.kubernetes.io/managed-by": "Helm"
+						"app.kubernetes.io/managed-by": "Holos"
 						"app.kubernetes.io/name":       "cert-manager"
 						"app.kubernetes.io/version":    "v1.20.5"
 						"helm.sh/chart":                "cert-manager-v1.20.5"
@@ -224,7 +591,7 @@ package cert_manager
 						app:                            "cert-manager"
 						"app.kubernetes.io/component":  "controller"
 						"app.kubernetes.io/instance":   "cert-manager"
-						"app.kubernetes.io/managed-by": "Helm"
+						"app.kubernetes.io/managed-by": "Holos"
 						"app.kubernetes.io/name":       "cert-manager"
 						"app.kubernetes.io/version":    "v1.20.5"
 						"helm.sh/chart":                "cert-manager-v1.20.5"
@@ -285,7 +652,7 @@ package cert_manager
 						app:                            "cert-manager"
 						"app.kubernetes.io/component":  "controller"
 						"app.kubernetes.io/instance":   "cert-manager"
-						"app.kubernetes.io/managed-by": "Helm"
+						"app.kubernetes.io/managed-by": "Holos"
 						"app.kubernetes.io/name":       "cert-manager"
 						"app.kubernetes.io/version":    "v1.20.5"
 						"helm.sh/chart":                "cert-manager-v1.20.5"
@@ -318,7 +685,7 @@ package cert_manager
 						app:                            "cert-manager"
 						"app.kubernetes.io/component":  "controller"
 						"app.kubernetes.io/instance":   "cert-manager"
-						"app.kubernetes.io/managed-by": "Helm"
+						"app.kubernetes.io/managed-by": "Holos"
 						"app.kubernetes.io/name":       "cert-manager"
 						"app.kubernetes.io/version":    "v1.20.5"
 						"helm.sh/chart":                "cert-manager-v1.20.5"
@@ -363,7 +730,7 @@ package cert_manager
 						app:                            "cert-manager"
 						"app.kubernetes.io/component":  "controller"
 						"app.kubernetes.io/instance":   "cert-manager"
-						"app.kubernetes.io/managed-by": "Helm"
+						"app.kubernetes.io/managed-by": "Holos"
 						"app.kubernetes.io/name":       "cert-manager"
 						"app.kubernetes.io/version":    "v1.20.5"
 						"helm.sh/chart":                "cert-manager-v1.20.5"
@@ -396,7 +763,7 @@ package cert_manager
 						app:                            "cert-manager"
 						"app.kubernetes.io/component":  "controller"
 						"app.kubernetes.io/instance":   "cert-manager"
-						"app.kubernetes.io/managed-by": "Helm"
+						"app.kubernetes.io/managed-by": "Holos"
 						"app.kubernetes.io/name":       "cert-manager"
 						"app.kubernetes.io/version":    "v1.20.5"
 						"helm.sh/chart":                "cert-manager-v1.20.5"
@@ -445,7 +812,7 @@ package cert_manager
 						app:                                            "cert-manager"
 						"app.kubernetes.io/component":                  "controller"
 						"app.kubernetes.io/instance":                   "cert-manager"
-						"app.kubernetes.io/managed-by":                 "Helm"
+						"app.kubernetes.io/managed-by":                 "Holos"
 						"app.kubernetes.io/name":                       "cert-manager"
 						"app.kubernetes.io/version":                    "v1.20.5"
 						"helm.sh/chart":                                "cert-manager-v1.20.5"
@@ -480,7 +847,7 @@ package cert_manager
 						app:                                                     "cert-manager"
 						"app.kubernetes.io/component":                           "controller"
 						"app.kubernetes.io/instance":                            "cert-manager"
-						"app.kubernetes.io/managed-by":                          "Helm"
+						"app.kubernetes.io/managed-by":                          "Holos"
 						"app.kubernetes.io/name":                                "cert-manager"
 						"app.kubernetes.io/version":                             "v1.20.5"
 						"helm.sh/chart":                                         "cert-manager-v1.20.5"
@@ -509,7 +876,7 @@ package cert_manager
 						app:                            "webhook"
 						"app.kubernetes.io/component":  "webhook"
 						"app.kubernetes.io/instance":   "cert-manager"
-						"app.kubernetes.io/managed-by": "Helm"
+						"app.kubernetes.io/managed-by": "Holos"
 						"app.kubernetes.io/name":       "webhook"
 						"app.kubernetes.io/version":    "v1.20.5"
 						"helm.sh/chart":                "cert-manager-v1.20.5"
@@ -523,7 +890,7 @@ package cert_manager
 				}]
 			}
 		}
-		ClusterRoleBinding: {
+		"rbac.authorization.k8s.io/v1/ClusterRoleBinding": {
 			"cert-manager-cainjector": {
 				apiVersion: "rbac.authorization.k8s.io/v1"
 				kind:       "ClusterRoleBinding"
@@ -532,7 +899,7 @@ package cert_manager
 						app:                            "cainjector"
 						"app.kubernetes.io/component":  "cainjector"
 						"app.kubernetes.io/instance":   "cert-manager"
-						"app.kubernetes.io/managed-by": "Helm"
+						"app.kubernetes.io/managed-by": "Holos"
 						"app.kubernetes.io/name":       "cainjector"
 						"app.kubernetes.io/version":    "v1.20.5"
 						"helm.sh/chart":                "cert-manager-v1.20.5"
@@ -558,7 +925,7 @@ package cert_manager
 						app:                            "cert-manager"
 						"app.kubernetes.io/component":  "cert-manager"
 						"app.kubernetes.io/instance":   "cert-manager"
-						"app.kubernetes.io/managed-by": "Helm"
+						"app.kubernetes.io/managed-by": "Holos"
 						"app.kubernetes.io/name":       "cert-manager"
 						"app.kubernetes.io/version":    "v1.20.5"
 						"helm.sh/chart":                "cert-manager-v1.20.5"
@@ -584,7 +951,7 @@ package cert_manager
 						app:                            "cert-manager"
 						"app.kubernetes.io/component":  "controller"
 						"app.kubernetes.io/instance":   "cert-manager"
-						"app.kubernetes.io/managed-by": "Helm"
+						"app.kubernetes.io/managed-by": "Holos"
 						"app.kubernetes.io/name":       "cert-manager"
 						"app.kubernetes.io/version":    "v1.20.5"
 						"helm.sh/chart":                "cert-manager-v1.20.5"
@@ -610,7 +977,7 @@ package cert_manager
 						app:                            "cert-manager"
 						"app.kubernetes.io/component":  "cert-manager"
 						"app.kubernetes.io/instance":   "cert-manager"
-						"app.kubernetes.io/managed-by": "Helm"
+						"app.kubernetes.io/managed-by": "Holos"
 						"app.kubernetes.io/name":       "cert-manager"
 						"app.kubernetes.io/version":    "v1.20.5"
 						"helm.sh/chart":                "cert-manager-v1.20.5"
@@ -636,7 +1003,7 @@ package cert_manager
 						app:                            "cert-manager"
 						"app.kubernetes.io/component":  "controller"
 						"app.kubernetes.io/instance":   "cert-manager"
-						"app.kubernetes.io/managed-by": "Helm"
+						"app.kubernetes.io/managed-by": "Holos"
 						"app.kubernetes.io/name":       "cert-manager"
 						"app.kubernetes.io/version":    "v1.20.5"
 						"helm.sh/chart":                "cert-manager-v1.20.5"
@@ -662,7 +1029,7 @@ package cert_manager
 						app:                            "cert-manager"
 						"app.kubernetes.io/component":  "controller"
 						"app.kubernetes.io/instance":   "cert-manager"
-						"app.kubernetes.io/managed-by": "Helm"
+						"app.kubernetes.io/managed-by": "Holos"
 						"app.kubernetes.io/name":       "cert-manager"
 						"app.kubernetes.io/version":    "v1.20.5"
 						"helm.sh/chart":                "cert-manager-v1.20.5"
@@ -688,7 +1055,7 @@ package cert_manager
 						app:                            "cert-manager"
 						"app.kubernetes.io/component":  "controller"
 						"app.kubernetes.io/instance":   "cert-manager"
-						"app.kubernetes.io/managed-by": "Helm"
+						"app.kubernetes.io/managed-by": "Holos"
 						"app.kubernetes.io/name":       "cert-manager"
 						"app.kubernetes.io/version":    "v1.20.5"
 						"helm.sh/chart":                "cert-manager-v1.20.5"
@@ -714,7 +1081,7 @@ package cert_manager
 						app:                            "cert-manager"
 						"app.kubernetes.io/component":  "controller"
 						"app.kubernetes.io/instance":   "cert-manager"
-						"app.kubernetes.io/managed-by": "Helm"
+						"app.kubernetes.io/managed-by": "Holos"
 						"app.kubernetes.io/name":       "cert-manager"
 						"app.kubernetes.io/version":    "v1.20.5"
 						"helm.sh/chart":                "cert-manager-v1.20.5"
@@ -740,7 +1107,7 @@ package cert_manager
 						app:                            "cert-manager"
 						"app.kubernetes.io/component":  "controller"
 						"app.kubernetes.io/instance":   "cert-manager"
-						"app.kubernetes.io/managed-by": "Helm"
+						"app.kubernetes.io/managed-by": "Holos"
 						"app.kubernetes.io/name":       "cert-manager"
 						"app.kubernetes.io/version":    "v1.20.5"
 						"helm.sh/chart":                "cert-manager-v1.20.5"
@@ -766,7 +1133,7 @@ package cert_manager
 						app:                            "webhook"
 						"app.kubernetes.io/component":  "webhook"
 						"app.kubernetes.io/instance":   "cert-manager"
-						"app.kubernetes.io/managed-by": "Helm"
+						"app.kubernetes.io/managed-by": "Holos"
 						"app.kubernetes.io/name":       "webhook"
 						"app.kubernetes.io/version":    "v1.20.5"
 						"helm.sh/chart":                "cert-manager-v1.20.5"
@@ -785,338 +1152,7 @@ package cert_manager
 				}]
 			}
 		}
-		Deployment: {
-			"cert-manager/cert-manager": {
-				apiVersion: "apps/v1"
-				kind:       "Deployment"
-				metadata: {
-					labels: {
-						app:                            "cert-manager"
-						"app.kubernetes.io/component":  "controller"
-						"app.kubernetes.io/instance":   "cert-manager"
-						"app.kubernetes.io/managed-by": "Helm"
-						"app.kubernetes.io/name":       "cert-manager"
-						"app.kubernetes.io/version":    "v1.20.5"
-						"helm.sh/chart":                "cert-manager-v1.20.5"
-					}
-					name:      "cert-manager"
-					namespace: "cert-manager"
-				}
-				spec: {
-					replicas: [if _config.workloads["Deployment/cert-manager"].replicas != _|_ {_config.workloads["Deployment/cert-manager"].replicas}, 1][0]
-					selector: matchLabels: {
-						"app.kubernetes.io/component": "controller"
-						"app.kubernetes.io/instance":  "cert-manager"
-						"app.kubernetes.io/name":      "cert-manager"
-					}
-					template: {
-						metadata: {
-							annotations: {
-								"prometheus.io/path":   "/metrics"
-								"prometheus.io/port":   "9402"
-								"prometheus.io/scrape": "true"
-							}
-							labels: {
-								app:                            "cert-manager"
-								"app.kubernetes.io/component":  "controller"
-								"app.kubernetes.io/instance":   "cert-manager"
-								"app.kubernetes.io/managed-by": "Helm"
-								"app.kubernetes.io/name":       "cert-manager"
-								"app.kubernetes.io/version":    "v1.20.5"
-								"helm.sh/chart":                "cert-manager-v1.20.5"
-							}
-						}
-						spec: {
-							containers: [{
-								args: ["--v=2", "--cluster-resource-namespace=$(POD_NAMESPACE)", "--leader-election-namespace=kube-system", "--acme-http01-solver-image=quay.io/jetstack/cert-manager-acmesolver:v1.20.5@sha256:ad8df9de893f0200eec00f288550ddd82b99f84aa4085b8dc0339758bb119fac", "--max-concurrent-challenges=60"]
-								env: [{
-									name: "POD_NAMESPACE"
-									valueFrom: fieldRef: fieldPath: "metadata.namespace"
-								}]
-								image:           [if _config.workloads["Deployment/cert-manager"].containers["cert-manager-controller"].image != _|_ {_config.workloads["Deployment/cert-manager"].containers["cert-manager-controller"].image}, "quay.io/jetstack/cert-manager-controller:v1.20.5@sha256:62df7490e10bc668edc34d4083a5439b4b684073eb78ddadf58cf35e655d8298"][0]
-								imagePullPolicy: "IfNotPresent"
-								livenessProbe: {
-									failureThreshold: 8
-									httpGet: {
-										path:   "/livez"
-										port:   "http-healthz"
-										scheme: "HTTP"
-									}
-									initialDelaySeconds: 10
-									periodSeconds:       10
-									successThreshold:    1
-									timeoutSeconds:      15
-								}
-								name: "cert-manager-controller"
-								ports: [{
-									containerPort: 9402
-									name:          "http-metrics"
-									protocol:      "TCP"
-								}, {
-									containerPort: 9403
-									name:          "http-healthz"
-									protocol:      "TCP"
-								}]
-								if len(_config.workloads["Deployment/cert-manager"].containers["cert-manager-controller"].requests)+len(_config.workloads["Deployment/cert-manager"].containers["cert-manager-controller"].limits) > 0 {
-									resources: (_#ContainerResources & {config: _config.workloads["Deployment/cert-manager"].containers["cert-manager-controller"]}).out
-								}
-								securityContext: {
-									allowPrivilegeEscalation: false
-									capabilities: drop: ["ALL"]
-									readOnlyRootFilesystem: true
-								}
-							}]
-							enableServiceLinks: false
-							nodeSelector: [if _config.workloads["Deployment/cert-manager"].nodeSelector != _|_ {_config.workloads["Deployment/cert-manager"].nodeSelector}, {
-								"kubernetes.io/os": "linux"
-							}][0]
-							securityContext: {
-								runAsNonRoot: true
-								seccompProfile: type: "RuntimeDefault"
-							}
-							serviceAccountName: "cert-manager"
-							if _config.workloads["Deployment/cert-manager"].tolerations != _|_ {
-								tolerations: _config.workloads["Deployment/cert-manager"].tolerations
-							}
-						}
-					}
-				}
-			}
-			"cert-manager/cert-manager-cainjector": {
-				apiVersion: "apps/v1"
-				kind:       "Deployment"
-				metadata: {
-					labels: {
-						app:                            "cainjector"
-						"app.kubernetes.io/component":  "cainjector"
-						"app.kubernetes.io/instance":   "cert-manager"
-						"app.kubernetes.io/managed-by": "Helm"
-						"app.kubernetes.io/name":       "cainjector"
-						"app.kubernetes.io/version":    "v1.20.5"
-						"helm.sh/chart":                "cert-manager-v1.20.5"
-					}
-					name:      "cert-manager-cainjector"
-					namespace: "cert-manager"
-				}
-				spec: {
-					replicas: [if _config.workloads["Deployment/cert-manager-cainjector"].replicas != _|_ {_config.workloads["Deployment/cert-manager-cainjector"].replicas}, 1][0]
-					selector: matchLabels: {
-						"app.kubernetes.io/component": "cainjector"
-						"app.kubernetes.io/instance":  "cert-manager"
-						"app.kubernetes.io/name":      "cainjector"
-					}
-					template: {
-						metadata: {
-							annotations: {
-								"prometheus.io/path":   "/metrics"
-								"prometheus.io/port":   "9402"
-								"prometheus.io/scrape": "true"
-							}
-							labels: {
-								app:                            "cainjector"
-								"app.kubernetes.io/component":  "cainjector"
-								"app.kubernetes.io/instance":   "cert-manager"
-								"app.kubernetes.io/managed-by": "Helm"
-								"app.kubernetes.io/name":       "cainjector"
-								"app.kubernetes.io/version":    "v1.20.5"
-								"helm.sh/chart":                "cert-manager-v1.20.5"
-							}
-						}
-						spec: {
-							containers: [{
-								args: ["--v=2", "--leader-election-namespace=kube-system"]
-								env: [{
-									name: "POD_NAMESPACE"
-									valueFrom: fieldRef: fieldPath: "metadata.namespace"
-								}]
-								image:           [if _config.workloads["Deployment/cert-manager-cainjector"].containers["cert-manager-cainjector"].image != _|_ {_config.workloads["Deployment/cert-manager-cainjector"].containers["cert-manager-cainjector"].image}, "quay.io/jetstack/cert-manager-cainjector:v1.20.5@sha256:d08d2695ad3714ba42a04c07f3a15fef6e1accd02716a5ac66ba1fa8f99afca6"][0]
-								imagePullPolicy: "IfNotPresent"
-								name:            "cert-manager-cainjector"
-								ports: [{
-									containerPort: 9402
-									name:          "http-metrics"
-									protocol:      "TCP"
-								}]
-								if len(_config.workloads["Deployment/cert-manager-cainjector"].containers["cert-manager-cainjector"].requests)+len(_config.workloads["Deployment/cert-manager-cainjector"].containers["cert-manager-cainjector"].limits) > 0 {
-									resources: (_#ContainerResources & {config: _config.workloads["Deployment/cert-manager-cainjector"].containers["cert-manager-cainjector"]}).out
-								}
-								securityContext: {
-									allowPrivilegeEscalation: false
-									capabilities: drop: ["ALL"]
-									readOnlyRootFilesystem: true
-								}
-							}]
-							enableServiceLinks: false
-							nodeSelector: [if _config.workloads["Deployment/cert-manager-cainjector"].nodeSelector != _|_ {_config.workloads["Deployment/cert-manager-cainjector"].nodeSelector}, {
-								"kubernetes.io/os": "linux"
-							}][0]
-							securityContext: {
-								runAsNonRoot: true
-								seccompProfile: type: "RuntimeDefault"
-							}
-							serviceAccountName: "cert-manager-cainjector"
-							if _config.workloads["Deployment/cert-manager-cainjector"].tolerations != _|_ {
-								tolerations: _config.workloads["Deployment/cert-manager-cainjector"].tolerations
-							}
-						}
-					}
-				}
-			}
-			"cert-manager/cert-manager-webhook": {
-				apiVersion: "apps/v1"
-				kind:       "Deployment"
-				metadata: {
-					labels: {
-						app:                            "webhook"
-						"app.kubernetes.io/component":  "webhook"
-						"app.kubernetes.io/instance":   "cert-manager"
-						"app.kubernetes.io/managed-by": "Helm"
-						"app.kubernetes.io/name":       "webhook"
-						"app.kubernetes.io/version":    "v1.20.5"
-						"helm.sh/chart":                "cert-manager-v1.20.5"
-					}
-					name:      "cert-manager-webhook"
-					namespace: "cert-manager"
-				}
-				spec: {
-					replicas: [if _config.workloads["Deployment/cert-manager-webhook"].replicas != _|_ {_config.workloads["Deployment/cert-manager-webhook"].replicas}, 1][0]
-					selector: matchLabels: {
-						"app.kubernetes.io/component": "webhook"
-						"app.kubernetes.io/instance":  "cert-manager"
-						"app.kubernetes.io/name":      "webhook"
-					}
-					template: {
-						metadata: {
-							annotations: {
-								"prometheus.io/path":   "/metrics"
-								"prometheus.io/port":   "9402"
-								"prometheus.io/scrape": "true"
-							}
-							labels: {
-								app:                            "webhook"
-								"app.kubernetes.io/component":  "webhook"
-								"app.kubernetes.io/instance":   "cert-manager"
-								"app.kubernetes.io/managed-by": "Helm"
-								"app.kubernetes.io/name":       "webhook"
-								"app.kubernetes.io/version":    "v1.20.5"
-								"helm.sh/chart":                "cert-manager-v1.20.5"
-							}
-						}
-						spec: {
-							containers: [{
-								args: ["--v=2", "--secure-port=10250", "--dynamic-serving-ca-secret-namespace=$(POD_NAMESPACE)", "--dynamic-serving-ca-secret-name=cert-manager-webhook-ca", "--dynamic-serving-dns-names=cert-manager-webhook", "--dynamic-serving-dns-names=cert-manager-webhook.$(POD_NAMESPACE)", "--dynamic-serving-dns-names=cert-manager-webhook.$(POD_NAMESPACE).svc"]
-								env: [{
-									name: "POD_NAMESPACE"
-									valueFrom: fieldRef: fieldPath: "metadata.namespace"
-								}]
-								image:           [if _config.workloads["Deployment/cert-manager-webhook"].containers["cert-manager-webhook"].image != _|_ {_config.workloads["Deployment/cert-manager-webhook"].containers["cert-manager-webhook"].image}, "quay.io/jetstack/cert-manager-webhook:v1.20.5@sha256:85367b4b5a6662e5a05c0f2465815e2dd9e4eb1957a2123be2b20f9de5135252"][0]
-								imagePullPolicy: "IfNotPresent"
-								livenessProbe: {
-									failureThreshold: 3
-									httpGet: {
-										path:   "/livez"
-										port:   "healthcheck"
-										scheme: "HTTP"
-									}
-									initialDelaySeconds: 60
-									periodSeconds:       10
-									successThreshold:    1
-									timeoutSeconds:      1
-								}
-								name: "cert-manager-webhook"
-								ports: [{
-									containerPort: 10250
-									name:          "https"
-									protocol:      "TCP"
-								}, {
-									containerPort: 6080
-									name:          "healthcheck"
-									protocol:      "TCP"
-								}, {
-									containerPort: 9402
-									name:          "http-metrics"
-									protocol:      "TCP"
-								}]
-								readinessProbe: {
-									failureThreshold: 3
-									httpGet: {
-										path:   "/healthz"
-										port:   "healthcheck"
-										scheme: "HTTP"
-									}
-									initialDelaySeconds: 5
-									periodSeconds:       5
-									successThreshold:    1
-									timeoutSeconds:      1
-								}
-								if len(_config.workloads["Deployment/cert-manager-webhook"].containers["cert-manager-webhook"].requests)+len(_config.workloads["Deployment/cert-manager-webhook"].containers["cert-manager-webhook"].limits) > 0 {
-									resources: (_#ContainerResources & {config: _config.workloads["Deployment/cert-manager-webhook"].containers["cert-manager-webhook"]}).out
-								}
-								securityContext: {
-									allowPrivilegeEscalation: false
-									capabilities: drop: ["ALL"]
-									readOnlyRootFilesystem: true
-								}
-							}]
-							enableServiceLinks: false
-							nodeSelector: [if _config.workloads["Deployment/cert-manager-webhook"].nodeSelector != _|_ {_config.workloads["Deployment/cert-manager-webhook"].nodeSelector}, {
-								"kubernetes.io/os": "linux"
-							}][0]
-							securityContext: {
-								runAsNonRoot: true
-								seccompProfile: type: "RuntimeDefault"
-							}
-							serviceAccountName: "cert-manager-webhook"
-							if _config.workloads["Deployment/cert-manager-webhook"].tolerations != _|_ {
-								tolerations: _config.workloads["Deployment/cert-manager-webhook"].tolerations
-							}
-						}
-					}
-				}
-			}
-		}
-		MutatingWebhookConfiguration: "cert-manager-webhook": {
-			apiVersion: "admissionregistration.k8s.io/v1"
-			kind:       "MutatingWebhookConfiguration"
-			metadata: {
-				annotations: "cert-manager.io/inject-ca-from-secret": "cert-manager/cert-manager-webhook-ca"
-				labels: {
-					app:                            "webhook"
-					"app.kubernetes.io/component":  "webhook"
-					"app.kubernetes.io/instance":   "cert-manager"
-					"app.kubernetes.io/managed-by": "Helm"
-					"app.kubernetes.io/name":       "webhook"
-					"app.kubernetes.io/version":    "v1.20.5"
-					"helm.sh/chart":                "cert-manager-v1.20.5"
-				}
-				name: "cert-manager-webhook"
-			}
-			webhooks: [{
-				admissionReviewVersions: ["v1"]
-				clientConfig: service: {
-					name:      "cert-manager-webhook"
-					namespace: "cert-manager"
-					path:      "/mutate"
-				}
-				failurePolicy: "Fail"
-				matchPolicy:   "Equivalent"
-				name:          "webhook.cert-manager.io"
-				rules: [{
-					apiGroups:   ["cert-manager.io"]
-					apiVersions: ["v1"]
-					operations:  ["CREATE"]
-					resources:   ["certificaterequests"]
-				}]
-				sideEffects:    "None"
-				timeoutSeconds: 30
-			}]
-		}
-		Namespace: "cert-manager": {
-			apiVersion: "v1"
-			kind:       "Namespace"
-			metadata: name: "cert-manager"
-		}
-		Role: {
+		"rbac.authorization.k8s.io/v1/Role": {
 			"cert-manager/cert-manager-tokenrequest": {
 				apiVersion: "rbac.authorization.k8s.io/v1"
 				kind:       "Role"
@@ -1125,7 +1161,7 @@ package cert_manager
 						app:                            "cert-manager"
 						"app.kubernetes.io/component":  "controller"
 						"app.kubernetes.io/instance":   "cert-manager"
-						"app.kubernetes.io/managed-by": "Helm"
+						"app.kubernetes.io/managed-by": "Holos"
 						"app.kubernetes.io/name":       "cert-manager"
 						"app.kubernetes.io/version":    "v1.20.5"
 						"helm.sh/chart":                "cert-manager-v1.20.5"
@@ -1148,7 +1184,7 @@ package cert_manager
 						app:                            "webhook"
 						"app.kubernetes.io/component":  "webhook"
 						"app.kubernetes.io/instance":   "cert-manager"
-						"app.kubernetes.io/managed-by": "Helm"
+						"app.kubernetes.io/managed-by": "Holos"
 						"app.kubernetes.io/name":       "webhook"
 						"app.kubernetes.io/version":    "v1.20.5"
 						"helm.sh/chart":                "cert-manager-v1.20.5"
@@ -1175,7 +1211,7 @@ package cert_manager
 						app:                            "cainjector"
 						"app.kubernetes.io/component":  "cainjector"
 						"app.kubernetes.io/instance":   "cert-manager"
-						"app.kubernetes.io/managed-by": "Helm"
+						"app.kubernetes.io/managed-by": "Holos"
 						"app.kubernetes.io/name":       "cainjector"
 						"app.kubernetes.io/version":    "v1.20.5"
 						"helm.sh/chart":                "cert-manager-v1.20.5"
@@ -1202,7 +1238,7 @@ package cert_manager
 						app:                            "cert-manager"
 						"app.kubernetes.io/component":  "controller"
 						"app.kubernetes.io/instance":   "cert-manager"
-						"app.kubernetes.io/managed-by": "Helm"
+						"app.kubernetes.io/managed-by": "Holos"
 						"app.kubernetes.io/name":       "cert-manager"
 						"app.kubernetes.io/version":    "v1.20.5"
 						"helm.sh/chart":                "cert-manager-v1.20.5"
@@ -1222,7 +1258,7 @@ package cert_manager
 				}]
 			}
 		}
-		RoleBinding: {
+		"rbac.authorization.k8s.io/v1/RoleBinding": {
 			"cert-manager/cert-manager-tokenrequest": {
 				apiVersion: "rbac.authorization.k8s.io/v1"
 				kind:       "RoleBinding"
@@ -1231,7 +1267,7 @@ package cert_manager
 						app:                            "cert-manager"
 						"app.kubernetes.io/component":  "controller"
 						"app.kubernetes.io/instance":   "cert-manager"
-						"app.kubernetes.io/managed-by": "Helm"
+						"app.kubernetes.io/managed-by": "Holos"
 						"app.kubernetes.io/name":       "cert-manager"
 						"app.kubernetes.io/version":    "v1.20.5"
 						"helm.sh/chart":                "cert-manager-v1.20.5"
@@ -1258,7 +1294,7 @@ package cert_manager
 						app:                            "webhook"
 						"app.kubernetes.io/component":  "webhook"
 						"app.kubernetes.io/instance":   "cert-manager"
-						"app.kubernetes.io/managed-by": "Helm"
+						"app.kubernetes.io/managed-by": "Holos"
 						"app.kubernetes.io/name":       "webhook"
 						"app.kubernetes.io/version":    "v1.20.5"
 						"helm.sh/chart":                "cert-manager-v1.20.5"
@@ -1285,7 +1321,7 @@ package cert_manager
 						app:                            "cainjector"
 						"app.kubernetes.io/component":  "cainjector"
 						"app.kubernetes.io/instance":   "cert-manager"
-						"app.kubernetes.io/managed-by": "Helm"
+						"app.kubernetes.io/managed-by": "Holos"
 						"app.kubernetes.io/name":       "cainjector"
 						"app.kubernetes.io/version":    "v1.20.5"
 						"helm.sh/chart":                "cert-manager-v1.20.5"
@@ -1312,7 +1348,7 @@ package cert_manager
 						app:                            "cert-manager"
 						"app.kubernetes.io/component":  "controller"
 						"app.kubernetes.io/instance":   "cert-manager"
-						"app.kubernetes.io/managed-by": "Helm"
+						"app.kubernetes.io/managed-by": "Holos"
 						"app.kubernetes.io/name":       "cert-manager"
 						"app.kubernetes.io/version":    "v1.20.5"
 						"helm.sh/chart":                "cert-manager-v1.20.5"
@@ -1332,7 +1368,12 @@ package cert_manager
 				}]
 			}
 		}
-		Service: {
+		"v1/Namespace": "cert-manager": {
+			apiVersion: "v1"
+			kind:       "Namespace"
+			metadata: name: "cert-manager"
+		}
+		"v1/Service": {
 			"cert-manager/cert-manager": {
 				apiVersion: "v1"
 				kind:       "Service"
@@ -1341,7 +1382,7 @@ package cert_manager
 						app:                            "cert-manager"
 						"app.kubernetes.io/component":  "controller"
 						"app.kubernetes.io/instance":   "cert-manager"
-						"app.kubernetes.io/managed-by": "Helm"
+						"app.kubernetes.io/managed-by": "Holos"
 						"app.kubernetes.io/name":       "cert-manager"
 						"app.kubernetes.io/version":    "v1.20.5"
 						"helm.sh/chart":                "cert-manager-v1.20.5"
@@ -1372,7 +1413,7 @@ package cert_manager
 						app:                            "cainjector"
 						"app.kubernetes.io/component":  "cainjector"
 						"app.kubernetes.io/instance":   "cert-manager"
-						"app.kubernetes.io/managed-by": "Helm"
+						"app.kubernetes.io/managed-by": "Holos"
 						"app.kubernetes.io/name":       "cainjector"
 						"app.kubernetes.io/version":    "v1.20.5"
 						"helm.sh/chart":                "cert-manager-v1.20.5"
@@ -1402,7 +1443,7 @@ package cert_manager
 						app:                            "webhook"
 						"app.kubernetes.io/component":  "webhook"
 						"app.kubernetes.io/instance":   "cert-manager"
-						"app.kubernetes.io/managed-by": "Helm"
+						"app.kubernetes.io/managed-by": "Holos"
 						"app.kubernetes.io/name":       "webhook"
 						"app.kubernetes.io/version":    "v1.20.5"
 						"helm.sh/chart":                "cert-manager-v1.20.5"
@@ -1431,7 +1472,7 @@ package cert_manager
 				}
 			}
 		}
-		ServiceAccount: {
+		"v1/ServiceAccount": {
 			"cert-manager/cert-manager": {
 				apiVersion:                   "v1"
 				automountServiceAccountToken: true
@@ -1441,7 +1482,7 @@ package cert_manager
 						app:                            "cert-manager"
 						"app.kubernetes.io/component":  "controller"
 						"app.kubernetes.io/instance":   "cert-manager"
-						"app.kubernetes.io/managed-by": "Helm"
+						"app.kubernetes.io/managed-by": "Holos"
 						"app.kubernetes.io/name":       "cert-manager"
 						"app.kubernetes.io/version":    "v1.20.5"
 						"helm.sh/chart":                "cert-manager-v1.20.5"
@@ -1459,7 +1500,7 @@ package cert_manager
 						app:                            "cainjector"
 						"app.kubernetes.io/component":  "cainjector"
 						"app.kubernetes.io/instance":   "cert-manager"
-						"app.kubernetes.io/managed-by": "Helm"
+						"app.kubernetes.io/managed-by": "Holos"
 						"app.kubernetes.io/name":       "cainjector"
 						"app.kubernetes.io/version":    "v1.20.5"
 						"helm.sh/chart":                "cert-manager-v1.20.5"
@@ -1477,7 +1518,7 @@ package cert_manager
 						app:                            "webhook"
 						"app.kubernetes.io/component":  "webhook"
 						"app.kubernetes.io/instance":   "cert-manager"
-						"app.kubernetes.io/managed-by": "Helm"
+						"app.kubernetes.io/managed-by": "Holos"
 						"app.kubernetes.io/name":       "webhook"
 						"app.kubernetes.io/version":    "v1.20.5"
 						"helm.sh/chart":                "cert-manager-v1.20.5"
@@ -1486,47 +1527,6 @@ package cert_manager
 					namespace: "cert-manager"
 				}
 			}
-		}
-		ValidatingWebhookConfiguration: "cert-manager-webhook": {
-			apiVersion: "admissionregistration.k8s.io/v1"
-			kind:       "ValidatingWebhookConfiguration"
-			metadata: {
-				annotations: "cert-manager.io/inject-ca-from-secret": "cert-manager/cert-manager-webhook-ca"
-				labels: {
-					app:                            "webhook"
-					"app.kubernetes.io/component":  "webhook"
-					"app.kubernetes.io/instance":   "cert-manager"
-					"app.kubernetes.io/managed-by": "Helm"
-					"app.kubernetes.io/name":       "webhook"
-					"app.kubernetes.io/version":    "v1.20.5"
-					"helm.sh/chart":                "cert-manager-v1.20.5"
-				}
-				name: "cert-manager-webhook"
-			}
-			webhooks: [{
-				admissionReviewVersions: ["v1"]
-				clientConfig: service: {
-					name:      "cert-manager-webhook"
-					namespace: "cert-manager"
-					path:      "/validate"
-				}
-				failurePolicy: "Fail"
-				matchPolicy:   "Equivalent"
-				name:          "webhook.cert-manager.io"
-				namespaceSelector: matchExpressions: [{
-					key:      "cert-manager.io/disable-validation"
-					operator: "NotIn"
-					values:   ["true"]
-				}]
-				rules: [{
-					apiGroups:   ["cert-manager.io", "acme.cert-manager.io"]
-					apiVersions: ["v1"]
-					operations:  ["CREATE", "UPDATE"]
-					resources:   ["*/*"]
-				}]
-				sideEffects:    "None"
-				timeoutSeconds: 30
-			}]
 		}
 	}
 }

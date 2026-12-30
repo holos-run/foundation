@@ -15,7 +15,7 @@ package crds
 	_name:   [if _config.name != _|_ {_config.name}, "external-secrets-crds"][0]
 	_config: _
 	_values: {}
-	_resources: CustomResourceDefinition: {
+	_resources: "apiextensions.k8s.io/v1/CustomResourceDefinition": {
 		"acraccesstokens.generators.external-secrets.io":                              _ @embed(file="acraccesstokens.generators.external-secrets.io.yaml")
 		"beyondtrustworkloadcredentialsdynamicsecrets.generators.external-secrets.io": _ @embed(file="beyondtrustworkloadcredentialsdynamicsecrets.generators.external-secrets.io.yaml")
 		"cloudsmithaccesstokens.generators.external-secrets.io":                       _ @embed(file="cloudsmithaccesstokens.generators.external-secrets.io.yaml")

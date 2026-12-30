@@ -29,7 +29,7 @@ const languageVersion = "v0.17.1"
 var componentCUE string
 
 // shapedCUE is that part in a package that imports the shared module. The names with an
-// underscore are those of component.cue, so that resources.gen.cue is the same with both.
+// underscore are those of component.cue.
 const shapedCUE = `package component
 
 import "packages.holos.run/package:shape"
@@ -254,7 +254,8 @@ func componentFiles(files map[string][]byte, s Spec, dir string, vs []*variant, 
 	workloadConfig := map[string]any{}
 	trees := make([]branch, len(vs))
 	for i, v := range vs {
-		if s.Shape == "" || semver.Compare(s.Shape, fullNames) < 0 {
+		full := s.Shape != "" && semver.Compare(s.Shape, fullNames) >= 0
+		if !full {
 			if err := checkSliceNames(v.objs); err != nil {
 				return v.error(err)
 			}
@@ -266,14 +267,12 @@ func componentFiles(files map[string][]byte, s Spec, dir string, vs []*variant, 
 		fill(workloadConfig, w)
 		resources := map[string]any{}
 		for kind, name := range v.objs.all() {
-			// The package has the kind alone, so it can't have two objects that differ
-			// only in the group.
-			short := groupKind(kind).Kind
-			if _, err := v.objs.find(short, name); err != nil {
-				return v.error(err)
+			key := kind
+			if !full {
+				key = groupKind(kind).Kind
 			}
-			if resources[short] == nil {
-				resources[short] = map[string]any{}
+			if resources[key] == nil {
+				resources[key] = map[string]any{}
 			}
 			var o any = v.objs[kind][name]
 			if isCRD(kind) && !hasExpr(o) {
@@ -290,7 +289,7 @@ func componentFiles(files map[string][]byte, s Spec, dir string, vs []*variant, 
 				// CUE embeds a file by its path from the directory of the package.
 				o = file(strings.TrimPrefix(crd, dir+"/"))
 			}
-			resources[short].(map[string]any)[name] = o
+			resources[key].(map[string]any)[name] = o
 		}
 		trees[i] = branch{v.on, resources}
 	}

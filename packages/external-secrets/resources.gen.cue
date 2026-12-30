@@ -7,8 +7,8 @@ package external_secrets
 #Config: {
 	// Upstream: "external-secrets"
 	name?: string
-	workloads: {
-		"Deployment/external-secrets": {
+	workloads: "apps/v1/Deployment": {
+		"external-secrets/external-secrets": {
 			containers: "external-secrets": {
 				// Upstream: "ghcr.io/external-secrets/external-secrets:v3.0.0@sha256:2400b8eb28f4e58ddfba772facbe46bb8cffd0dae3c8d66a75bfe8744d1c2069"
 				image?: string
@@ -20,7 +20,7 @@ package external_secrets
 			replicas?:    int & >=0
 			tolerations?: [...{...}]
 		}
-		"Deployment/external-secrets-webhook": {
+		"external-secrets/external-secrets-webhook": {
 			containers: webhook: {
 				// Upstream: "ghcr.io/external-secrets/external-secrets:v3.0.0@sha256:2400b8eb28f4e58ddfba772facbe46bb8cffd0dae3c8d66a75bfe8744d1c2069"
 				image?: string
@@ -40,13 +40,266 @@ package external_secrets
 	_config: _
 	_values: {}
 	_resources: {
-		Certificate: "external-secrets/external-secrets-webhook": {
+		"admissionregistration.k8s.io/v1/ValidatingWebhookConfiguration": {
+			"externalsecret-validate": {
+				apiVersion: "admissionregistration.k8s.io/v1"
+				kind:       "ValidatingWebhookConfiguration"
+				metadata: {
+					annotations: "cert-manager.io/inject-ca-from": "external-secrets/external-secrets-webhook"
+					labels: {
+						"app.kubernetes.io/instance":    "external-secrets"
+						"app.kubernetes.io/managed-by":  "Holos"
+						"app.kubernetes.io/name":        "external-secrets-webhook"
+						"app.kubernetes.io/version":     "v3.0.0"
+						"external-secrets.io/component": "webhook"
+						"helm.sh/chart":                 "external-secrets-3.0.0"
+					}
+					name: "externalsecret-validate"
+				}
+				webhooks: [{
+					admissionReviewVersions: ["v1", "v1beta1"]
+					clientConfig: service: {
+						name:      "external-secrets-webhook"
+						namespace: "external-secrets"
+						path:      "/validate-external-secrets-io-v1-externalsecret"
+					}
+					failurePolicy: "Fail"
+					name:          "validate.externalsecret.external-secrets.io"
+					rules: [{
+						apiGroups:   ["external-secrets.io"]
+						apiVersions: ["v1"]
+						operations:  ["CREATE", "UPDATE", "DELETE"]
+						resources:   ["externalsecrets"]
+						scope:       "Namespaced"
+					}]
+					sideEffects:    "None"
+					timeoutSeconds: 5
+				}]
+			}
+			"secretstore-validate": {
+				apiVersion: "admissionregistration.k8s.io/v1"
+				kind:       "ValidatingWebhookConfiguration"
+				metadata: {
+					annotations: "cert-manager.io/inject-ca-from": "external-secrets/external-secrets-webhook"
+					labels: {
+						"app.kubernetes.io/instance":    "external-secrets"
+						"app.kubernetes.io/managed-by":  "Holos"
+						"app.kubernetes.io/name":        "external-secrets-webhook"
+						"app.kubernetes.io/version":     "v3.0.0"
+						"external-secrets.io/component": "webhook"
+						"helm.sh/chart":                 "external-secrets-3.0.0"
+					}
+					name: "secretstore-validate"
+				}
+				webhooks: [{
+					admissionReviewVersions: ["v1", "v1beta1"]
+					clientConfig: service: {
+						name:      "external-secrets-webhook"
+						namespace: "external-secrets"
+						path:      "/validate-external-secrets-io-v1-secretstore"
+					}
+					failurePolicy: "Fail"
+					name:          "validate.secretstore.external-secrets.io"
+					rules: [{
+						apiGroups:   ["external-secrets.io"]
+						apiVersions: ["v1"]
+						operations:  ["CREATE", "UPDATE", "DELETE"]
+						resources:   ["secretstores"]
+						scope:       "Namespaced"
+					}]
+					sideEffects:    "None"
+					timeoutSeconds: 5
+				}, {
+					admissionReviewVersions: ["v1", "v1beta1"]
+					clientConfig: service: {
+						name:      "external-secrets-webhook"
+						namespace: "external-secrets"
+						path:      "/validate-external-secrets-io-v1-clustersecretstore"
+					}
+					failurePolicy: "Fail"
+					name:          "validate.clustersecretstore.external-secrets.io"
+					rules: [{
+						apiGroups:   ["external-secrets.io"]
+						apiVersions: ["v1"]
+						operations:  ["CREATE", "UPDATE", "DELETE"]
+						resources:   ["clustersecretstores"]
+						scope:       "Cluster"
+					}]
+					sideEffects:    "None"
+					timeoutSeconds: 5
+				}]
+			}
+		}
+		"apps/v1/Deployment": {
+			"external-secrets/external-secrets": {
+				apiVersion: "apps/v1"
+				kind:       "Deployment"
+				metadata: {
+					labels: {
+						"app.kubernetes.io/instance":   "external-secrets"
+						"app.kubernetes.io/managed-by": "Holos"
+						"app.kubernetes.io/name":       "external-secrets"
+						"app.kubernetes.io/version":    "v3.0.0"
+						"helm.sh/chart":                "external-secrets-3.0.0"
+					}
+					name:      "external-secrets"
+					namespace: "external-secrets"
+				}
+				spec: {
+					replicas:             [if _config.workloads["apps/v1/Deployment"]["external-secrets/external-secrets"].replicas != _|_ {_config.workloads["apps/v1/Deployment"]["external-secrets/external-secrets"].replicas}, 1][0]
+					revisionHistoryLimit: 10
+					selector: matchLabels: {
+						"app.kubernetes.io/instance": "external-secrets"
+						"app.kubernetes.io/name":     "external-secrets"
+					}
+					template: {
+						metadata: labels: {
+							"app.kubernetes.io/instance":   "external-secrets"
+							"app.kubernetes.io/managed-by": "Holos"
+							"app.kubernetes.io/name":       "external-secrets"
+							"app.kubernetes.io/version":    "v3.0.0"
+							"helm.sh/chart":                "external-secrets-3.0.0"
+						}
+						spec: {
+							automountServiceAccountToken: true
+							containers: [{
+								args:            ["--enable-leader-election=true", "--concurrent=1", "--metrics-addr=:8080", "--loglevel=info", "--zap-time-encoding=epoch"]
+								image:           [if _config.workloads["apps/v1/Deployment"]["external-secrets/external-secrets"].containers["external-secrets"].image != _|_ {_config.workloads["apps/v1/Deployment"]["external-secrets/external-secrets"].containers["external-secrets"].image}, "ghcr.io/external-secrets/external-secrets:v3.0.0@sha256:2400b8eb28f4e58ddfba772facbe46bb8cffd0dae3c8d66a75bfe8744d1c2069"][0]
+								imagePullPolicy: "IfNotPresent"
+								name:            "external-secrets"
+								ports: [{
+									containerPort: 8080
+									name:          "metrics"
+									protocol:      "TCP"
+								}]
+								if len(_config.workloads["apps/v1/Deployment"]["external-secrets/external-secrets"].containers["external-secrets"].requests)+len(_config.workloads["apps/v1/Deployment"]["external-secrets/external-secrets"].containers["external-secrets"].limits) > 0 {
+									resources: (_#ContainerResources & {config: _config.workloads["apps/v1/Deployment"]["external-secrets/external-secrets"].containers["external-secrets"]}).out
+								}
+								securityContext: {
+									allowPrivilegeEscalation: false
+									capabilities: drop: ["ALL"]
+									readOnlyRootFilesystem: true
+									runAsNonRoot:           true
+									runAsUser:              1000
+									seccompProfile: type: "RuntimeDefault"
+								}
+							}]
+							dnsPolicy:   "ClusterFirst"
+							hostNetwork: false
+							if _config.workloads["apps/v1/Deployment"]["external-secrets/external-secrets"].nodeSelector != _|_ {
+								nodeSelector: _config.workloads["apps/v1/Deployment"]["external-secrets/external-secrets"].nodeSelector
+							}
+							serviceAccountName: "external-secrets"
+							if _config.workloads["apps/v1/Deployment"]["external-secrets/external-secrets"].tolerations != _|_ {
+								tolerations: _config.workloads["apps/v1/Deployment"]["external-secrets/external-secrets"].tolerations
+							}
+						}
+					}
+				}
+			}
+			"external-secrets/external-secrets-webhook": {
+				apiVersion: "apps/v1"
+				kind:       "Deployment"
+				metadata: {
+					labels: {
+						"app.kubernetes.io/instance":   "external-secrets"
+						"app.kubernetes.io/managed-by": "Holos"
+						"app.kubernetes.io/name":       "external-secrets-webhook"
+						"app.kubernetes.io/version":    "v3.0.0"
+						"helm.sh/chart":                "external-secrets-3.0.0"
+					}
+					name:      "external-secrets-webhook"
+					namespace: "external-secrets"
+				}
+				spec: {
+					replicas:             [if _config.workloads["apps/v1/Deployment"]["external-secrets/external-secrets-webhook"].replicas != _|_ {_config.workloads["apps/v1/Deployment"]["external-secrets/external-secrets-webhook"].replicas}, 1][0]
+					revisionHistoryLimit: 10
+					selector: matchLabels: {
+						"app.kubernetes.io/instance": "external-secrets"
+						"app.kubernetes.io/name":     "external-secrets-webhook"
+					}
+					template: {
+						metadata: labels: {
+							"app.kubernetes.io/instance":   "external-secrets"
+							"app.kubernetes.io/managed-by": "Holos"
+							"app.kubernetes.io/name":       "external-secrets-webhook"
+							"app.kubernetes.io/version":    "v3.0.0"
+							"helm.sh/chart":                "external-secrets-3.0.0"
+						}
+						spec: {
+							automountServiceAccountToken: true
+							containers: [{
+								args:            ["webhook", "--port=10250", "--dns-name=external-secrets-webhook.external-secrets.svc", "--cert-dir=/tmp/certs", "--check-interval=5m", "--metrics-addr=:8080", "--healthz-addr=:8081", "--loglevel=info", "--zap-time-encoding=epoch"]
+								image:           [if _config.workloads["apps/v1/Deployment"]["external-secrets/external-secrets-webhook"].containers["webhook"].image != _|_ {_config.workloads["apps/v1/Deployment"]["external-secrets/external-secrets-webhook"].containers["webhook"].image}, "ghcr.io/external-secrets/external-secrets:v3.0.0@sha256:2400b8eb28f4e58ddfba772facbe46bb8cffd0dae3c8d66a75bfe8744d1c2069"][0]
+								imagePullPolicy: "IfNotPresent"
+								lifecycle: preStop: sleep: seconds: 10
+								name: "webhook"
+								ports: [{
+									containerPort: 8080
+									name:          "metrics"
+									protocol:      "TCP"
+								}, {
+									containerPort: 10250
+									name:          "webhook"
+									protocol:      "TCP"
+								}, {
+									containerPort: 8081
+									name:          "ready"
+									protocol:      "TCP"
+								}]
+								readinessProbe: {
+									failureThreshold: 3
+									httpGet: {
+										path: "/readyz"
+										port: "ready"
+									}
+									initialDelaySeconds: 20
+									periodSeconds:       5
+									successThreshold:    1
+									timeoutSeconds:      5
+								}
+								if len(_config.workloads["apps/v1/Deployment"]["external-secrets/external-secrets-webhook"].containers["webhook"].requests)+len(_config.workloads["apps/v1/Deployment"]["external-secrets/external-secrets-webhook"].containers["webhook"].limits) > 0 {
+									resources: (_#ContainerResources & {config: _config.workloads["apps/v1/Deployment"]["external-secrets/external-secrets-webhook"].containers["webhook"]}).out
+								}
+								securityContext: {
+									allowPrivilegeEscalation: false
+									capabilities: drop: ["ALL"]
+									readOnlyRootFilesystem: true
+									runAsNonRoot:           true
+									runAsUser:              1000
+									seccompProfile: type: "RuntimeDefault"
+								}
+								volumeMounts: [{
+									mountPath: "/tmp/certs"
+									name:      "certs"
+									readOnly:  true
+								}]
+							}]
+							hostNetwork: false
+							if _config.workloads["apps/v1/Deployment"]["external-secrets/external-secrets-webhook"].nodeSelector != _|_ {
+								nodeSelector: _config.workloads["apps/v1/Deployment"]["external-secrets/external-secrets-webhook"].nodeSelector
+							}
+							serviceAccountName:            "external-secrets-webhook"
+							terminationGracePeriodSeconds: 30
+							if _config.workloads["apps/v1/Deployment"]["external-secrets/external-secrets-webhook"].tolerations != _|_ {
+								tolerations: _config.workloads["apps/v1/Deployment"]["external-secrets/external-secrets-webhook"].tolerations
+							}
+							volumes: [{
+								name: "certs"
+								secret: secretName: "external-secrets-webhook"
+							}]
+						}
+					}
+				}
+			}
+		}
+		"cert-manager.io/v1/Certificate": "external-secrets/external-secrets-webhook": {
 			apiVersion: "cert-manager.io/v1"
 			kind:       "Certificate"
 			metadata: {
 				labels: {
 					"app.kubernetes.io/instance":    "external-secrets"
-					"app.kubernetes.io/managed-by":  "Helm"
+					"app.kubernetes.io/managed-by":  "Holos"
 					"app.kubernetes.io/name":        "external-secrets-webhook"
 					"app.kubernetes.io/version":     "v3.0.0"
 					"external-secrets.io/component": "webhook"
@@ -72,14 +325,14 @@ package external_secrets
 				secretName: "external-secrets-webhook"
 			}
 		}
-		ClusterRole: {
+		"rbac.authorization.k8s.io/v1/ClusterRole": {
 			"external-secrets-controller": {
 				apiVersion: "rbac.authorization.k8s.io/v1"
 				kind:       "ClusterRole"
 				metadata: {
 					labels: {
 						"app.kubernetes.io/instance":   "external-secrets"
-						"app.kubernetes.io/managed-by": "Helm"
+						"app.kubernetes.io/managed-by": "Holos"
 						"app.kubernetes.io/name":       "external-secrets"
 						"app.kubernetes.io/version":    "v3.0.0"
 						"helm.sh/chart":                "external-secrets-3.0.0"
@@ -142,7 +395,7 @@ package external_secrets
 				metadata: {
 					labels: {
 						"app.kubernetes.io/instance":                   "external-secrets"
-						"app.kubernetes.io/managed-by":                 "Helm"
+						"app.kubernetes.io/managed-by":                 "Holos"
 						"app.kubernetes.io/name":                       "external-secrets"
 						"app.kubernetes.io/version":                    "v3.0.0"
 						"helm.sh/chart":                                "external-secrets-3.0.0"
@@ -163,7 +416,7 @@ package external_secrets
 				metadata: {
 					labels: {
 						"app.kubernetes.io/instance":   "external-secrets"
-						"app.kubernetes.io/managed-by": "Helm"
+						"app.kubernetes.io/managed-by": "Holos"
 						"app.kubernetes.io/name":       "external-secrets"
 						"app.kubernetes.io/version":    "v3.0.0"
 						"helm.sh/chart":                "external-secrets-3.0.0"
@@ -190,7 +443,7 @@ package external_secrets
 				metadata: {
 					labels: {
 						"app.kubernetes.io/instance":   "external-secrets"
-						"app.kubernetes.io/managed-by": "Helm"
+						"app.kubernetes.io/managed-by": "Holos"
 						"app.kubernetes.io/name":       "external-secrets"
 						"app.kubernetes.io/version":    "v3.0.0"
 						"helm.sh/chart":                "external-secrets-3.0.0"
@@ -210,7 +463,7 @@ package external_secrets
 				metadata: {
 					labels: {
 						"app.kubernetes.io/instance":                   "external-secrets"
-						"app.kubernetes.io/managed-by":                 "Helm"
+						"app.kubernetes.io/managed-by":                 "Holos"
 						"app.kubernetes.io/name":                       "external-secrets"
 						"app.kubernetes.io/version":                    "v3.0.0"
 						"helm.sh/chart":                                "external-secrets-3.0.0"
@@ -231,13 +484,13 @@ package external_secrets
 				}]
 			}
 		}
-		ClusterRoleBinding: "external-secrets-controller": {
+		"rbac.authorization.k8s.io/v1/ClusterRoleBinding": "external-secrets-controller": {
 			apiVersion: "rbac.authorization.k8s.io/v1"
 			kind:       "ClusterRoleBinding"
 			metadata: {
 				labels: {
 					"app.kubernetes.io/instance":   "external-secrets"
-					"app.kubernetes.io/managed-by": "Helm"
+					"app.kubernetes.io/managed-by": "Holos"
 					"app.kubernetes.io/name":       "external-secrets"
 					"app.kubernetes.io/version":    "v3.0.0"
 					"helm.sh/chart":                "external-secrets-3.0.0"
@@ -255,181 +508,13 @@ package external_secrets
 				namespace: "external-secrets"
 			}]
 		}
-		Deployment: {
-			"external-secrets/external-secrets": {
-				apiVersion: "apps/v1"
-				kind:       "Deployment"
-				metadata: {
-					labels: {
-						"app.kubernetes.io/instance":   "external-secrets"
-						"app.kubernetes.io/managed-by": "Helm"
-						"app.kubernetes.io/name":       "external-secrets"
-						"app.kubernetes.io/version":    "v3.0.0"
-						"helm.sh/chart":                "external-secrets-3.0.0"
-					}
-					name:      "external-secrets"
-					namespace: "external-secrets"
-				}
-				spec: {
-					replicas:             [if _config.workloads["Deployment/external-secrets"].replicas != _|_ {_config.workloads["Deployment/external-secrets"].replicas}, 1][0]
-					revisionHistoryLimit: 10
-					selector: matchLabels: {
-						"app.kubernetes.io/instance": "external-secrets"
-						"app.kubernetes.io/name":     "external-secrets"
-					}
-					template: {
-						metadata: labels: {
-							"app.kubernetes.io/instance":   "external-secrets"
-							"app.kubernetes.io/managed-by": "Helm"
-							"app.kubernetes.io/name":       "external-secrets"
-							"app.kubernetes.io/version":    "v3.0.0"
-							"helm.sh/chart":                "external-secrets-3.0.0"
-						}
-						spec: {
-							automountServiceAccountToken: true
-							containers: [{
-								args:            ["--enable-leader-election=true", "--concurrent=1", "--metrics-addr=:8080", "--loglevel=info", "--zap-time-encoding=epoch"]
-								image:           [if _config.workloads["Deployment/external-secrets"].containers["external-secrets"].image != _|_ {_config.workloads["Deployment/external-secrets"].containers["external-secrets"].image}, "ghcr.io/external-secrets/external-secrets:v3.0.0@sha256:2400b8eb28f4e58ddfba772facbe46bb8cffd0dae3c8d66a75bfe8744d1c2069"][0]
-								imagePullPolicy: "IfNotPresent"
-								name:            "external-secrets"
-								ports: [{
-									containerPort: 8080
-									name:          "metrics"
-									protocol:      "TCP"
-								}]
-								if len(_config.workloads["Deployment/external-secrets"].containers["external-secrets"].requests)+len(_config.workloads["Deployment/external-secrets"].containers["external-secrets"].limits) > 0 {
-									resources: (_#ContainerResources & {config: _config.workloads["Deployment/external-secrets"].containers["external-secrets"]}).out
-								}
-								securityContext: {
-									allowPrivilegeEscalation: false
-									capabilities: drop: ["ALL"]
-									readOnlyRootFilesystem: true
-									runAsNonRoot:           true
-									runAsUser:              1000
-									seccompProfile: type: "RuntimeDefault"
-								}
-							}]
-							dnsPolicy:   "ClusterFirst"
-							hostNetwork: false
-							if _config.workloads["Deployment/external-secrets"].nodeSelector != _|_ {
-								nodeSelector: _config.workloads["Deployment/external-secrets"].nodeSelector
-							}
-							serviceAccountName: "external-secrets"
-							if _config.workloads["Deployment/external-secrets"].tolerations != _|_ {
-								tolerations: _config.workloads["Deployment/external-secrets"].tolerations
-							}
-						}
-					}
-				}
-			}
-			"external-secrets/external-secrets-webhook": {
-				apiVersion: "apps/v1"
-				kind:       "Deployment"
-				metadata: {
-					labels: {
-						"app.kubernetes.io/instance":   "external-secrets"
-						"app.kubernetes.io/managed-by": "Helm"
-						"app.kubernetes.io/name":       "external-secrets-webhook"
-						"app.kubernetes.io/version":    "v3.0.0"
-						"helm.sh/chart":                "external-secrets-3.0.0"
-					}
-					name:      "external-secrets-webhook"
-					namespace: "external-secrets"
-				}
-				spec: {
-					replicas:             [if _config.workloads["Deployment/external-secrets-webhook"].replicas != _|_ {_config.workloads["Deployment/external-secrets-webhook"].replicas}, 1][0]
-					revisionHistoryLimit: 10
-					selector: matchLabels: {
-						"app.kubernetes.io/instance": "external-secrets"
-						"app.kubernetes.io/name":     "external-secrets-webhook"
-					}
-					template: {
-						metadata: labels: {
-							"app.kubernetes.io/instance":   "external-secrets"
-							"app.kubernetes.io/managed-by": "Helm"
-							"app.kubernetes.io/name":       "external-secrets-webhook"
-							"app.kubernetes.io/version":    "v3.0.0"
-							"helm.sh/chart":                "external-secrets-3.0.0"
-						}
-						spec: {
-							automountServiceAccountToken: true
-							containers: [{
-								args:            ["webhook", "--port=10250", "--dns-name=external-secrets-webhook.external-secrets.svc", "--cert-dir=/tmp/certs", "--check-interval=5m", "--metrics-addr=:8080", "--healthz-addr=:8081", "--loglevel=info", "--zap-time-encoding=epoch"]
-								image:           [if _config.workloads["Deployment/external-secrets-webhook"].containers["webhook"].image != _|_ {_config.workloads["Deployment/external-secrets-webhook"].containers["webhook"].image}, "ghcr.io/external-secrets/external-secrets:v3.0.0@sha256:2400b8eb28f4e58ddfba772facbe46bb8cffd0dae3c8d66a75bfe8744d1c2069"][0]
-								imagePullPolicy: "IfNotPresent"
-								lifecycle: preStop: sleep: seconds: 10
-								name: "webhook"
-								ports: [{
-									containerPort: 8080
-									name:          "metrics"
-									protocol:      "TCP"
-								}, {
-									containerPort: 10250
-									name:          "webhook"
-									protocol:      "TCP"
-								}, {
-									containerPort: 8081
-									name:          "ready"
-									protocol:      "TCP"
-								}]
-								readinessProbe: {
-									failureThreshold: 3
-									httpGet: {
-										path: "/readyz"
-										port: "ready"
-									}
-									initialDelaySeconds: 20
-									periodSeconds:       5
-									successThreshold:    1
-									timeoutSeconds:      5
-								}
-								if len(_config.workloads["Deployment/external-secrets-webhook"].containers["webhook"].requests)+len(_config.workloads["Deployment/external-secrets-webhook"].containers["webhook"].limits) > 0 {
-									resources: (_#ContainerResources & {config: _config.workloads["Deployment/external-secrets-webhook"].containers["webhook"]}).out
-								}
-								securityContext: {
-									allowPrivilegeEscalation: false
-									capabilities: drop: ["ALL"]
-									readOnlyRootFilesystem: true
-									runAsNonRoot:           true
-									runAsUser:              1000
-									seccompProfile: type: "RuntimeDefault"
-								}
-								volumeMounts: [{
-									mountPath: "/tmp/certs"
-									name:      "certs"
-									readOnly:  true
-								}]
-							}]
-							hostNetwork: false
-							if _config.workloads["Deployment/external-secrets-webhook"].nodeSelector != _|_ {
-								nodeSelector: _config.workloads["Deployment/external-secrets-webhook"].nodeSelector
-							}
-							serviceAccountName:            "external-secrets-webhook"
-							terminationGracePeriodSeconds: 30
-							if _config.workloads["Deployment/external-secrets-webhook"].tolerations != _|_ {
-								tolerations: _config.workloads["Deployment/external-secrets-webhook"].tolerations
-							}
-							volumes: [{
-								name: "certs"
-								secret: secretName: "external-secrets-webhook"
-							}]
-						}
-					}
-				}
-			}
-		}
-		Namespace: "external-secrets": {
-			apiVersion: "v1"
-			kind:       "Namespace"
-			metadata: name: "external-secrets"
-		}
-		Role: "external-secrets/external-secrets-leaderelection": {
+		"rbac.authorization.k8s.io/v1/Role": "external-secrets/external-secrets-leaderelection": {
 			apiVersion: "rbac.authorization.k8s.io/v1"
 			kind:       "Role"
 			metadata: {
 				labels: {
 					"app.kubernetes.io/instance":   "external-secrets"
-					"app.kubernetes.io/managed-by": "Helm"
+					"app.kubernetes.io/managed-by": "Holos"
 					"app.kubernetes.io/name":       "external-secrets"
 					"app.kubernetes.io/version":    "v3.0.0"
 					"helm.sh/chart":                "external-secrets-3.0.0"
@@ -452,13 +537,13 @@ package external_secrets
 				verbs:     ["get", "create", "update", "patch"]
 			}]
 		}
-		RoleBinding: "external-secrets/external-secrets-leaderelection": {
+		"rbac.authorization.k8s.io/v1/RoleBinding": "external-secrets/external-secrets-leaderelection": {
 			apiVersion: "rbac.authorization.k8s.io/v1"
 			kind:       "RoleBinding"
 			metadata: {
 				labels: {
 					"app.kubernetes.io/instance":   "external-secrets"
-					"app.kubernetes.io/managed-by": "Helm"
+					"app.kubernetes.io/managed-by": "Holos"
 					"app.kubernetes.io/name":       "external-secrets"
 					"app.kubernetes.io/version":    "v3.0.0"
 					"helm.sh/chart":                "external-secrets-3.0.0"
@@ -477,13 +562,18 @@ package external_secrets
 				namespace: "external-secrets"
 			}]
 		}
-		Service: "external-secrets/external-secrets-webhook": {
+		"v1/Namespace": "external-secrets": {
+			apiVersion: "v1"
+			kind:       "Namespace"
+			metadata: name: "external-secrets"
+		}
+		"v1/Service": "external-secrets/external-secrets-webhook": {
 			apiVersion: "v1"
 			kind:       "Service"
 			metadata: {
 				labels: {
 					"app.kubernetes.io/instance":    "external-secrets"
-					"app.kubernetes.io/managed-by":  "Helm"
+					"app.kubernetes.io/managed-by":  "Holos"
 					"app.kubernetes.io/name":        "external-secrets-webhook"
 					"app.kubernetes.io/version":     "v3.0.0"
 					"external-secrets.io/component": "webhook"
@@ -506,14 +596,14 @@ package external_secrets
 				type: "ClusterIP"
 			}
 		}
-		ServiceAccount: {
+		"v1/ServiceAccount": {
 			"external-secrets/external-secrets": {
 				apiVersion: "v1"
 				kind:       "ServiceAccount"
 				metadata: {
 					labels: {
 						"app.kubernetes.io/instance":   "external-secrets"
-						"app.kubernetes.io/managed-by": "Helm"
+						"app.kubernetes.io/managed-by": "Holos"
 						"app.kubernetes.io/name":       "external-secrets"
 						"app.kubernetes.io/version":    "v3.0.0"
 						"helm.sh/chart":                "external-secrets-3.0.0"
@@ -528,7 +618,7 @@ package external_secrets
 				metadata: {
 					labels: {
 						"app.kubernetes.io/instance":   "external-secrets"
-						"app.kubernetes.io/managed-by": "Helm"
+						"app.kubernetes.io/managed-by": "Holos"
 						"app.kubernetes.io/name":       "external-secrets-webhook"
 						"app.kubernetes.io/version":    "v3.0.0"
 						"helm.sh/chart":                "external-secrets-3.0.0"
@@ -536,96 +626,6 @@ package external_secrets
 					name:      "external-secrets-webhook"
 					namespace: "external-secrets"
 				}
-			}
-		}
-		ValidatingWebhookConfiguration: {
-			"externalsecret-validate": {
-				apiVersion: "admissionregistration.k8s.io/v1"
-				kind:       "ValidatingWebhookConfiguration"
-				metadata: {
-					annotations: "cert-manager.io/inject-ca-from": "external-secrets/external-secrets-webhook"
-					labels: {
-						"app.kubernetes.io/instance":    "external-secrets"
-						"app.kubernetes.io/managed-by":  "Helm"
-						"app.kubernetes.io/name":        "external-secrets-webhook"
-						"app.kubernetes.io/version":     "v3.0.0"
-						"external-secrets.io/component": "webhook"
-						"helm.sh/chart":                 "external-secrets-3.0.0"
-					}
-					name: "externalsecret-validate"
-				}
-				webhooks: [{
-					admissionReviewVersions: ["v1", "v1beta1"]
-					clientConfig: service: {
-						name:      "external-secrets-webhook"
-						namespace: "external-secrets"
-						path:      "/validate-external-secrets-io-v1-externalsecret"
-					}
-					failurePolicy: "Fail"
-					name:          "validate.externalsecret.external-secrets.io"
-					rules: [{
-						apiGroups:   ["external-secrets.io"]
-						apiVersions: ["v1"]
-						operations:  ["CREATE", "UPDATE", "DELETE"]
-						resources:   ["externalsecrets"]
-						scope:       "Namespaced"
-					}]
-					sideEffects:    "None"
-					timeoutSeconds: 5
-				}]
-			}
-			"secretstore-validate": {
-				apiVersion: "admissionregistration.k8s.io/v1"
-				kind:       "ValidatingWebhookConfiguration"
-				metadata: {
-					annotations: "cert-manager.io/inject-ca-from": "external-secrets/external-secrets-webhook"
-					labels: {
-						"app.kubernetes.io/instance":    "external-secrets"
-						"app.kubernetes.io/managed-by":  "Helm"
-						"app.kubernetes.io/name":        "external-secrets-webhook"
-						"app.kubernetes.io/version":     "v3.0.0"
-						"external-secrets.io/component": "webhook"
-						"helm.sh/chart":                 "external-secrets-3.0.0"
-					}
-					name: "secretstore-validate"
-				}
-				webhooks: [{
-					admissionReviewVersions: ["v1", "v1beta1"]
-					clientConfig: service: {
-						name:      "external-secrets-webhook"
-						namespace: "external-secrets"
-						path:      "/validate-external-secrets-io-v1-secretstore"
-					}
-					failurePolicy: "Fail"
-					name:          "validate.secretstore.external-secrets.io"
-					rules: [{
-						apiGroups:   ["external-secrets.io"]
-						apiVersions: ["v1"]
-						operations:  ["CREATE", "UPDATE", "DELETE"]
-						resources:   ["secretstores"]
-						scope:       "Namespaced"
-					}]
-					sideEffects:    "None"
-					timeoutSeconds: 5
-				}, {
-					admissionReviewVersions: ["v1", "v1beta1"]
-					clientConfig: service: {
-						name:      "external-secrets-webhook"
-						namespace: "external-secrets"
-						path:      "/validate-external-secrets-io-v1-clustersecretstore"
-					}
-					failurePolicy: "Fail"
-					name:          "validate.clustersecretstore.external-secrets.io"
-					rules: [{
-						apiGroups:   ["external-secrets.io"]
-						apiVersions: ["v1"]
-						operations:  ["CREATE", "UPDATE", "DELETE"]
-						resources:   ["clustersecretstores"]
-						scope:       "Cluster"
-					}]
-					sideEffects:    "None"
-					timeoutSeconds: 5
-				}]
 			}
 		}
 	}

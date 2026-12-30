@@ -1,6 +1,6 @@
 # CloudNativePG, the operator that runs PostgreSQL clusters. It runs no database itself.
 module: packages.holos.run/cloudnative-pg@v0
-shape: v0.1.0
+shape: v0.2.0
 upstream:
   url: https://github.com/cloudnative-pg/charts/releases/download/cloudnative-pg-v{version}/cloudnative-pg-{version}.tgz
   version: 0.30.0
@@ -34,7 +34,7 @@ helm:
         memory: 512Mi
 separateCRDs: true
 patches:
-  Deployment:
+  apps/v1/Deployment:
     cnpg-system/cloudnative-pg:
       spec:
         template:
@@ -53,12 +53,12 @@ patches:
                     - key: tls.key
                       path: apiserver.key
   # cert-manager writes its certificate authority into both.
-  MutatingWebhookConfiguration:
+  admissionregistration.k8s.io/v1/MutatingWebhookConfiguration:
     cnpg-mutating-webhook-configuration:
       metadata:
         annotations:
           cert-manager.io/inject-ca-from: cnpg-system/cnpg-webhook
-  ValidatingWebhookConfiguration:
+  admissionregistration.k8s.io/v1/ValidatingWebhookConfiguration:
     cnpg-validating-webhook-configuration:
       metadata:
         annotations:

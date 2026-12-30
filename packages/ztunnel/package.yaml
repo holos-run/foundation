@@ -1,6 +1,6 @@
 # Istio's proxy on each node, which encrypts the traffic between ambient pods.
 module: packages.holos.run/ztunnel@v0
-shape: v0.1.0
+shape: v0.2.0
 upstream:
   url: https://blob.istio.io/istio-release/charts/ztunnel-{version}.tgz
   version: 1.32.2

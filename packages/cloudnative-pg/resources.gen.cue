@@ -7,7 +7,7 @@ package cloudnative_pg
 #Config: {
 	// Upstream: "cloudnative-pg"
 	name?: string
-	workloads: "Deployment/cloudnative-pg": {
+	workloads: "apps/v1/Deployment": "cnpg-system/cloudnative-pg": {
 		containers: manager: {
 			// Upstream: "ghcr.io/cloudnative-pg/cloudnative-pg:1.31.0@sha256:6ed63fb1eabc68487e1abdc5ca70973ccb8caced885f887a8953f0260ca9293e"
 			image?: string
@@ -28,7 +28,339 @@ package cloudnative_pg
 	_config: _
 	_values: {}
 	_resources: {
-		Certificate: "cnpg-system/cnpg-webhook": {
+		"admissionregistration.k8s.io/v1/MutatingWebhookConfiguration": "cnpg-mutating-webhook-configuration": {
+			apiVersion: "admissionregistration.k8s.io/v1"
+			kind:       "MutatingWebhookConfiguration"
+			metadata: {
+				annotations: "cert-manager.io/inject-ca-from": "cnpg-system/cnpg-webhook"
+				labels: {
+					"app.kubernetes.io/instance":   "cloudnative-pg"
+					"app.kubernetes.io/managed-by": "Holos"
+					"app.kubernetes.io/name":       "cloudnative-pg"
+					"app.kubernetes.io/version":    "1.31.0"
+					"helm.sh/chart":                "cloudnative-pg-0.30.0"
+				}
+				name: "cnpg-mutating-webhook-configuration"
+			}
+			webhooks: [{
+				admissionReviewVersions: ["v1"]
+				clientConfig: service: {
+					name:      "cnpg-webhook-service"
+					namespace: "cnpg-system"
+					path:      "/mutate-postgresql-cnpg-io-v1-backup"
+					port:      443
+				}
+				failurePolicy: "Fail"
+				name:          "mbackup.cnpg.io"
+				rules: [{
+					apiGroups:   ["postgresql.cnpg.io"]
+					apiVersions: ["v1"]
+					operations:  ["CREATE", "UPDATE"]
+					resources:   ["backups"]
+				}]
+				sideEffects: "None"
+			}, {
+				admissionReviewVersions: ["v1"]
+				clientConfig: service: {
+					name:      "cnpg-webhook-service"
+					namespace: "cnpg-system"
+					path:      "/mutate-postgresql-cnpg-io-v1-cluster"
+					port:      443
+				}
+				failurePolicy: "Fail"
+				name:          "mcluster.cnpg.io"
+				rules: [{
+					apiGroups:   ["postgresql.cnpg.io"]
+					apiVersions: ["v1"]
+					operations:  ["CREATE", "UPDATE"]
+					resources:   ["clusters"]
+				}]
+				sideEffects: "None"
+			}, {
+				admissionReviewVersions: ["v1"]
+				clientConfig: service: {
+					name:      "cnpg-webhook-service"
+					namespace: "cnpg-system"
+					path:      "/mutate-postgresql-cnpg-io-v1-database"
+					port:      443
+				}
+				failurePolicy: "Fail"
+				name:          "mdatabase.cnpg.io"
+				rules: [{
+					apiGroups:   ["postgresql.cnpg.io"]
+					apiVersions: ["v1"]
+					operations:  ["CREATE", "UPDATE"]
+					resources:   ["databases"]
+				}]
+				sideEffects: "None"
+			}, {
+				admissionReviewVersions: ["v1"]
+				clientConfig: service: {
+					name:      "cnpg-webhook-service"
+					namespace: "cnpg-system"
+					path:      "/mutate-postgresql-cnpg-io-v1-scheduledbackup"
+					port:      443
+				}
+				failurePolicy: "Fail"
+				name:          "mscheduledbackup.cnpg.io"
+				rules: [{
+					apiGroups:   ["postgresql.cnpg.io"]
+					apiVersions: ["v1"]
+					operations:  ["CREATE", "UPDATE"]
+					resources:   ["scheduledbackups"]
+				}]
+				sideEffects: "None"
+			}]
+		}
+		"admissionregistration.k8s.io/v1/ValidatingWebhookConfiguration": "cnpg-validating-webhook-configuration": {
+			apiVersion: "admissionregistration.k8s.io/v1"
+			kind:       "ValidatingWebhookConfiguration"
+			metadata: {
+				annotations: "cert-manager.io/inject-ca-from": "cnpg-system/cnpg-webhook"
+				labels: {
+					"app.kubernetes.io/instance":   "cloudnative-pg"
+					"app.kubernetes.io/managed-by": "Holos"
+					"app.kubernetes.io/name":       "cloudnative-pg"
+					"app.kubernetes.io/version":    "1.31.0"
+					"helm.sh/chart":                "cloudnative-pg-0.30.0"
+				}
+				name: "cnpg-validating-webhook-configuration"
+			}
+			webhooks: [{
+				admissionReviewVersions: ["v1"]
+				clientConfig: service: {
+					name:      "cnpg-webhook-service"
+					namespace: "cnpg-system"
+					path:      "/validate-postgresql-cnpg-io-v1-backup"
+					port:      443
+				}
+				failurePolicy: "Fail"
+				name:          "vbackup.cnpg.io"
+				rules: [{
+					apiGroups:   ["postgresql.cnpg.io"]
+					apiVersions: ["v1"]
+					operations:  ["CREATE", "UPDATE"]
+					resources:   ["backups"]
+				}]
+				sideEffects: "None"
+			}, {
+				admissionReviewVersions: ["v1"]
+				clientConfig: service: {
+					name:      "cnpg-webhook-service"
+					namespace: "cnpg-system"
+					path:      "/validate-postgresql-cnpg-io-v1-cluster"
+					port:      443
+				}
+				failurePolicy: "Fail"
+				name:          "vcluster.cnpg.io"
+				rules: [{
+					apiGroups:   ["postgresql.cnpg.io"]
+					apiVersions: ["v1"]
+					operations:  ["CREATE", "UPDATE"]
+					resources:   ["clusters"]
+				}]
+				sideEffects: "None"
+			}, {
+				admissionReviewVersions: ["v1"]
+				clientConfig: service: {
+					name:      "cnpg-webhook-service"
+					namespace: "cnpg-system"
+					path:      "/validate-postgresql-cnpg-io-v1-scheduledbackup"
+					port:      443
+				}
+				failurePolicy: "Fail"
+				name:          "vscheduledbackup.cnpg.io"
+				rules: [{
+					apiGroups:   ["postgresql.cnpg.io"]
+					apiVersions: ["v1"]
+					operations:  ["CREATE", "UPDATE"]
+					resources:   ["scheduledbackups"]
+				}]
+				sideEffects: "None"
+			}, {
+				admissionReviewVersions: ["v1"]
+				clientConfig: service: {
+					name:      "cnpg-webhook-service"
+					namespace: "cnpg-system"
+					path:      "/validate-postgresql-cnpg-io-v1-database"
+					port:      443
+				}
+				failurePolicy: "Fail"
+				name:          "vdatabase.cnpg.io"
+				rules: [{
+					apiGroups:   ["postgresql.cnpg.io"]
+					apiVersions: ["v1"]
+					operations:  ["CREATE", "UPDATE"]
+					resources:   ["databases"]
+				}]
+				sideEffects: "None"
+			}, {
+				admissionReviewVersions: ["v1"]
+				clientConfig: service: {
+					name:      "cnpg-webhook-service"
+					namespace: "cnpg-system"
+					path:      "/validate-postgresql-cnpg-io-v1-pooler"
+					port:      443
+				}
+				failurePolicy: "Fail"
+				name:          "vpooler.cnpg.io"
+				rules: [{
+					apiGroups:   ["postgresql.cnpg.io"]
+					apiVersions: ["v1"]
+					operations:  ["CREATE", "UPDATE"]
+					resources:   ["poolers"]
+				}]
+				sideEffects: "None"
+			}]
+		}
+		"apps/v1/Deployment": "cnpg-system/cloudnative-pg": {
+			apiVersion: "apps/v1"
+			kind:       "Deployment"
+			metadata: {
+				labels: {
+					"app.kubernetes.io/instance":   "cloudnative-pg"
+					"app.kubernetes.io/managed-by": "Holos"
+					"app.kubernetes.io/name":       "cloudnative-pg"
+					"app.kubernetes.io/version":    "1.31.0"
+					"helm.sh/chart":                "cloudnative-pg-0.30.0"
+				}
+				name:      "cloudnative-pg"
+				namespace: "cnpg-system"
+			}
+			spec: {
+				replicas: [if _config.workloads["apps/v1/Deployment"]["cnpg-system/cloudnative-pg"].replicas != _|_ {_config.workloads["apps/v1/Deployment"]["cnpg-system/cloudnative-pg"].replicas}, 1][0]
+				selector: matchLabels: {
+					"app.kubernetes.io/instance": "cloudnative-pg"
+					"app.kubernetes.io/name":     "cloudnative-pg"
+				}
+				template: {
+					metadata: {
+						annotations: {
+							"checksum/config":            "1488082abfd76fa0c93cd6d92b2100ab4caea9803682920a88843194325c8072"
+							"checksum/monitoring-config": "68b9005eb05f7d450c7fdd3b98c8a7f3fc3d1eda0f08286e5ed973f5ac4c22b5"
+							"checksum/rbac":              "bcd373ddd9c0da555d27fe8ddc7d532059ec1b95ddd6b63e1845310b1e8ee5b4"
+						}
+						labels: {
+							"app.kubernetes.io/instance": "cloudnative-pg"
+							"app.kubernetes.io/name":     "cloudnative-pg"
+						}
+					}
+					spec: {
+						containers: [{
+							args:    ["controller", "--leader-elect", "--max-concurrent-reconciles=10", "--config-map-name=cnpg-controller-manager-config", "--webhook-port=9443"]
+							command: ["/manager"]
+							env: [{
+								name:  "OPERATOR_IMAGE_NAME"
+								value: "ghcr.io/cloudnative-pg/cloudnative-pg:1.31.0@sha256:6ed63fb1eabc68487e1abdc5ca70973ccb8caced885f887a8953f0260ca9293e"
+							}, {
+								name: "OPERATOR_NAMESPACE"
+								valueFrom: fieldRef: fieldPath: "metadata.namespace"
+							}, {
+								name:  "MONITORING_QUERIES_CONFIGMAP"
+								value: "cnpg-default-monitoring"
+							}, {
+								name:  "WEBHOOK_CERT_DIR"
+								value: "/run/secrets/cnpg.io/webhook"
+							}, {
+								name:  "POSTGRES_IMAGE_NAME"
+								value: "ghcr.io/cloudnative-pg/postgresql:19.0-system-trixie@sha256:f8aaa109a07c3bc960eaca31cb91155ef99b8b343c985021463f8417dc780e84"
+							}, {
+								name:  "PGBOUNCER_IMAGE_NAME"
+								value: "ghcr.io/cloudnative-pg/pgbouncer:1.26.1@sha256:9f648625e11f67f5171f1edd31648c7d02a1a4a5e1b8adf7d4a9db30dce8c22b"
+							}]
+							image:           [if _config.workloads["apps/v1/Deployment"]["cnpg-system/cloudnative-pg"].containers["manager"].image != _|_ {_config.workloads["apps/v1/Deployment"]["cnpg-system/cloudnative-pg"].containers["manager"].image}, "ghcr.io/cloudnative-pg/cloudnative-pg:1.31.0@sha256:6ed63fb1eabc68487e1abdc5ca70973ccb8caced885f887a8953f0260ca9293e"][0]
+							imagePullPolicy: "IfNotPresent"
+							livenessProbe: {
+								httpGet: {
+									path:   "/readyz"
+									port:   "webhook-server"
+									scheme: "HTTPS"
+								}
+								initialDelaySeconds: 3
+							}
+							name: "manager"
+							ports: [{
+								containerPort: 8080
+								name:          "metrics"
+								protocol:      "TCP"
+							}, {
+								containerPort: 9443
+								name:          "webhook-server"
+								protocol:      "TCP"
+							}]
+							readinessProbe: {
+								httpGet: {
+									path:   "/readyz"
+									port:   "webhook-server"
+									scheme: "HTTPS"
+								}
+								initialDelaySeconds: 3
+							}
+							resources: (_#ContainerResources & {config: _config.workloads["apps/v1/Deployment"]["cnpg-system/cloudnative-pg"].containers["manager"], upstream: {
+								limits: memory: "512Mi"
+								requests: {
+									cpu:    "100m"
+									memory: "128Mi"
+								}
+							}}).out
+							securityContext: {
+								allowPrivilegeEscalation: false
+								capabilities: drop: ["ALL"]
+								readOnlyRootFilesystem: true
+								runAsGroup:             10001
+								runAsUser:              10001
+								seccompProfile: type: "RuntimeDefault"
+							}
+							startupProbe: {
+								failureThreshold: 6
+								httpGet: {
+									path:   "/readyz"
+									port:   "webhook-server"
+									scheme: "HTTPS"
+								}
+								periodSeconds: 5
+							}
+							volumeMounts: [{
+								mountPath: "/controller"
+								name:      "scratch-data"
+							}, {
+								mountPath: "/run/secrets/cnpg.io/webhook"
+								name:      "webhook-certificates"
+							}]
+						}]
+						if _config.workloads["apps/v1/Deployment"]["cnpg-system/cloudnative-pg"].nodeSelector != _|_ {
+							nodeSelector: _config.workloads["apps/v1/Deployment"]["cnpg-system/cloudnative-pg"].nodeSelector
+						}
+						securityContext: {
+							runAsNonRoot: true
+							seccompProfile: type: "RuntimeDefault"
+						}
+						serviceAccountName:            "cloudnative-pg"
+						terminationGracePeriodSeconds: 10
+						if _config.workloads["apps/v1/Deployment"]["cnpg-system/cloudnative-pg"].tolerations != _|_ {
+							tolerations: _config.workloads["apps/v1/Deployment"]["cnpg-system/cloudnative-pg"].tolerations
+						}
+						volumes: [{
+							emptyDir: {}
+							name:     "scratch-data"
+						}, {
+							name: "webhook-certificates"
+							secret: {
+								items: [{
+									key:  "tls.crt"
+									path: "apiserver.crt"
+								}, {
+									key:  "tls.key"
+									path: "apiserver.key"
+								}]
+								secretName: "cnpg-webhook-tls"
+							}
+						}]
+					}
+				}
+			}
+		}
+		"cert-manager.io/v1/Certificate": "cnpg-system/cnpg-webhook": {
 			apiVersion: "cert-manager.io/v1"
 			kind:       "Certificate"
 			metadata: {
@@ -50,14 +382,14 @@ package cloudnative_pg
 				secretName: "cnpg-webhook-tls"
 			}
 		}
-		ClusterRole: {
+		"rbac.authorization.k8s.io/v1/ClusterRole": {
 			"cloudnative-pg": {
 				apiVersion: "rbac.authorization.k8s.io/v1"
 				kind:       "ClusterRole"
 				metadata: {
 					labels: {
 						"app.kubernetes.io/instance":   "cloudnative-pg"
-						"app.kubernetes.io/managed-by": "Helm"
+						"app.kubernetes.io/managed-by": "Holos"
 						"app.kubernetes.io/name":       "cloudnative-pg"
 						"app.kubernetes.io/version":    "1.31.0"
 						"helm.sh/chart":                "cloudnative-pg-0.30.0"
@@ -168,7 +500,7 @@ package cloudnative_pg
 				metadata: {
 					labels: {
 						"app.kubernetes.io/instance":   "cloudnative-pg"
-						"app.kubernetes.io/managed-by": "Helm"
+						"app.kubernetes.io/managed-by": "Holos"
 						"app.kubernetes.io/name":       "cloudnative-pg"
 						"app.kubernetes.io/version":    "1.31.0"
 						"helm.sh/chart":                "cloudnative-pg-0.30.0"
@@ -187,7 +519,7 @@ package cloudnative_pg
 				metadata: {
 					labels: {
 						"app.kubernetes.io/instance":   "cloudnative-pg"
-						"app.kubernetes.io/managed-by": "Helm"
+						"app.kubernetes.io/managed-by": "Holos"
 						"app.kubernetes.io/name":       "cloudnative-pg"
 						"app.kubernetes.io/version":    "1.31.0"
 						"helm.sh/chart":                "cloudnative-pg-0.30.0"
@@ -201,13 +533,13 @@ package cloudnative_pg
 				}]
 			}
 		}
-		ClusterRoleBinding: "cloudnative-pg": {
+		"rbac.authorization.k8s.io/v1/ClusterRoleBinding": "cloudnative-pg": {
 			apiVersion: "rbac.authorization.k8s.io/v1"
 			kind:       "ClusterRoleBinding"
 			metadata: {
 				labels: {
 					"app.kubernetes.io/instance":   "cloudnative-pg"
-					"app.kubernetes.io/managed-by": "Helm"
+					"app.kubernetes.io/managed-by": "Holos"
 					"app.kubernetes.io/name":       "cloudnative-pg"
 					"app.kubernetes.io/version":    "1.31.0"
 					"helm.sh/chart":                "cloudnative-pg-0.30.0"
@@ -225,7 +557,7 @@ package cloudnative_pg
 				namespace: "cnpg-system"
 			}]
 		}
-		ConfigMap: {
+		"v1/ConfigMap": {
 			"cnpg-system/cnpg-controller-manager-config": {
 				apiVersion: "v1"
 				data:       {}
@@ -233,7 +565,7 @@ package cloudnative_pg
 				metadata: {
 					labels: {
 						"app.kubernetes.io/instance":   "cloudnative-pg"
-						"app.kubernetes.io/managed-by": "Helm"
+						"app.kubernetes.io/managed-by": "Holos"
 						"app.kubernetes.io/name":       "cloudnative-pg"
 						"app.kubernetes.io/version":    "1.31.0"
 						"helm.sh/chart":                "cloudnative-pg-0.30.0"
@@ -734,7 +1066,7 @@ package cloudnative_pg
 				metadata: {
 					labels: {
 						"app.kubernetes.io/instance":   "cloudnative-pg"
-						"app.kubernetes.io/managed-by": "Helm"
+						"app.kubernetes.io/managed-by": "Holos"
 						"app.kubernetes.io/name":       "cloudnative-pg"
 						"app.kubernetes.io/version":    "1.31.0"
 						"cnpg.io/reload":               ""
@@ -745,249 +1077,18 @@ package cloudnative_pg
 				}
 			}
 		}
-		Deployment: "cnpg-system/cloudnative-pg": {
-			apiVersion: "apps/v1"
-			kind:       "Deployment"
-			metadata: {
-				labels: {
-					"app.kubernetes.io/instance":   "cloudnative-pg"
-					"app.kubernetes.io/managed-by": "Helm"
-					"app.kubernetes.io/name":       "cloudnative-pg"
-					"app.kubernetes.io/version":    "1.31.0"
-					"helm.sh/chart":                "cloudnative-pg-0.30.0"
-				}
-				name:      "cloudnative-pg"
-				namespace: "cnpg-system"
-			}
-			spec: {
-				replicas: [if _config.workloads["Deployment/cloudnative-pg"].replicas != _|_ {_config.workloads["Deployment/cloudnative-pg"].replicas}, 1][0]
-				selector: matchLabels: {
-					"app.kubernetes.io/instance": "cloudnative-pg"
-					"app.kubernetes.io/name":     "cloudnative-pg"
-				}
-				template: {
-					metadata: {
-						annotations: {
-							"checksum/config":            "1488082abfd76fa0c93cd6d92b2100ab4caea9803682920a88843194325c8072"
-							"checksum/monitoring-config": "68b9005eb05f7d450c7fdd3b98c8a7f3fc3d1eda0f08286e5ed973f5ac4c22b5"
-							"checksum/rbac":              "bcd373ddd9c0da555d27fe8ddc7d532059ec1b95ddd6b63e1845310b1e8ee5b4"
-						}
-						labels: {
-							"app.kubernetes.io/instance": "cloudnative-pg"
-							"app.kubernetes.io/name":     "cloudnative-pg"
-						}
-					}
-					spec: {
-						containers: [{
-							args:    ["controller", "--leader-elect", "--max-concurrent-reconciles=10", "--config-map-name=cnpg-controller-manager-config", "--webhook-port=9443"]
-							command: ["/manager"]
-							env: [{
-								name:  "OPERATOR_IMAGE_NAME"
-								value: "ghcr.io/cloudnative-pg/cloudnative-pg:1.31.0@sha256:6ed63fb1eabc68487e1abdc5ca70973ccb8caced885f887a8953f0260ca9293e"
-							}, {
-								name: "OPERATOR_NAMESPACE"
-								valueFrom: fieldRef: fieldPath: "metadata.namespace"
-							}, {
-								name:  "MONITORING_QUERIES_CONFIGMAP"
-								value: "cnpg-default-monitoring"
-							}, {
-								name:  "WEBHOOK_CERT_DIR"
-								value: "/run/secrets/cnpg.io/webhook"
-							}, {
-								name:  "POSTGRES_IMAGE_NAME"
-								value: "ghcr.io/cloudnative-pg/postgresql:19.0-system-trixie@sha256:f8aaa109a07c3bc960eaca31cb91155ef99b8b343c985021463f8417dc780e84"
-							}, {
-								name:  "PGBOUNCER_IMAGE_NAME"
-								value: "ghcr.io/cloudnative-pg/pgbouncer:1.26.1@sha256:9f648625e11f67f5171f1edd31648c7d02a1a4a5e1b8adf7d4a9db30dce8c22b"
-							}]
-							image:           [if _config.workloads["Deployment/cloudnative-pg"].containers["manager"].image != _|_ {_config.workloads["Deployment/cloudnative-pg"].containers["manager"].image}, "ghcr.io/cloudnative-pg/cloudnative-pg:1.31.0@sha256:6ed63fb1eabc68487e1abdc5ca70973ccb8caced885f887a8953f0260ca9293e"][0]
-							imagePullPolicy: "IfNotPresent"
-							livenessProbe: {
-								httpGet: {
-									path:   "/readyz"
-									port:   "webhook-server"
-									scheme: "HTTPS"
-								}
-								initialDelaySeconds: 3
-							}
-							name: "manager"
-							ports: [{
-								containerPort: 8080
-								name:          "metrics"
-								protocol:      "TCP"
-							}, {
-								containerPort: 9443
-								name:          "webhook-server"
-								protocol:      "TCP"
-							}]
-							readinessProbe: {
-								httpGet: {
-									path:   "/readyz"
-									port:   "webhook-server"
-									scheme: "HTTPS"
-								}
-								initialDelaySeconds: 3
-							}
-							resources: (_#ContainerResources & {config: _config.workloads["Deployment/cloudnative-pg"].containers["manager"], upstream: {
-								limits: memory: "512Mi"
-								requests: {
-									cpu:    "100m"
-									memory: "128Mi"
-								}
-							}}).out
-							securityContext: {
-								allowPrivilegeEscalation: false
-								capabilities: drop: ["ALL"]
-								readOnlyRootFilesystem: true
-								runAsGroup:             10001
-								runAsUser:              10001
-								seccompProfile: type: "RuntimeDefault"
-							}
-							startupProbe: {
-								failureThreshold: 6
-								httpGet: {
-									path:   "/readyz"
-									port:   "webhook-server"
-									scheme: "HTTPS"
-								}
-								periodSeconds: 5
-							}
-							volumeMounts: [{
-								mountPath: "/controller"
-								name:      "scratch-data"
-							}, {
-								mountPath: "/run/secrets/cnpg.io/webhook"
-								name:      "webhook-certificates"
-							}]
-						}]
-						if _config.workloads["Deployment/cloudnative-pg"].nodeSelector != _|_ {
-							nodeSelector: _config.workloads["Deployment/cloudnative-pg"].nodeSelector
-						}
-						securityContext: {
-							runAsNonRoot: true
-							seccompProfile: type: "RuntimeDefault"
-						}
-						serviceAccountName:            "cloudnative-pg"
-						terminationGracePeriodSeconds: 10
-						if _config.workloads["Deployment/cloudnative-pg"].tolerations != _|_ {
-							tolerations: _config.workloads["Deployment/cloudnative-pg"].tolerations
-						}
-						volumes: [{
-							emptyDir: {}
-							name:     "scratch-data"
-						}, {
-							name: "webhook-certificates"
-							secret: {
-								items: [{
-									key:  "tls.crt"
-									path: "apiserver.crt"
-								}, {
-									key:  "tls.key"
-									path: "apiserver.key"
-								}]
-								secretName: "cnpg-webhook-tls"
-							}
-						}]
-					}
-				}
-			}
-		}
-		MutatingWebhookConfiguration: "cnpg-mutating-webhook-configuration": {
-			apiVersion: "admissionregistration.k8s.io/v1"
-			kind:       "MutatingWebhookConfiguration"
-			metadata: {
-				annotations: "cert-manager.io/inject-ca-from": "cnpg-system/cnpg-webhook"
-				labels: {
-					"app.kubernetes.io/instance":   "cloudnative-pg"
-					"app.kubernetes.io/managed-by": "Helm"
-					"app.kubernetes.io/name":       "cloudnative-pg"
-					"app.kubernetes.io/version":    "1.31.0"
-					"helm.sh/chart":                "cloudnative-pg-0.30.0"
-				}
-				name: "cnpg-mutating-webhook-configuration"
-			}
-			webhooks: [{
-				admissionReviewVersions: ["v1"]
-				clientConfig: service: {
-					name:      "cnpg-webhook-service"
-					namespace: "cnpg-system"
-					path:      "/mutate-postgresql-cnpg-io-v1-backup"
-					port:      443
-				}
-				failurePolicy: "Fail"
-				name:          "mbackup.cnpg.io"
-				rules: [{
-					apiGroups:   ["postgresql.cnpg.io"]
-					apiVersions: ["v1"]
-					operations:  ["CREATE", "UPDATE"]
-					resources:   ["backups"]
-				}]
-				sideEffects: "None"
-			}, {
-				admissionReviewVersions: ["v1"]
-				clientConfig: service: {
-					name:      "cnpg-webhook-service"
-					namespace: "cnpg-system"
-					path:      "/mutate-postgresql-cnpg-io-v1-cluster"
-					port:      443
-				}
-				failurePolicy: "Fail"
-				name:          "mcluster.cnpg.io"
-				rules: [{
-					apiGroups:   ["postgresql.cnpg.io"]
-					apiVersions: ["v1"]
-					operations:  ["CREATE", "UPDATE"]
-					resources:   ["clusters"]
-				}]
-				sideEffects: "None"
-			}, {
-				admissionReviewVersions: ["v1"]
-				clientConfig: service: {
-					name:      "cnpg-webhook-service"
-					namespace: "cnpg-system"
-					path:      "/mutate-postgresql-cnpg-io-v1-database"
-					port:      443
-				}
-				failurePolicy: "Fail"
-				name:          "mdatabase.cnpg.io"
-				rules: [{
-					apiGroups:   ["postgresql.cnpg.io"]
-					apiVersions: ["v1"]
-					operations:  ["CREATE", "UPDATE"]
-					resources:   ["databases"]
-				}]
-				sideEffects: "None"
-			}, {
-				admissionReviewVersions: ["v1"]
-				clientConfig: service: {
-					name:      "cnpg-webhook-service"
-					namespace: "cnpg-system"
-					path:      "/mutate-postgresql-cnpg-io-v1-scheduledbackup"
-					port:      443
-				}
-				failurePolicy: "Fail"
-				name:          "mscheduledbackup.cnpg.io"
-				rules: [{
-					apiGroups:   ["postgresql.cnpg.io"]
-					apiVersions: ["v1"]
-					operations:  ["CREATE", "UPDATE"]
-					resources:   ["scheduledbackups"]
-				}]
-				sideEffects: "None"
-			}]
-		}
-		Namespace: "cnpg-system": {
+		"v1/Namespace": "cnpg-system": {
 			apiVersion: "v1"
 			kind:       "Namespace"
 			metadata: name: "cnpg-system"
 		}
-		Service: "cnpg-system/cnpg-webhook-service": {
+		"v1/Service": "cnpg-system/cnpg-webhook-service": {
 			apiVersion: "v1"
 			kind:       "Service"
 			metadata: {
 				labels: {
 					"app.kubernetes.io/instance":   "cloudnative-pg"
-					"app.kubernetes.io/managed-by": "Helm"
+					"app.kubernetes.io/managed-by": "Holos"
 					"app.kubernetes.io/name":       "cloudnative-pg"
 					"app.kubernetes.io/version":    "1.31.0"
 					"helm.sh/chart":                "cloudnative-pg-0.30.0"
@@ -1008,13 +1109,13 @@ package cloudnative_pg
 				type: "ClusterIP"
 			}
 		}
-		ServiceAccount: "cnpg-system/cloudnative-pg": {
+		"v1/ServiceAccount": "cnpg-system/cloudnative-pg": {
 			apiVersion: "v1"
 			kind:       "ServiceAccount"
 			metadata: {
 				labels: {
 					"app.kubernetes.io/instance":   "cloudnative-pg"
-					"app.kubernetes.io/managed-by": "Helm"
+					"app.kubernetes.io/managed-by": "Holos"
 					"app.kubernetes.io/name":       "cloudnative-pg"
 					"app.kubernetes.io/version":    "1.31.0"
 					"helm.sh/chart":                "cloudnative-pg-0.30.0"
@@ -1022,107 +1123,6 @@ package cloudnative_pg
 				name:      "cloudnative-pg"
 				namespace: "cnpg-system"
 			}
-		}
-		ValidatingWebhookConfiguration: "cnpg-validating-webhook-configuration": {
-			apiVersion: "admissionregistration.k8s.io/v1"
-			kind:       "ValidatingWebhookConfiguration"
-			metadata: {
-				annotations: "cert-manager.io/inject-ca-from": "cnpg-system/cnpg-webhook"
-				labels: {
-					"app.kubernetes.io/instance":   "cloudnative-pg"
-					"app.kubernetes.io/managed-by": "Helm"
-					"app.kubernetes.io/name":       "cloudnative-pg"
-					"app.kubernetes.io/version":    "1.31.0"
-					"helm.sh/chart":                "cloudnative-pg-0.30.0"
-				}
-				name: "cnpg-validating-webhook-configuration"
-			}
-			webhooks: [{
-				admissionReviewVersions: ["v1"]
-				clientConfig: service: {
-					name:      "cnpg-webhook-service"
-					namespace: "cnpg-system"
-					path:      "/validate-postgresql-cnpg-io-v1-backup"
-					port:      443
-				}
-				failurePolicy: "Fail"
-				name:          "vbackup.cnpg.io"
-				rules: [{
-					apiGroups:   ["postgresql.cnpg.io"]
-					apiVersions: ["v1"]
-					operations:  ["CREATE", "UPDATE"]
-					resources:   ["backups"]
-				}]
-				sideEffects: "None"
-			}, {
-				admissionReviewVersions: ["v1"]
-				clientConfig: service: {
-					name:      "cnpg-webhook-service"
-					namespace: "cnpg-system"
-					path:      "/validate-postgresql-cnpg-io-v1-cluster"
-					port:      443
-				}
-				failurePolicy: "Fail"
-				name:          "vcluster.cnpg.io"
-				rules: [{
-					apiGroups:   ["postgresql.cnpg.io"]
-					apiVersions: ["v1"]
-					operations:  ["CREATE", "UPDATE"]
-					resources:   ["clusters"]
-				}]
-				sideEffects: "None"
-			}, {
-				admissionReviewVersions: ["v1"]
-				clientConfig: service: {
-					name:      "cnpg-webhook-service"
-					namespace: "cnpg-system"
-					path:      "/validate-postgresql-cnpg-io-v1-scheduledbackup"
-					port:      443
-				}
-				failurePolicy: "Fail"
-				name:          "vscheduledbackup.cnpg.io"
-				rules: [{
-					apiGroups:   ["postgresql.cnpg.io"]
-					apiVersions: ["v1"]
-					operations:  ["CREATE", "UPDATE"]
-					resources:   ["scheduledbackups"]
-				}]
-				sideEffects: "None"
-			}, {
-				admissionReviewVersions: ["v1"]
-				clientConfig: service: {
-					name:      "cnpg-webhook-service"
-					namespace: "cnpg-system"
-					path:      "/validate-postgresql-cnpg-io-v1-database"
-					port:      443
-				}
-				failurePolicy: "Fail"
-				name:          "vdatabase.cnpg.io"
-				rules: [{
-					apiGroups:   ["postgresql.cnpg.io"]
-					apiVersions: ["v1"]
-					operations:  ["CREATE", "UPDATE"]
-					resources:   ["databases"]
-				}]
-				sideEffects: "None"
-			}, {
-				admissionReviewVersions: ["v1"]
-				clientConfig: service: {
-					name:      "cnpg-webhook-service"
-					namespace: "cnpg-system"
-					path:      "/validate-postgresql-cnpg-io-v1-pooler"
-					port:      443
-				}
-				failurePolicy: "Fail"
-				name:          "vpooler.cnpg.io"
-				rules: [{
-					apiGroups:   ["postgresql.cnpg.io"]
-					apiVersions: ["v1"]
-					operations:  ["CREATE", "UPDATE"]
-					resources:   ["poolers"]
-				}]
-				sideEffects: "None"
-			}]
 		}
 	}
 }

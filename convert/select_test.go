@@ -368,7 +368,7 @@ func TestConstraintsOfConverted(t *testing.T) {
 	for _, name := range []string{"coredns", "cilium"} {
 		component := `config: values: k8sServiceHost: "api.example.com"`
 		if name == "coredns" {
-			component = `config: workloads: "Deployment/coredns": replicas: 3`
+			component = `config: workloads: "apps/v1/Deployment": "kube-system/coredns": replicas: 3`
 		}
 		dir := shaped(t, name)
 		before, err := renderPackage(t, dir, component)
@@ -453,7 +453,7 @@ func TestConstraintsArePolicies(t *testing.T) {
 		#Rules: [=~"^apps/[^/]+/"]: [_]: {metadata: {namespace!: string, ...}, ...}
 	`
 	for _, pkg := range []struct{ name, dir, fields, bad string }{
-		{"coredns", shaped(t, "coredns"), `config: workloads: "Deployment/coredns": replicas: 2`, `config: workloads: "Deployment/coredns": replicas: 1`},
+		{"coredns", shaped(t, "coredns"), `config: workloads: "apps/v1/Deployment": "kube-system/coredns": replicas: 2`, `config: workloads: "apps/v1/Deployment": "kube-system/coredns": replicas: 1`},
 		{"two gateways", selectPackage(t, selectable), `{}`, ""},
 	} {
 		files, err := renderFiles(t, pkg.dir, pkg.fields)
@@ -517,14 +517,22 @@ func TestConverterKeys(t *testing.T) {
 		t.Errorf("got the roles %v, want two", objs[role+"/Role"])
 	}
 
-	for _, test := range []struct{ extra, want string }{
-		{extra("networking.istio.io/v1", "Gateway", "networking.istio.io/v1beta1", "Gateway", "a"),
+	// So does one name in two groups.
+	dir = demo(t, nil)
+	edit(t, dir, "module:", "shape: "+fullNames+"\n"+extra("networking.istio.io/v1", "Gateway", "gateway.networking.k8s.io/v1", "Gateway", "a"))
+	mustRun(t, dir)
+	if err := Render(dir, nil); err != nil {
+		t.Error(err)
+	}
+
+	for _, test := range []struct{ shape, extra, want string }{
+		{"shape: " + fullNames + "\n", extra("networking.istio.io/v1", "Gateway", "networking.istio.io/v1beta1", "Gateway", "a"),
 			"networking.istio.io/v1/Gateway a/x and networking.istio.io/v1beta1/Gateway a/x are one object in two versions"},
-		{extra("networking.istio.io/v1", "Gateway", "gateway.networking.k8s.io/v1", "Gateway", "a"),
-			"Gateway a/x is more than one object: gateway.networking.k8s.io/v1/Gateway, networking.istio.io/v1/Gateway"},
+		{"", extra("networking.istio.io/v1", "Gateway", "gateway.networking.k8s.io/v1", "Gateway", "a"),
+			"gateway.networking.k8s.io/v1/Gateway a/x and networking.istio.io/v1/Gateway a/x need the same file name, gateway-x.yaml"},
 	} {
 		dir := demo(t, nil)
-		edit(t, dir, "module:", "shape: "+fullNames+"\n"+test.extra)
+		edit(t, dir, "module:", test.shape+test.extra)
 		_, err := Run(t.Context(), Options{ResolveImage: testDigest, Dir: dir})
 		wantError(t, err, test.want)
 	}

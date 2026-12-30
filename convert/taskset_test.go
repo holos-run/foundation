@@ -93,10 +93,7 @@ module:`
 	wantError(t, err, `"resource-role-x-y"`)
 
 	// A person can write the same into a package without the converter.
-	dir = t.TempDir()
-	if err := os.CopyFS(dir, os.DirFS("../packages/cluster-ca")); err != nil {
-		t.Fatal(err)
-	}
+	dir = copied(t, "cluster-ca")
 	same := `package cluster_ca
 
 #Component: _resources: Issuer: "cluster-ca-bootstrap": {

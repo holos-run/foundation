@@ -1,7 +1,7 @@
 # The cluster's DNS. It takes the names and labels of the CoreDNS that kubeadm
 # installs, so that it can stand in for that one.
 module: packages.holos.run/coredns@v0
-shape: v0.1.0
+shape: v0.2.0
 upstream:
   url: https://github.com/coredns/helm/releases/download/coredns-{version}/coredns-{version}.tgz
   version: 1.50.10

@@ -216,11 +216,7 @@ func convert(ctx context.Context, s Spec, registry modconfig.Registry, digestsOf
 	}
 	for kind, byName := range s.Patches {
 		for name := range byName {
-			full, err := vs[0].objs.find(kind, name)
-			if err != nil {
-				return r, nil, err
-			}
-			r.Patched = append(r.Patched, full+" "+name)
+			r.Patched = append(r.Patched, kind+" "+name)
 		}
 	}
 	slices.Sort(r.Patched)

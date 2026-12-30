@@ -7,7 +7,7 @@ package istiod
 #Config: {
 	// Upstream: "istiod"
 	name?: string
-	workloads: "Deployment/istiod": {
+	workloads: "apps/v1/Deployment": "istio-system/istiod": {
 		containers: discovery: {
 			// Upstream: "docker.io/istio/pilot:1.32.2-distroless@sha256:7cb5829019fb2deca57842492375d535e8b1167a2885e9de56c63b061f7d1e5c"
 			image?: string
@@ -28,7 +28,413 @@ package istiod
 	_config: _
 	_values: {}
 	_resources: {
-		ClusterRole: {
+		"admissionregistration.k8s.io/v1/MutatingWebhookConfiguration": "istio-sidecar-injector": {
+			apiVersion: "admissionregistration.k8s.io/v1"
+			kind:       "MutatingWebhookConfiguration"
+			metadata: {
+				labels: {
+					app:                                         "sidecar-injector"
+					"app.kubernetes.io/instance":                "istiod"
+					"app.kubernetes.io/managed-by":              "Holos"
+					"app.kubernetes.io/name":                    "istiod"
+					"app.kubernetes.io/part-of":                 "istio"
+					"app.kubernetes.io/version":                 "1.32.2"
+					"helm.sh/chart":                             "istiod-1.32.2"
+					"install.operator.istio.io/owning-resource": "unknown"
+					"istio.io/rev":                              "default"
+					"operator.istio.io/component":               "Pilot"
+					release:                                     "istiod"
+				}
+				name: "istio-sidecar-injector"
+			}
+			webhooks: [{
+				admissionReviewVersions: ["v1"]
+				clientConfig: service: {
+					name:      "istiod"
+					namespace: "istio-system"
+					path:      "/inject"
+					port:      443
+				}
+				failurePolicy: "Fail"
+				name:          "rev.namespace.sidecar-injector.istio.io"
+				namespaceSelector: matchExpressions: [{
+					key:      "istio.io/rev"
+					operator: "In"
+					values:   ["default"]
+				}, {
+					key:      "istio-injection"
+					operator: "DoesNotExist"
+				}]
+				objectSelector: matchExpressions: [{
+					key:      "sidecar.istio.io/inject"
+					operator: "NotIn"
+					values:   ["false"]
+				}]
+				reinvocationPolicy: "Never"
+				rules: [{
+					apiGroups:   [""]
+					apiVersions: ["v1"]
+					operations:  ["CREATE"]
+					resources:   ["pods"]
+				}]
+				sideEffects: "None"
+			}, {
+				admissionReviewVersions: ["v1"]
+				clientConfig: service: {
+					name:      "istiod"
+					namespace: "istio-system"
+					path:      "/inject"
+					port:      443
+				}
+				failurePolicy: "Fail"
+				name:          "rev.object.sidecar-injector.istio.io"
+				namespaceSelector: matchExpressions: [{
+					key:      "istio.io/rev"
+					operator: "DoesNotExist"
+				}, {
+					key:      "istio-injection"
+					operator: "DoesNotExist"
+				}]
+				objectSelector: matchExpressions: [{
+					key:      "sidecar.istio.io/inject"
+					operator: "NotIn"
+					values:   ["false"]
+				}, {
+					key:      "istio.io/rev"
+					operator: "In"
+					values:   ["default"]
+				}]
+				reinvocationPolicy: "Never"
+				rules: [{
+					apiGroups:   [""]
+					apiVersions: ["v1"]
+					operations:  ["CREATE"]
+					resources:   ["pods"]
+				}]
+				sideEffects: "None"
+			}, {
+				admissionReviewVersions: ["v1"]
+				clientConfig: service: {
+					name:      "istiod"
+					namespace: "istio-system"
+					path:      "/inject"
+					port:      443
+				}
+				failurePolicy: "Fail"
+				name:          "namespace.sidecar-injector.istio.io"
+				namespaceSelector: matchExpressions: [{
+					key:      "istio-injection"
+					operator: "In"
+					values:   ["enabled"]
+				}]
+				objectSelector: matchExpressions: [{
+					key:      "sidecar.istio.io/inject"
+					operator: "NotIn"
+					values:   ["false"]
+				}]
+				reinvocationPolicy: "Never"
+				rules: [{
+					apiGroups:   [""]
+					apiVersions: ["v1"]
+					operations:  ["CREATE"]
+					resources:   ["pods"]
+				}]
+				sideEffects: "None"
+			}, {
+				admissionReviewVersions: ["v1"]
+				clientConfig: service: {
+					name:      "istiod"
+					namespace: "istio-system"
+					path:      "/inject"
+					port:      443
+				}
+				failurePolicy: "Fail"
+				name:          "object.sidecar-injector.istio.io"
+				namespaceSelector: matchExpressions: [{
+					key:      "istio-injection"
+					operator: "DoesNotExist"
+				}, {
+					key:      "istio.io/rev"
+					operator: "DoesNotExist"
+				}]
+				objectSelector: matchExpressions: [{
+					key:      "sidecar.istio.io/inject"
+					operator: "In"
+					values:   ["true"]
+				}, {
+					key:      "istio.io/rev"
+					operator: "DoesNotExist"
+				}]
+				reinvocationPolicy: "Never"
+				rules: [{
+					apiGroups:   [""]
+					apiVersions: ["v1"]
+					operations:  ["CREATE"]
+					resources:   ["pods"]
+				}]
+				sideEffects: "None"
+			}]
+		}
+		"admissionregistration.k8s.io/v1/ValidatingWebhookConfiguration": "istio-validator-istio-system": {
+			apiVersion: "admissionregistration.k8s.io/v1"
+			kind:       "ValidatingWebhookConfiguration"
+			metadata: {
+				labels: {
+					app:                            "istiod"
+					"app.kubernetes.io/instance":   "istiod"
+					"app.kubernetes.io/managed-by": "Holos"
+					"app.kubernetes.io/name":       "istiod"
+					"app.kubernetes.io/part-of":    "istio"
+					"app.kubernetes.io/version":    "1.32.2"
+					"helm.sh/chart":                "istiod-1.32.2"
+					istio:                          "istiod"
+					"istio.io/rev":                 "default"
+					release:                        "istiod"
+				}
+				name: "istio-validator-istio-system"
+			}
+			webhooks: [{
+				admissionReviewVersions: ["v1"]
+				clientConfig: service: {
+					name:      "istiod"
+					namespace: "istio-system"
+					path:      "/validate"
+				}
+				failurePolicy: "Fail"
+				name:          "rev.validation.istio.io"
+				objectSelector: matchExpressions: [{
+					key:      "istio.io/rev"
+					operator: "In"
+					values:   ["default"]
+				}]
+				rules: [{
+					apiGroups:   ["security.istio.io", "networking.istio.io", "telemetry.istio.io", "extensions.istio.io"]
+					apiVersions: ["*"]
+					operations:  ["CREATE", "UPDATE"]
+					resources:   ["*"]
+				}]
+				sideEffects: "None"
+			}]
+		}
+		"apps/v1/Deployment": "istio-system/istiod": {
+			apiVersion: "apps/v1"
+			kind:       "Deployment"
+			metadata: {
+				labels: {
+					app:                                         "istiod"
+					"app.kubernetes.io/instance":                "istiod"
+					"app.kubernetes.io/managed-by":              "Holos"
+					"app.kubernetes.io/name":                    "istiod"
+					"app.kubernetes.io/part-of":                 "istio"
+					"app.kubernetes.io/version":                 "1.32.2"
+					"helm.sh/chart":                             "istiod-1.32.2"
+					"install.operator.istio.io/owning-resource": "unknown"
+					istio:                                       "pilot"
+					"istio.io/rev":                              "default"
+					"operator.istio.io/component":               "Pilot"
+					release:                                     "istiod"
+				}
+				name:      "istiod"
+				namespace: "istio-system"
+			}
+			spec: {
+				replicas: [if _config.workloads["apps/v1/Deployment"]["istio-system/istiod"].replicas != _|_ {_config.workloads["apps/v1/Deployment"]["istio-system/istiod"].replicas}, 1][0]
+				selector: matchLabels: istio: "pilot"
+				strategy: rollingUpdate: {
+					maxSurge:       "100%"
+					maxUnavailable: "25%"
+				}
+				template: {
+					metadata: {
+						annotations: {
+							"prometheus.io/port":      "15014"
+							"prometheus.io/scrape":    "true"
+							"sidecar.istio.io/inject": "false"
+						}
+						labels: {
+							app:                                         "istiod"
+							"app.kubernetes.io/instance":                "istiod"
+							"app.kubernetes.io/managed-by":              "Holos"
+							"app.kubernetes.io/name":                    "istiod"
+							"app.kubernetes.io/part-of":                 "istio"
+							"app.kubernetes.io/version":                 "1.32.2"
+							"helm.sh/chart":                             "istiod-1.32.2"
+							"install.operator.istio.io/owning-resource": "unknown"
+							istio:                                       "pilot"
+							"istio.io/dataplane-mode":                   "none"
+							"istio.io/rev":                              "default"
+							"operator.istio.io/component":               "Pilot"
+							"sidecar.istio.io/inject":                   "false"
+						}
+					}
+					spec: {
+						containers: [{
+							args: ["discovery", "--monitoringAddr=:15014", "--log_output_level=default:info", "--domain", "cluster.local", "--keepaliveMaxServerConnectionAge", "30m"]
+							env: [{
+								name:  "REVISION"
+								value: "default"
+							}, {
+								name:  "PILOT_CERT_PROVIDER"
+								value: "istiod"
+							}, {
+								name: "POD_NAME"
+								valueFrom: fieldRef: {
+									apiVersion: "v1"
+									fieldPath:  "metadata.name"
+								}
+							}, {
+								name: "POD_NAMESPACE"
+								valueFrom: fieldRef: {
+									apiVersion: "v1"
+									fieldPath:  "metadata.namespace"
+								}
+							}, {
+								name: "SERVICE_ACCOUNT"
+								valueFrom: fieldRef: {
+									apiVersion: "v1"
+									fieldPath:  "spec.serviceAccountName"
+								}
+							}, {
+								name:  "KUBECONFIG"
+								value: "/var/run/secrets/remote/config"
+							}, {
+								name:  "CA_TRUSTED_NODE_ACCOUNTS"
+								value: "istio-system/ztunnel"
+							}, {
+								name:  "PILOT_ENABLE_AMBIENT"
+								value: "true"
+							}, {
+								name:  "PILOT_TRACE_SAMPLING"
+								value: "1"
+							}, {
+								name:  "PILOT_ENABLE_ANALYSIS"
+								value: "false"
+							}, {
+								name:  "CLUSTER_ID"
+								value: "Kubernetes"
+							}, {
+								name:  "PLATFORM"
+								value: ""
+							}]
+							image: [if _config.workloads["apps/v1/Deployment"]["istio-system/istiod"].containers["discovery"].image != _|_ {_config.workloads["apps/v1/Deployment"]["istio-system/istiod"].containers["discovery"].image}, "docker.io/istio/pilot:1.32.2-distroless@sha256:7cb5829019fb2deca57842492375d535e8b1167a2885e9de56c63b061f7d1e5c"][0]
+							name:  "discovery"
+							ports: [{
+								containerPort: 8080
+								name:          "http-debug"
+								protocol:      "TCP"
+							}, {
+								containerPort: 15010
+								name:          "grpc-xds"
+								protocol:      "TCP"
+							}, {
+								containerPort: 15012
+								name:          "tls-xds"
+								protocol:      "TCP"
+							}, {
+								containerPort: 15017
+								name:          "https-webhooks"
+								protocol:      "TCP"
+							}, {
+								containerPort: 15014
+								name:          "http-monitoring"
+								protocol:      "TCP"
+							}]
+							readinessProbe: {
+								httpGet: {
+									path: "/ready"
+									port: 8080
+								}
+								initialDelaySeconds: 1
+								periodSeconds:       3
+								timeoutSeconds:      5
+							}
+							resources: (_#ContainerResources & {config: _config.workloads["apps/v1/Deployment"]["istio-system/istiod"].containers["discovery"], upstream: requests: {
+								cpu:    "500m"
+								memory: "2048Mi"
+							}}).out
+							securityContext: {
+								allowPrivilegeEscalation: false
+								capabilities: drop: ["ALL"]
+								readOnlyRootFilesystem: true
+								runAsNonRoot:           true
+							}
+							volumeMounts: [{
+								mountPath: "/var/run/secrets/tokens"
+								name:      "istio-token"
+								readOnly:  true
+							}, {
+								mountPath: "/var/run/secrets/istio-dns"
+								name:      "local-certs"
+							}, {
+								mountPath: "/etc/cacerts"
+								name:      "cacerts"
+								readOnly:  true
+							}, {
+								mountPath: "/var/run/secrets/remote"
+								name:      "istio-kubeconfig"
+								readOnly:  true
+							}, {
+								mountPath: "/var/run/secrets/istiod/tls"
+								name:      "istio-csr-dns-cert"
+								readOnly:  true
+							}, {
+								mountPath: "/var/run/secrets/istiod/ca"
+								name:      "istio-csr-ca-configmap"
+								readOnly:  true
+							}]
+						}]
+						if _config.workloads["apps/v1/Deployment"]["istio-system/istiod"].nodeSelector != _|_ {
+							nodeSelector: _config.workloads["apps/v1/Deployment"]["istio-system/istiod"].nodeSelector
+						}
+						serviceAccountName:            "istiod"
+						terminationGracePeriodSeconds: 30
+						tolerations: [if _config.workloads["apps/v1/Deployment"]["istio-system/istiod"].tolerations != _|_ {_config.workloads["apps/v1/Deployment"]["istio-system/istiod"].tolerations}, [{
+							key:      "cni.istio.io/not-ready"
+							operator: "Exists"
+						}]][0]
+						volumes: [{
+							emptyDir: medium: "Memory"
+							name: "local-certs"
+						}, {
+							name: "istio-token"
+							projected: sources: [{
+								serviceAccountToken: {
+									audience:          "istio-ca"
+									expirationSeconds: 43200
+									path:              "istio-token"
+								}
+							}]
+						}, {
+							name: "cacerts"
+							secret: {
+								optional:   true
+								secretName: "cacerts"
+							}
+						}, {
+							name: "istio-kubeconfig"
+							secret: {
+								optional:   true
+								secretName: "istio-kubeconfig"
+							}
+						}, {
+							name: "istio-csr-dns-cert"
+							secret: {
+								optional:   true
+								secretName: "istiod-tls"
+							}
+						}, {
+							configMap: {
+								defaultMode: 420
+								name:        "istio-ca-root-cert"
+								optional:    true
+							}
+							name: "istio-csr-ca-configmap"
+						}]
+					}
+				}
+			}
+		}
+		"rbac.authorization.k8s.io/v1/ClusterRole": {
 			"istio-reader-clusterrole-istio-system": {
 				apiVersion: "rbac.authorization.k8s.io/v1"
 				kind:       "ClusterRole"
@@ -36,7 +442,7 @@ package istiod
 					labels: {
 						app:                            "istio-reader"
 						"app.kubernetes.io/instance":   "istiod"
-						"app.kubernetes.io/managed-by": "Helm"
+						"app.kubernetes.io/managed-by": "Holos"
 						"app.kubernetes.io/name":       "istio-reader"
 						"app.kubernetes.io/part-of":    "istio"
 						"app.kubernetes.io/version":    "1.32.2"
@@ -98,7 +504,7 @@ package istiod
 					labels: {
 						app:                            "istiod"
 						"app.kubernetes.io/instance":   "istiod"
-						"app.kubernetes.io/managed-by": "Helm"
+						"app.kubernetes.io/managed-by": "Holos"
 						"app.kubernetes.io/name":       "istiod"
 						"app.kubernetes.io/part-of":    "istio"
 						"app.kubernetes.io/version":    "1.32.2"
@@ -212,7 +618,7 @@ package istiod
 					labels: {
 						app:                            "istiod"
 						"app.kubernetes.io/instance":   "istiod"
-						"app.kubernetes.io/managed-by": "Helm"
+						"app.kubernetes.io/managed-by": "Holos"
 						"app.kubernetes.io/name":       "istiod"
 						"app.kubernetes.io/part-of":    "istio"
 						"app.kubernetes.io/version":    "1.32.2"
@@ -244,7 +650,7 @@ package istiod
 				}]
 			}
 		}
-		ClusterRoleBinding: {
+		"rbac.authorization.k8s.io/v1/ClusterRoleBinding": {
 			"istio-reader-clusterrole-istio-system": {
 				apiVersion: "rbac.authorization.k8s.io/v1"
 				kind:       "ClusterRoleBinding"
@@ -252,7 +658,7 @@ package istiod
 					labels: {
 						app:                            "istio-reader"
 						"app.kubernetes.io/instance":   "istiod"
-						"app.kubernetes.io/managed-by": "Helm"
+						"app.kubernetes.io/managed-by": "Holos"
 						"app.kubernetes.io/name":       "istio-reader"
 						"app.kubernetes.io/part-of":    "istio"
 						"app.kubernetes.io/version":    "1.32.2"
@@ -279,7 +685,7 @@ package istiod
 					labels: {
 						app:                            "istiod"
 						"app.kubernetes.io/instance":   "istiod"
-						"app.kubernetes.io/managed-by": "Helm"
+						"app.kubernetes.io/managed-by": "Holos"
 						"app.kubernetes.io/name":       "istiod"
 						"app.kubernetes.io/part-of":    "istio"
 						"app.kubernetes.io/version":    "1.32.2"
@@ -306,7 +712,7 @@ package istiod
 					labels: {
 						app:                            "istiod"
 						"app.kubernetes.io/instance":   "istiod"
-						"app.kubernetes.io/managed-by": "Helm"
+						"app.kubernetes.io/managed-by": "Holos"
 						"app.kubernetes.io/name":       "istiod"
 						"app.kubernetes.io/part-of":    "istio"
 						"app.kubernetes.io/version":    "1.32.2"
@@ -327,7 +733,70 @@ package istiod
 				}]
 			}
 		}
-		ConfigMap: {
+		"rbac.authorization.k8s.io/v1/Role": "istio-system/istiod": {
+			apiVersion: "rbac.authorization.k8s.io/v1"
+			kind:       "Role"
+			metadata: {
+				labels: {
+					app:                            "istiod"
+					"app.kubernetes.io/instance":   "istiod"
+					"app.kubernetes.io/managed-by": "Holos"
+					"app.kubernetes.io/name":       "istiod"
+					"app.kubernetes.io/part-of":    "istio"
+					"app.kubernetes.io/version":    "1.32.2"
+					"helm.sh/chart":                "istiod-1.32.2"
+					release:                        "istiod"
+				}
+				name:      "istiod"
+				namespace: "istio-system"
+			}
+			rules: [{
+				apiGroups: ["networking.istio.io"]
+				resources: ["gateways"]
+				verbs:     ["create"]
+			}, {
+				apiGroups: [""]
+				resources: ["secrets"]
+				verbs:     ["create", "get", "watch", "list", "update", "delete"]
+			}, {
+				apiGroups: [""]
+				resources: ["configmaps"]
+				verbs:     ["delete"]
+			}, {
+				apiGroups: ["coordination.k8s.io"]
+				resources: ["leases"]
+				verbs:     ["get", "update", "patch", "create"]
+			}]
+		}
+		"rbac.authorization.k8s.io/v1/RoleBinding": "istio-system/istiod": {
+			apiVersion: "rbac.authorization.k8s.io/v1"
+			kind:       "RoleBinding"
+			metadata: {
+				labels: {
+					app:                            "istiod"
+					"app.kubernetes.io/instance":   "istiod"
+					"app.kubernetes.io/managed-by": "Holos"
+					"app.kubernetes.io/name":       "istiod"
+					"app.kubernetes.io/part-of":    "istio"
+					"app.kubernetes.io/version":    "1.32.2"
+					"helm.sh/chart":                "istiod-1.32.2"
+					release:                        "istiod"
+				}
+				name:      "istiod"
+				namespace: "istio-system"
+			}
+			roleRef: {
+				apiGroup: "rbac.authorization.k8s.io"
+				kind:     "Role"
+				name:     "istiod"
+			}
+			subjects: [{
+				kind:      "ServiceAccount"
+				name:      "istiod"
+				namespace: "istio-system"
+			}]
+		}
+		"v1/ConfigMap": {
 			"istio-system/istio": {
 				apiVersion: "v1"
 				data: {
@@ -359,7 +828,7 @@ package istiod
 				metadata: {
 					labels: {
 						"app.kubernetes.io/instance":                "istiod"
-						"app.kubernetes.io/managed-by":              "Helm"
+						"app.kubernetes.io/managed-by":              "Holos"
 						"app.kubernetes.io/name":                    "istiod"
 						"app.kubernetes.io/part-of":                 "istio"
 						"app.kubernetes.io/version":                 "1.32.2"
@@ -3218,7 +3687,7 @@ package istiod
 				metadata: {
 					labels: {
 						"app.kubernetes.io/instance":                "istiod"
-						"app.kubernetes.io/managed-by":              "Helm"
+						"app.kubernetes.io/managed-by":              "Holos"
 						"app.kubernetes.io/name":                    "istiod"
 						"app.kubernetes.io/part-of":                 "istio"
 						"app.kubernetes.io/version":                 "1.32.2"
@@ -3520,7 +3989,7 @@ package istiod
 					annotations: "kubernetes.io/description": "This ConfigMap contains the Helm values used during chart rendering. This ConfigMap is rendered for debugging purposes and external tooling; modifying these values has no effect."
 					labels: {
 						"app.kubernetes.io/instance":                "istiod"
-						"app.kubernetes.io/managed-by":              "Helm"
+						"app.kubernetes.io/managed-by":              "Holos"
 						"app.kubernetes.io/name":                    "istiod"
 						"app.kubernetes.io/part-of":                 "istio"
 						"app.kubernetes.io/version":                 "1.32.2"
@@ -3535,442 +4004,14 @@ package istiod
 				}
 			}
 		}
-		Deployment: "istio-system/istiod": {
-			apiVersion: "apps/v1"
-			kind:       "Deployment"
-			metadata: {
-				labels: {
-					app:                                         "istiod"
-					"app.kubernetes.io/instance":                "istiod"
-					"app.kubernetes.io/managed-by":              "Helm"
-					"app.kubernetes.io/name":                    "istiod"
-					"app.kubernetes.io/part-of":                 "istio"
-					"app.kubernetes.io/version":                 "1.32.2"
-					"helm.sh/chart":                             "istiod-1.32.2"
-					"install.operator.istio.io/owning-resource": "unknown"
-					istio:                                       "pilot"
-					"istio.io/rev":                              "default"
-					"operator.istio.io/component":               "Pilot"
-					release:                                     "istiod"
-				}
-				name:      "istiod"
-				namespace: "istio-system"
-			}
-			spec: {
-				replicas: [if _config.workloads["Deployment/istiod"].replicas != _|_ {_config.workloads["Deployment/istiod"].replicas}, 1][0]
-				selector: matchLabels: istio: "pilot"
-				strategy: rollingUpdate: {
-					maxSurge:       "100%"
-					maxUnavailable: "25%"
-				}
-				template: {
-					metadata: {
-						annotations: {
-							"prometheus.io/port":      "15014"
-							"prometheus.io/scrape":    "true"
-							"sidecar.istio.io/inject": "false"
-						}
-						labels: {
-							app:                                         "istiod"
-							"app.kubernetes.io/instance":                "istiod"
-							"app.kubernetes.io/managed-by":              "Helm"
-							"app.kubernetes.io/name":                    "istiod"
-							"app.kubernetes.io/part-of":                 "istio"
-							"app.kubernetes.io/version":                 "1.32.2"
-							"helm.sh/chart":                             "istiod-1.32.2"
-							"install.operator.istio.io/owning-resource": "unknown"
-							istio:                                       "pilot"
-							"istio.io/dataplane-mode":                   "none"
-							"istio.io/rev":                              "default"
-							"operator.istio.io/component":               "Pilot"
-							"sidecar.istio.io/inject":                   "false"
-						}
-					}
-					spec: {
-						containers: [{
-							args: ["discovery", "--monitoringAddr=:15014", "--log_output_level=default:info", "--domain", "cluster.local", "--keepaliveMaxServerConnectionAge", "30m"]
-							env: [{
-								name:  "REVISION"
-								value: "default"
-							}, {
-								name:  "PILOT_CERT_PROVIDER"
-								value: "istiod"
-							}, {
-								name: "POD_NAME"
-								valueFrom: fieldRef: {
-									apiVersion: "v1"
-									fieldPath:  "metadata.name"
-								}
-							}, {
-								name: "POD_NAMESPACE"
-								valueFrom: fieldRef: {
-									apiVersion: "v1"
-									fieldPath:  "metadata.namespace"
-								}
-							}, {
-								name: "SERVICE_ACCOUNT"
-								valueFrom: fieldRef: {
-									apiVersion: "v1"
-									fieldPath:  "spec.serviceAccountName"
-								}
-							}, {
-								name:  "KUBECONFIG"
-								value: "/var/run/secrets/remote/config"
-							}, {
-								name:  "CA_TRUSTED_NODE_ACCOUNTS"
-								value: "istio-system/ztunnel"
-							}, {
-								name:  "PILOT_ENABLE_AMBIENT"
-								value: "true"
-							}, {
-								name:  "PILOT_TRACE_SAMPLING"
-								value: "1"
-							}, {
-								name:  "PILOT_ENABLE_ANALYSIS"
-								value: "false"
-							}, {
-								name:  "CLUSTER_ID"
-								value: "Kubernetes"
-							}, {
-								name:  "PLATFORM"
-								value: ""
-							}]
-							image: [if _config.workloads["Deployment/istiod"].containers["discovery"].image != _|_ {_config.workloads["Deployment/istiod"].containers["discovery"].image}, "docker.io/istio/pilot:1.32.2-distroless@sha256:7cb5829019fb2deca57842492375d535e8b1167a2885e9de56c63b061f7d1e5c"][0]
-							name:  "discovery"
-							ports: [{
-								containerPort: 8080
-								name:          "http-debug"
-								protocol:      "TCP"
-							}, {
-								containerPort: 15010
-								name:          "grpc-xds"
-								protocol:      "TCP"
-							}, {
-								containerPort: 15012
-								name:          "tls-xds"
-								protocol:      "TCP"
-							}, {
-								containerPort: 15017
-								name:          "https-webhooks"
-								protocol:      "TCP"
-							}, {
-								containerPort: 15014
-								name:          "http-monitoring"
-								protocol:      "TCP"
-							}]
-							readinessProbe: {
-								httpGet: {
-									path: "/ready"
-									port: 8080
-								}
-								initialDelaySeconds: 1
-								periodSeconds:       3
-								timeoutSeconds:      5
-							}
-							resources: (_#ContainerResources & {config: _config.workloads["Deployment/istiod"].containers["discovery"], upstream: requests: {
-								cpu:    "500m"
-								memory: "2048Mi"
-							}}).out
-							securityContext: {
-								allowPrivilegeEscalation: false
-								capabilities: drop: ["ALL"]
-								readOnlyRootFilesystem: true
-								runAsNonRoot:           true
-							}
-							volumeMounts: [{
-								mountPath: "/var/run/secrets/tokens"
-								name:      "istio-token"
-								readOnly:  true
-							}, {
-								mountPath: "/var/run/secrets/istio-dns"
-								name:      "local-certs"
-							}, {
-								mountPath: "/etc/cacerts"
-								name:      "cacerts"
-								readOnly:  true
-							}, {
-								mountPath: "/var/run/secrets/remote"
-								name:      "istio-kubeconfig"
-								readOnly:  true
-							}, {
-								mountPath: "/var/run/secrets/istiod/tls"
-								name:      "istio-csr-dns-cert"
-								readOnly:  true
-							}, {
-								mountPath: "/var/run/secrets/istiod/ca"
-								name:      "istio-csr-ca-configmap"
-								readOnly:  true
-							}]
-						}]
-						if _config.workloads["Deployment/istiod"].nodeSelector != _|_ {
-							nodeSelector: _config.workloads["Deployment/istiod"].nodeSelector
-						}
-						serviceAccountName:            "istiod"
-						terminationGracePeriodSeconds: 30
-						tolerations: [if _config.workloads["Deployment/istiod"].tolerations != _|_ {_config.workloads["Deployment/istiod"].tolerations}, [{
-							key:      "cni.istio.io/not-ready"
-							operator: "Exists"
-						}]][0]
-						volumes: [{
-							emptyDir: medium: "Memory"
-							name: "local-certs"
-						}, {
-							name: "istio-token"
-							projected: sources: [{
-								serviceAccountToken: {
-									audience:          "istio-ca"
-									expirationSeconds: 43200
-									path:              "istio-token"
-								}
-							}]
-						}, {
-							name: "cacerts"
-							secret: {
-								optional:   true
-								secretName: "cacerts"
-							}
-						}, {
-							name: "istio-kubeconfig"
-							secret: {
-								optional:   true
-								secretName: "istio-kubeconfig"
-							}
-						}, {
-							name: "istio-csr-dns-cert"
-							secret: {
-								optional:   true
-								secretName: "istiod-tls"
-							}
-						}, {
-							configMap: {
-								defaultMode: 420
-								name:        "istio-ca-root-cert"
-								optional:    true
-							}
-							name: "istio-csr-ca-configmap"
-						}]
-					}
-				}
-			}
-		}
-		MutatingWebhookConfiguration: "istio-sidecar-injector": {
-			apiVersion: "admissionregistration.k8s.io/v1"
-			kind:       "MutatingWebhookConfiguration"
-			metadata: {
-				labels: {
-					app:                                         "sidecar-injector"
-					"app.kubernetes.io/instance":                "istiod"
-					"app.kubernetes.io/managed-by":              "Helm"
-					"app.kubernetes.io/name":                    "istiod"
-					"app.kubernetes.io/part-of":                 "istio"
-					"app.kubernetes.io/version":                 "1.32.2"
-					"helm.sh/chart":                             "istiod-1.32.2"
-					"install.operator.istio.io/owning-resource": "unknown"
-					"istio.io/rev":                              "default"
-					"operator.istio.io/component":               "Pilot"
-					release:                                     "istiod"
-				}
-				name: "istio-sidecar-injector"
-			}
-			webhooks: [{
-				admissionReviewVersions: ["v1"]
-				clientConfig: service: {
-					name:      "istiod"
-					namespace: "istio-system"
-					path:      "/inject"
-					port:      443
-				}
-				failurePolicy: "Fail"
-				name:          "rev.namespace.sidecar-injector.istio.io"
-				namespaceSelector: matchExpressions: [{
-					key:      "istio.io/rev"
-					operator: "In"
-					values:   ["default"]
-				}, {
-					key:      "istio-injection"
-					operator: "DoesNotExist"
-				}]
-				objectSelector: matchExpressions: [{
-					key:      "sidecar.istio.io/inject"
-					operator: "NotIn"
-					values:   ["false"]
-				}]
-				reinvocationPolicy: "Never"
-				rules: [{
-					apiGroups:   [""]
-					apiVersions: ["v1"]
-					operations:  ["CREATE"]
-					resources:   ["pods"]
-				}]
-				sideEffects: "None"
-			}, {
-				admissionReviewVersions: ["v1"]
-				clientConfig: service: {
-					name:      "istiod"
-					namespace: "istio-system"
-					path:      "/inject"
-					port:      443
-				}
-				failurePolicy: "Fail"
-				name:          "rev.object.sidecar-injector.istio.io"
-				namespaceSelector: matchExpressions: [{
-					key:      "istio.io/rev"
-					operator: "DoesNotExist"
-				}, {
-					key:      "istio-injection"
-					operator: "DoesNotExist"
-				}]
-				objectSelector: matchExpressions: [{
-					key:      "sidecar.istio.io/inject"
-					operator: "NotIn"
-					values:   ["false"]
-				}, {
-					key:      "istio.io/rev"
-					operator: "In"
-					values:   ["default"]
-				}]
-				reinvocationPolicy: "Never"
-				rules: [{
-					apiGroups:   [""]
-					apiVersions: ["v1"]
-					operations:  ["CREATE"]
-					resources:   ["pods"]
-				}]
-				sideEffects: "None"
-			}, {
-				admissionReviewVersions: ["v1"]
-				clientConfig: service: {
-					name:      "istiod"
-					namespace: "istio-system"
-					path:      "/inject"
-					port:      443
-				}
-				failurePolicy: "Fail"
-				name:          "namespace.sidecar-injector.istio.io"
-				namespaceSelector: matchExpressions: [{
-					key:      "istio-injection"
-					operator: "In"
-					values:   ["enabled"]
-				}]
-				objectSelector: matchExpressions: [{
-					key:      "sidecar.istio.io/inject"
-					operator: "NotIn"
-					values:   ["false"]
-				}]
-				reinvocationPolicy: "Never"
-				rules: [{
-					apiGroups:   [""]
-					apiVersions: ["v1"]
-					operations:  ["CREATE"]
-					resources:   ["pods"]
-				}]
-				sideEffects: "None"
-			}, {
-				admissionReviewVersions: ["v1"]
-				clientConfig: service: {
-					name:      "istiod"
-					namespace: "istio-system"
-					path:      "/inject"
-					port:      443
-				}
-				failurePolicy: "Fail"
-				name:          "object.sidecar-injector.istio.io"
-				namespaceSelector: matchExpressions: [{
-					key:      "istio-injection"
-					operator: "DoesNotExist"
-				}, {
-					key:      "istio.io/rev"
-					operator: "DoesNotExist"
-				}]
-				objectSelector: matchExpressions: [{
-					key:      "sidecar.istio.io/inject"
-					operator: "In"
-					values:   ["true"]
-				}, {
-					key:      "istio.io/rev"
-					operator: "DoesNotExist"
-				}]
-				reinvocationPolicy: "Never"
-				rules: [{
-					apiGroups:   [""]
-					apiVersions: ["v1"]
-					operations:  ["CREATE"]
-					resources:   ["pods"]
-				}]
-				sideEffects: "None"
-			}]
-		}
-		Role: "istio-system/istiod": {
-			apiVersion: "rbac.authorization.k8s.io/v1"
-			kind:       "Role"
-			metadata: {
-				labels: {
-					app:                            "istiod"
-					"app.kubernetes.io/instance":   "istiod"
-					"app.kubernetes.io/managed-by": "Helm"
-					"app.kubernetes.io/name":       "istiod"
-					"app.kubernetes.io/part-of":    "istio"
-					"app.kubernetes.io/version":    "1.32.2"
-					"helm.sh/chart":                "istiod-1.32.2"
-					release:                        "istiod"
-				}
-				name:      "istiod"
-				namespace: "istio-system"
-			}
-			rules: [{
-				apiGroups: ["networking.istio.io"]
-				resources: ["gateways"]
-				verbs:     ["create"]
-			}, {
-				apiGroups: [""]
-				resources: ["secrets"]
-				verbs:     ["create", "get", "watch", "list", "update", "delete"]
-			}, {
-				apiGroups: [""]
-				resources: ["configmaps"]
-				verbs:     ["delete"]
-			}, {
-				apiGroups: ["coordination.k8s.io"]
-				resources: ["leases"]
-				verbs:     ["get", "update", "patch", "create"]
-			}]
-		}
-		RoleBinding: "istio-system/istiod": {
-			apiVersion: "rbac.authorization.k8s.io/v1"
-			kind:       "RoleBinding"
-			metadata: {
-				labels: {
-					app:                            "istiod"
-					"app.kubernetes.io/instance":   "istiod"
-					"app.kubernetes.io/managed-by": "Helm"
-					"app.kubernetes.io/name":       "istiod"
-					"app.kubernetes.io/part-of":    "istio"
-					"app.kubernetes.io/version":    "1.32.2"
-					"helm.sh/chart":                "istiod-1.32.2"
-					release:                        "istiod"
-				}
-				name:      "istiod"
-				namespace: "istio-system"
-			}
-			roleRef: {
-				apiGroup: "rbac.authorization.k8s.io"
-				kind:     "Role"
-				name:     "istiod"
-			}
-			subjects: [{
-				kind:      "ServiceAccount"
-				name:      "istiod"
-				namespace: "istio-system"
-			}]
-		}
-		Service: "istio-system/istiod": {
+		"v1/Service": "istio-system/istiod": {
 			apiVersion: "v1"
 			kind:       "Service"
 			metadata: {
 				labels: {
 					app:                                         "istiod"
 					"app.kubernetes.io/instance":                "istiod"
-					"app.kubernetes.io/managed-by":              "Helm"
+					"app.kubernetes.io/managed-by":              "Holos"
 					"app.kubernetes.io/name":                    "istiod"
 					"app.kubernetes.io/part-of":                 "istio"
 					"app.kubernetes.io/version":                 "1.32.2"
@@ -4009,14 +4050,14 @@ package istiod
 				}
 			}
 		}
-		ServiceAccount: "istio-system/istiod": {
+		"v1/ServiceAccount": "istio-system/istiod": {
 			apiVersion: "v1"
 			kind:       "ServiceAccount"
 			metadata: {
 				labels: {
 					app:                            "istiod"
 					"app.kubernetes.io/instance":   "istiod"
-					"app.kubernetes.io/managed-by": "Helm"
+					"app.kubernetes.io/managed-by": "Holos"
 					"app.kubernetes.io/name":       "istiod"
 					"app.kubernetes.io/part-of":    "istio"
 					"app.kubernetes.io/version":    "1.32.2"
@@ -4026,47 +4067,6 @@ package istiod
 				name:      "istiod"
 				namespace: "istio-system"
 			}
-		}
-		ValidatingWebhookConfiguration: "istio-validator-istio-system": {
-			apiVersion: "admissionregistration.k8s.io/v1"
-			kind:       "ValidatingWebhookConfiguration"
-			metadata: {
-				labels: {
-					app:                            "istiod"
-					"app.kubernetes.io/instance":   "istiod"
-					"app.kubernetes.io/managed-by": "Helm"
-					"app.kubernetes.io/name":       "istiod"
-					"app.kubernetes.io/part-of":    "istio"
-					"app.kubernetes.io/version":    "1.32.2"
-					"helm.sh/chart":                "istiod-1.32.2"
-					istio:                          "istiod"
-					"istio.io/rev":                 "default"
-					release:                        "istiod"
-				}
-				name: "istio-validator-istio-system"
-			}
-			webhooks: [{
-				admissionReviewVersions: ["v1"]
-				clientConfig: service: {
-					name:      "istiod"
-					namespace: "istio-system"
-					path:      "/validate"
-				}
-				failurePolicy: "Fail"
-				name:          "rev.validation.istio.io"
-				objectSelector: matchExpressions: [{
-					key:      "istio.io/rev"
-					operator: "In"
-					values:   ["default"]
-				}]
-				rules: [{
-					apiGroups:   ["security.istio.io", "networking.istio.io", "telemetry.istio.io", "extensions.istio.io"]
-					apiVersions: ["*"]
-					operations:  ["CREATE", "UPDATE"]
-					resources:   ["*"]
-				}]
-				sideEffects: "None"
-			}]
 		}
 	}
 }
