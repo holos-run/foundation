@@ -7,6 +7,12 @@ package istio_cni
 #Config: {
 	// Upstream: "istio-cni"
 	name?: string
+	options: {
+		// The cluster runs on Google Kubernetes Engine (GKE). It runs CNI plugins from another
+		// directory, and it lets pods with the priority system-node-critical, such as those
+		// of istio-cni and ztunnel, into a namespace with a ResourceQuota alone.
+		gke?: bool
+	}
 	workloads: "DaemonSet/istio-cni-node": {
 		containers: "install-cni": {
 			// Upstream: "docker.io/istio/install-cni:1.32.2-distroless@sha256:b0bd3cd19a21eddb8c776d7a7f79d00eec00c71a78e4b996d7f6147f4e01e419"
@@ -26,6 +32,7 @@ package istio_cni
 	_name:   [if _config.name != _|_ {_config.name}, "istio-cni"][0]
 	_config: _
 	_values: {}
+	_options: gke: [if _config.options.gke != _|_ {_config.options.gke}, false][0]
 	_resources: {
 		ClusterRole: {
 			"istio-cni": {
@@ -405,7 +412,7 @@ package istio_cni
 							operator: "Exists"
 						}]][0]
 						volumes: [{
-							hostPath: path: "/opt/cni/bin"
+							hostPath: path: [if _options.gke {"/home/kubernetes/bin"}, "/opt/cni/bin"][0]
 							name: "cni-bin-dir"
 						}, {
 							hostPath: {
@@ -437,6 +444,32 @@ package istio_cni
 				updateStrategy: {
 					rollingUpdate: maxUnavailable: 1
 					type: "RollingUpdate"
+				}
+			}
+		}
+		if _options.gke {
+			ResourceQuota: "istio-system/istio-cni-resource-quota": {
+				apiVersion: "v1"
+				kind:       "ResourceQuota"
+				metadata: {
+					labels: {
+						"app.kubernetes.io/instance":   "istio-cni"
+						"app.kubernetes.io/managed-by": "Helm"
+						"app.kubernetes.io/name":       "istio-cni"
+						"app.kubernetes.io/part-of":    "istio"
+						"app.kubernetes.io/version":    "1.32.2"
+						"helm.sh/chart":                "cni-1.32.2"
+					}
+					name:      "istio-cni-resource-quota"
+					namespace: "istio-system"
+				}
+				spec: {
+					hard: pods: "5000"
+					scopeSelector: matchExpressions: [{
+						operator:  "In"
+						scopeName: "PriorityClass"
+						values:    ["system-node-critical"]
+					}]
 				}
 			}
 		}
