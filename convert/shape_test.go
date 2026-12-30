@@ -14,6 +14,8 @@ import (
 	"cuelabs.dev/go/oci/ociregistry/ocimem"
 	"cuelabs.dev/go/oci/ociregistry/ociserver"
 	"cuelang.org/go/cue"
+	"cuelang.org/go/cue/cuecontext"
+	"cuelang.org/go/cue/load"
 	"cuelang.org/go/mod/modregistry"
 	"cuelang.org/go/mod/module"
 	"cuelang.org/go/mod/modzip"
@@ -24,17 +26,11 @@ const shapeDir = "../packages/package"
 // serveShape puts the shared module of the working tree in a registry of its own, and
 // makes CUE use it. The module comes from a registry, as in a site, since CUE hides
 // some fields only from another module.
-func serveShape(t *testing.T) {
+func serveShape(t *testing.T) *modregistry.Client {
 	t.Helper()
-	mv := module.MustNewVersion(shapeModule+"@v0", "v0.0.1")
-	var zip bytes.Buffer
-	if err := modzip.CreateFromDir(&zip, mv, shapeDir); err != nil {
-		t.Fatal(err)
-	}
 	registry := ocimem.New()
-	if err := modregistry.NewClient(registry).PutModule(t.Context(), mv, bytes.NewReader(zip.Bytes()), int64(zip.Len())); err != nil {
-		t.Fatal(err)
-	}
+	client := modregistry.NewClient(registry)
+	putModule(t, client, shapeModule, shapeDir)
 	srv := httptest.NewServer(ociserver.New(registry, nil))
 	t.Cleanup(srv.Close)
 
@@ -44,6 +40,20 @@ func serveShape(t *testing.T) {
 	})
 	t.Setenv("CUE_CACHE_DIR", cache)
 	t.Setenv("CUE_REGISTRY", strings.TrimPrefix(srv.URL, "http://")+"+insecure")
+	return client
+}
+
+// putModule releases the module in dir as v0.0.1.
+func putModule(t *testing.T, client *modregistry.Client, path, dir string) {
+	t.Helper()
+	mv := module.MustNewVersion(path+"@v0", "v0.0.1")
+	var zip bytes.Buffer
+	if err := modzip.CreateFromDir(&zip, mv, dir); err != nil {
+		t.Fatal(err)
+	}
+	if err := client.PutModule(t.Context(), mv, bytes.NewReader(zip.Bytes()), int64(zip.Len())); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // shaped copies a package and puts the shared module in the place of its copy of
@@ -92,21 +102,32 @@ const buildContext = `, buildContext: tempDir: "/build"`
 // TestShapeFiles renders packages with the shared module and as they are today.
 func TestShapeFiles(t *testing.T) {
 	serveShape(t)
-	for _, pkg := range []struct{ name, fields, patch string }{
+	for _, pkg := range []struct{ name, fields, patch, delete, stays string }{
 		{"coredns", `annotations: a: "all", annotationsFor: Service: "kube-system/kube-dns": a: "one"
 			config: workloads: "Deployment/coredns": containers: coredns: limits: {cpu: null, memory: "256Mi"}`,
-			`patches: Deployment: "kube-system/coredns": spec: template: spec: hostNetwork: true`},
+			`patches: Deployment: "kube-system/coredns": spec: template: spec: hostNetwork: true`,
+			`patches: Service: "kube-system/kube-dns": "$patch": "delete"`,
+			`Deployment: "kube-system/coredns": "config.kubernetes.io/local-config": "false"`},
 		{"cluster-ca", `annotationsFor: ClusterIssuer: "cluster-ca": a: "one"`,
-			`patches: Certificate: "cert-manager/cluster-ca": spec: duration: "43800h"`},
+			`patches: Certificate: "cert-manager/cluster-ca": spec: duration: "43800h"`,
+			`patches: Certificate: "cert-manager/cluster-ca": "$patch": "delete"`,
+			`Certificate: "cert-manager/cluster-ca": "config.kubernetes.io/local-config": "false"`},
 	} {
 		dir := shaped(t, pkg.name)
+		local := strings.Replace(pkg.delete, `"$patch": "delete"`, `metadata: annotations: "config.kubernetes.io/local-config": "true"`, 1)
 		for _, test := range []struct{ name, now, today string }{
 			{"defaults", `{}`, `{}`},
 			{"annotations and parameters", pkg.fields, pkg.fields},
 			{"a patch", pkg.patch + buildContext, pkg.patch + `, slice: true` + buildContext},
 			{"a patch and noSlice", pkg.patch + `, noSlice: true`, pkg.patch},
 			{"noSlice alone", `noSlice: true`, `{}`},
-			{"sliceArgs alone", `sliceArgs: ["--debug"]`, `{}`},
+			{"sliceArgs alone", `sliceArgs: ["--template=x"]`, `{}`},
+			{"a patch that deletes an object", pkg.delete + buildContext, pkg.delete + `, slice: true` + buildContext},
+			{"a patch that makes an object local", local + buildContext, local + `, slice: true` + buildContext},
+			{"an annotation that makes an object local", pkg.patch + `, annotations: "config.kubernetes.io/local-config": "true", annotationsFor: ` + pkg.stays + buildContext,
+				pkg.patch + `, slice: true, annotations: "config.kubernetes.io/local-config": "true", annotationsFor: ` + pkg.stays + buildContext},
+			{"local objects without a patch", `annotations: "config.kubernetes.io/local-config": "true"`, `annotations: "config.kubernetes.io/local-config": "true"`},
+			{"a patch that deletes an object and noSlice", pkg.delete + `, noSlice: true`, pkg.delete},
 		} {
 			t.Run(pkg.name+" with "+test.name, func(t *testing.T) {
 				got, err := renderFiles(t, dir, test.now)
@@ -145,6 +166,18 @@ func TestShapeRefuses(t *testing.T) {
 		{"annotations of no object", coredns, `annotationsFor: Service: gone: a: "b"`, "annotationsFor: the package has no Service gone"},
 		{"a patch without the buildContext", coredns, patch, "patches need buildContext, or noSlice: true"},
 		{"a task of the site", coredns, `taskSet: spec: tasks: more: kind: "Command"`, "more: field not allowed"},
+		{"a task of the site with a patch", coredns, patch + buildContext + `, taskSet: spec: tasks: more: kind: "Command"`, "more: field not allowed"},
+		{"an artifact of the site", coredns, `artifacts: "coredns/more.yaml": {task: "more", intermediate: "more"}`, "field not allowed"},
+		{"a producer that is not there", coredns, `artifactProducer: "Site"`, "artifactProducer"},
+		{"inputs of the site", coredns, `taskSet: spec: tasks: "artifact-service-kube-dns": inputs: ["more"]`, "conflicting values"},
+		{"sliceArgs that leave a file out", coredns, patch + buildContext + `, sliceArgs: ["--exclude-kind=Service"]`,
+			"missing input intermediate/coredns/service-kube-dns.yaml"},
+		{"sliceArgs with a template", coredns, patch + buildContext + `, sliceArgs: ["--template", "../{{.kind}}"]`, `sliceArgs: --template can change where the files go`},
+		{"a caller without a producer", coredns, `artifactProducer: "Caller", artifacts: _, taskSet: spec: tasks: {
+			for A in artifacts if A.task != "artifact-service-kube-dns" {(A.task): inputs: ["a"]}
+		}`, `"artifact-service-kube-dns".inputs: field is required but not present`},
+		{"a caller with two inputs", coredns, `artifactProducer: "Caller", taskSet: spec: tasks: "artifact-service-kube-dns": inputs: ["a", "b"]`, "incompatible list lengths"},
+		{"a caller that changes a path", coredns, `artifactProducer: "Caller", taskSet: spec: tasks: "artifact-service-kube-dns": artifact: path: "more"`, "conflicting values"},
 		{"an RSA key", clusterCA, `config: privateKey: algorithm: "RSA"`, "conflicting values"},
 		{"a small key", clusterCA, `config: privateKey: size: 256`, "conflicting values"},
 		{"a patch with an RSA key", clusterCA, `patches: Certificate: "cert-manager/cluster-ca": spec: privateKey: algorithm: "RSA"` + buildContext, "conflicting values"},
@@ -167,7 +200,7 @@ func TestShapeRefuses(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, fields := range []string{patch, patch + `, buildContext: {}`} {
+	for _, fields := range []string{patch, patch + `, buildContext: {}`, `artifactProducer: "Caller"`, patch + `, artifactProducer: "Caller"`} {
 		site := component.Unify(component.Context().CompileString(fields))
 		if err := site.Validate(); err != nil {
 			t.Errorf("%s stops holos before it gives the buildContext: %v", fields, cueError(err))
@@ -214,9 +247,217 @@ func TestShapeSliceArgs(t *testing.T) {
 	if err := v.LookupPath(cue.ParsePath("taskSet.spec.tasks.slice.command.args")).Decode(&got); err != nil {
 		t.Fatal(cueError(err))
 	}
-	want := []string{"/bin/holos", "kubectl-slice", "--quiet", "--exclude-kind=Service", "-f", "/build/customized.yaml", "-o", "/build/sliced"}
+	want := []string{"/bin/holos", "kubectl-slice", "--quiet", "--exclude-kind=Service", "-f", "/build/customized.yaml", "-o", "/build/intermediate/coredns"}
 	if !slices.Equal(got, want) {
 		t.Errorf("the command is %q, want %q", got, want)
+	}
+}
+
+// TestShapePathFlag has each way to make kubectl-slice read or write other files.
+func TestShapePathFlag(t *testing.T) {
+	serveShape(t)
+	component, err := loadComponent(shaped(t, "coredns"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	refused := func(arg, producer string) error {
+		v := component.Unify(component.Context().CompileString(`
+			patches: Service: "kube-system/kube-dns": metadata: labels: a: "b"
+			buildContext: tempDir: "/build"
+			sliceArgs: ["--sort-by-kind", "` + arg + `"]
+			artifactProducer: "` + producer + `"
+		`))
+		return v.LookupPath(cue.ParsePath("taskSet.spec.tasks.slice")).Err()
+	}
+	for _, arg := range []string{"--template", "--template=x", "-t", "-tx", "-t=x", "-qt", "-rqtx", "--config", "--config=x", "-c", "-cx",
+		"--", "-o", "-ox", "--output-dir", "--output-dir=x", "-f", "-qfx", "--input-file=x", "-d", "--input-folder"} {
+		wantError(t, refused(arg, "Package"), "sliceArgs: "+arg+" can change where the files go")
+		if err := refused(arg, "Caller"); err != nil {
+			t.Errorf("a caller cannot set %s: %v", arg, err)
+		}
+	}
+	for _, arg := range []string{"--include-triple-dash", "--remove-comments", "--skip-non-k8s", "-s", "--exclude-kind=test"} {
+		if err := refused(arg, "Package"); err != nil {
+			t.Errorf("a site cannot set %s: %v", arg, err)
+		}
+	}
+}
+
+// TestShapeCaller adds a step that changes every file, as a site does.
+func TestShapeCaller(t *testing.T) {
+	serveShape(t)
+	dir := shaped(t, "coredns")
+	writeFile(t, dir, "mark.sh", `set -eu
+cd "$1"
+find . -type f | while read -r f; do
+	mkdir -p "$2/$(dirname "$f")"
+	{ cat "$f"; echo "# marked"; } > "$2/$f"
+done
+`)
+	const (
+		step = `
+			artifactProducer: "Caller"
+			artifacts:        _
+			buildContext: tempDir: "/build"
+			taskSet: spec: tasks: {
+				mark: {
+					kind: "Command"
+					inputs: ["intermediate/coredns"]
+					output: "marked"
+					command: args: ["bash", "mark.sh", "/build/intermediate", "/build/marked"]
+				}
+				for Path, A in artifacts {(A.task): inputs: ["marked/\(Path)"]}
+			}
+		`
+		direct = `
+			artifactProducer: "Caller"
+			artifacts:        _
+			buildContext: tempDir: "/build"
+			taskSet: spec: tasks: {for A in artifacts {(A.task): inputs: [A.intermediate]}}
+		`
+		patch  = `patches: Deployment: "kube-system/coredns": spec: template: spec: hostNetwork: true` + "\n"
+		remove = `patches: Service: "kube-system/kube-dns": "$patch": "delete"` + "\n"
+	)
+	for _, test := range []struct{ name, fields string }{
+		{"no patch", ""},
+		{"a patch", patch},
+		{"a patch and noSlice", patch + "noSlice: true\n"},
+		{"a patch that deletes an object", remove},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			want, err := renderFiles(t, dir, test.fields+"buildContext: tempDir: \"/build\"")
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := renderFiles(t, dir, test.fields+direct)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(want) == 0 || !maps.EqualFunc(got, want, bytes.Equal) {
+				t.Errorf("a caller that takes each intermediate file gets %q, want %q with the same content",
+					slices.Sorted(maps.Keys(got)), slices.Sorted(maps.Keys(want)))
+			}
+			for name := range want {
+				want[name] = append(want[name], "# marked\n"...)
+			}
+			got, err = renderFiles(t, dir, test.fields+step)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !maps.EqualFunc(got, want, bytes.Equal) {
+				t.Errorf("a caller with a step gets %q, want %q with a mark at the end",
+					slices.Sorted(maps.Keys(got)), slices.Sorted(maps.Keys(want)))
+			}
+		})
+	}
+
+	// A caller may give the intermediate files other names, and still owes each artifact.
+	got, err := renderFiles(t, dir, patch+`
+		artifactProducer: "Caller"
+		artifacts:        _
+		buildContext: tempDir: "/build"
+		sliceArgs: ["--template={{.kind}}.yaml"]
+		taskSet: spec: tasks: {for Path, A in artifacts {(A.task): inputs: [
+			if Path == "coredns/service-kube-dns.yaml" {"intermediate/coredns/Service.yaml"},
+			"intermediate/coredns/Deployment.yaml",
+		][0:1]}}
+	`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if service := string(got["coredns/service-kube-dns.yaml"]); !strings.Contains(service, "kind: Service\n") {
+		t.Errorf("the service is %q", service)
+	}
+}
+
+// TestReadmeCaller renders the two sites of "Add a step of your own" in README.md, with
+// the script there. It needs bash and kubectl.
+func TestReadmeCaller(t *testing.T) {
+	readme, err := os.ReadFile("../README.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, section, _ := strings.Cut(string(readme), "\n### Add a step of your own\n")
+	block := func(language string) string {
+		t.Helper()
+		_, rest, ok := strings.Cut(section, "\n```"+language+"\n")
+		text, after, end := strings.Cut(rest, "\n```\n")
+		if !ok || !end {
+			t.Fatalf("README.md has no %s block in the section", language)
+		}
+		section = after
+		return text + "\n"
+	}
+	direct, script, meta := block("cue"), block("bash"), block("cue")
+
+	client := serveShape(t)
+	putModule(t, client, "packages.holos.run/coredns", shaped(t, "coredns"))
+	// The meta-package has the form of packages/foundation-shoal, with one component.
+	dir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, "cue.mod"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	const deps = `language: version: "v0.17.1"
+deps: {
+	"packages.holos.run/package@v0": v: "v0.0.1"
+	"packages.holos.run/coredns@v0": v: "v0.0.1"
+`
+	writeFile(t, dir, "cue.mod/module.cue", `module: "packages.holos.run/foundation-shoal@v0"
+`+deps+"}\n")
+	writeFile(t, dir, "foundation-shoal.cue", `package foundation_shoal
+
+import "packages.holos.run/coredns"
+
+#Config: components: "coredns": coredns.#Component & {annotations: a: *"meta" | string}
+
+#MetaPackage: {
+	config: #Config
+	config: components: [string]: "buildContext": buildContext
+	buildContext: {...}
+	taskSets: {for Name, C in config.components {(Name): C.taskSet}}
+}
+`)
+	putModule(t, client, "packages.holos.run/foundation-shoal", dir)
+
+	for _, test := range []struct{ name, site, taskSet string }{
+		{"direct", direct, "components.coredns.taskSet"},
+		{"through a meta-package", meta, "_foundation.taskSets.coredns"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			dir := t.TempDir()
+			if err := os.Mkdir(filepath.Join(dir, "cue.mod"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			writeFile(t, dir, "cue.mod/module.cue", `module: "example.com/site@v0"
+`+deps+`	"packages.holos.run/foundation-shoal@v0": v: "v0.0.1"
+}
+`)
+			writeFile(t, dir, "site.cue", test.site)
+			writeFile(t, dir, "taskset.cue", "package holos\n\ntaskSet: "+test.taskSet+"\n")
+			writeFile(t, dir, "label.sh", script)
+
+			// holos first loads the site without its tags.
+			if _, err := loadPackage(dir, nil); err != nil {
+				t.Errorf("the site stops holos before it gives the buildContext: %v", err)
+			}
+			inst := load.Instances([]string{"."}, &load.Config{Dir: dir, Tags: []string{`holos_build_context={"tempDir":"/build"}`}})[0]
+			if inst.Err != nil {
+				t.Fatal(cueError(inst.Err))
+			}
+			site := cuecontext.New().BuildInstance(inst)
+			files, err := runTasks(t, dir, site.LookupPath(cue.ParsePath("taskSet")))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(files) != 6 {
+				t.Errorf("the files are %q, want 6", slices.Sorted(maps.Keys(files)))
+			}
+			for name, b := range files {
+				if !strings.Contains(string(b), "example.com/step: \"yes\"") {
+					t.Errorf("%s has no label:\n%s", name, b)
+				}
+			}
+		})
 	}
 }
 
@@ -229,10 +470,14 @@ func TestKubectlSlice(t *testing.T) {
 import "packages.holos.run/package:shape"
 
 caller: (shape.#KubectlSlice & {input: "all.yaml", output: "files", buildContext: tempDir: "/build"}).task
+defaultOutput: (shape.#KubectlSlice & {input: "all.yaml", buildContext: tempDir: "/build"}).task.output
 `)
 	pkg, err := loadPackage(dir, nil)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if output, err := pkg.LookupPath(cue.ParsePath("defaultOutput")).String(); err != nil || output != "sliced" {
+		t.Errorf("the default output is %q, want sliced: %v", output, err)
 	}
 	got, err := pkg.LookupPath(cue.ParsePath("caller")).MarshalJSON()
 	if err != nil {

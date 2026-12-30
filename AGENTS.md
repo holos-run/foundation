@@ -16,7 +16,7 @@ package is and how a release is signed.
   nothing but cosign may run beside the key.
 - `packages/package/`: the shared module with the shape of a package, which a person
   wrote. It takes the place of `convert/component.cue` later. No package imports it yet,
-  so make a change of the tasks or the rules in both.
+  so change a rule that both have in both. A new field goes only here.
 - `packages/cluster-ca/`: a package that a person wrote. Its `component.cue` is a
   copy of `convert/component.cue`, so change both.
 - `packages/argo-cd-apps/`: a package that a person wrote too, with a copy of the same file.
@@ -61,7 +61,7 @@ package is and how a release is signed.
   site knows. Write a `tested` version only after `test/cluster.sh` of
   holos-run/shoal passed with it.
 - **Test with `go test ./...` and `go run ./cmd/holospkg check -all`,** with
-  `CUE_REGISTRY` as in README.md. A change of
+  `CUE_REGISTRY` as in README.md. The tests need `bash` and `kubectl`. A change of
   the converter or of its Helm or CUE version can change every package: convert
   them all again in the same pull request.
 - **A package made from upstream has upstream's license.** The converter sees to it.
