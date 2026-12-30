@@ -127,12 +127,13 @@ image, name the whole of it in the annotation `sidecar.istio.io/proxyImage`.
 
 Some packages have options, which a site turns on with a bool. An option sets several
 chart values that belong together, and it can change what no parameter can, such as the
-containers of a pod. All are off by default. Cilium has two:
+containers of a pod. All are off by default. Cilium has two, and `istio-cni` has one:
 
-| Option | What it is for |
-| --- | --- |
-| `talos` | Talos Linux, which mounts the cgroups itself and refuses the kernel capability `SYS_MODULE`, which Cilium asks for |
-| `l2Announcements` | a network that takes no routes from the cluster: Cilium answers ARP for the addresses of `LoadBalancer` Services |
+| Package | Option | What it is for |
+| --- | --- | --- |
+| `cilium` | `talos` | Talos Linux, which mounts the cgroups itself and refuses the kernel capability `SYS_MODULE`, which Cilium asks for |
+| `cilium` | `l2Announcements` | a network that takes no routes from the cluster: Cilium answers ARP for the addresses of `LoadBalancer` Services |
+| `istio-cni` | `gke` | Google Kubernetes Engine, which keeps CNI plugins in another directory, and needs a `ResourceQuota` in the namespace of `istio-cni` and `ztunnel` |
 
 ```cue
 import "packages.holos.run/cilium"

@@ -13,3 +13,16 @@ helm:
   kubeVersion: v1.37.0
   values:
     profile: ambient
+  options:
+    gke:
+      description: |
+        The cluster runs on Google Kubernetes Engine (GKE). It runs CNI plugins from another
+        directory, and it lets pods with the priority system-node-critical, such as those
+        of istio-cni and ztunnel, into a namespace with a ResourceQuota alone.
+      values:
+        global:
+          platform: gke
+        # The platform alone leaves this to the version of the cluster, which holospkg does
+        # not know. Without "cni", the chart ignores the value.
+        cni:
+          cniBinDir: /home/kubernetes/bin
