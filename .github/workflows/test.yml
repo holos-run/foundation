@@ -20,7 +20,13 @@ jobs:
         with:
           go-version-file: go.mod
       - run: go vet ./...
-      - run: go test ./...
+      - run: go test -skip '^TestRelease' ./...
+      # A step of its own, so that the log shows the release that it compares with. No
+      # cached result, since a new release changes the answer.
+      - name: The shared module works as its newest release does
+        run: go test -v -count=1 -run '^TestRelease' ./convert
+        env:
+          CUE_REGISTRY: packages.holos.run=quay.io/holos-run
       - run: go run ./cmd/holospkg check -all
         env:
           CUE_REGISTRY: packages.holos.run=quay.io/holos-run

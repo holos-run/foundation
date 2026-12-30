@@ -16,7 +16,8 @@ package is and how a release is signed.
   nothing but cosign may run beside the key.
 - `packages/package/`: the shared module with the shape of a package, which a person
   wrote. It takes the place of `convert/component.cue` later. No package imports it yet,
-  so change a rule that both have in both. A new field goes only here.
+  so change a rule that both have in both. A new field goes only here. Its releases stay
+  compatible: see the rule below.
 - `packages/cluster-ca/`: a package that a person wrote. Its `component.cue` is a
   copy of `convert/component.cue`, so change both.
 - `packages/argo-cd-apps/`: a package that a person wrote too, with a copy of the same file.
@@ -60,8 +61,14 @@ package is and how a release is signed.
 - **A meta-package sets defaults and no fixed values**, and it leaves out what only a
   site knows. Write a `tested` version only after `test/cluster.sh` of
   holos-run/shoal passed with it.
+- **The shared module stays compatible.** A site gets one `v0` of it for all its packages. So
+  `v0` only gains optional fields, a changed default or a narrower type is a new major version,
+  and every boolean is `false` by default. The output stays the same, apart from a bug fix with
+  its exact difference in `convert/testdata/`. `TestReleaseInterface` and `TestReleaseOutput`
+  compare the module with its newest release, in the jobs `test` and `release`. See "What may
+  change in v0" in README.md.
 - **Test with `go test ./...` and `go run ./cmd/holospkg check -all`,** with
-  `CUE_REGISTRY` as in README.md. The tests need `bash` and `kubectl`. A change of
+  `CUE_REGISTRY` as in README.md. The tests need `bash`, `kubectl` and Quay.io. A change of
   the converter or of its Helm or CUE version can change every package: convert
   them all again in the same pull request.
 - **A package made from upstream has upstream's license.** The converter sees to it.
@@ -72,7 +79,8 @@ package is and how a release is signed.
 
 ## Commits and pull requests
 
-`main` takes changes by pull request only, and each must pass `dco / dco`. Sign
+`main` takes changes by pull request only, and each must pass `dco / dco` and
+`test`. Sign
 every commit with GPG and give it a DCO sign-off: `git commit -s -S`. Write the
 subject in the imperative, and say why in a wrapped body above the
 `Signed-off-by` trailer. Merge with a merge commit or a squash, which GitHub signs.
