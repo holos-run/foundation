@@ -90,13 +90,13 @@ site in a tag:
 ```cue
 import (
 	"encoding/json"
-	"packages.holos.run/coredns"
+	"packages.holos.run/cert-manager:cert_manager"
 )
 
 _buildContext: string @tag(holos_build_context)
 
-components: "coredns": coredns.#Component & {
-	patches: Deployment: "kube-system/coredns": spec: template: spec: hostNetwork: true
+components: "cert-manager": cert_manager.#Component & {
+	patches: Deployment: "cert-manager/cert-manager": spec: template: spec: priorityClassName: "system-cluster-critical"
 	slice:        true
 	buildContext: json.Unmarshal(_buildContext)
 }
@@ -375,8 +375,8 @@ _foundation: foundation_shoal.#MetaPackage & {
 ```
 
 A component there takes every field of its package, such as `config`,
-`annotationsFor`, `patches` and `slice`. For `slice`, give the `buildContext` to
-`#MetaPackage` once, beside `config`.
+`annotationsFor`, `patches` and `slice`. For `slice`, and for `patches` of a package made from the
+[shared shape](#the-shared-shape), give the `buildContext` to `#MetaPackage` once, beside `config`.
 CUE merges components by name, so a platform has one CoreDNS although both network
 packages ask for it. Settings that conflict stop the render. What a meta-package
 sets is a default, so a site can always set another value.
@@ -540,9 +540,10 @@ The converter also writes the license files of the package:
 package has in common: the fields that a site sets, the tasks, the patches and the rules that
 stop a render. Its releases are signed as those of a package are.
 
-Packages move to it one by one. **A new package uses it from the start.** The others still have a copy
-of [`convert/component.cue`](convert/component.cue) and stay as they are. A package that uses it has
-`packages.holos.run/package` in the `deps` of its `cue.mod/module.cue`.
+Packages move to it one by one, and `coredns` v0.4.0 is the first. **A new package uses it from the
+start.** The others still have a copy of [`convert/component.cue`](convert/component.cue) and stay as
+they are. A package that uses it has `packages.holos.run/package` in the `deps` of its
+`cue.mod/module.cue`.
 
 For a package that `holospkg` makes, the field `shape` in `package.yaml` is the switch. It has the
 version of the shared module:
@@ -586,6 +587,12 @@ site sets `patches`:
 Each kind refuses the field of the other. So while a site has both, it can't set `slice` or `noSlice`
 for all components at once.
 
+**When a package moves, a site without `patches` changes nothing,** unless it sets `slice`, which is
+refused with `field not allowed`. A site with `patches` changes this:
+
+- Take out `slice`. For one `resources.yaml` as before, set `noSlice: true`.
+- Without `noSlice`, give the `buildContext`, as in [One file for each object](#one-file-for-each-object).
+
 `sliceArgs` are part of a command that runs on the computer that renders. Put nothing in them that
 comes from outside the site.
 
@@ -602,7 +609,7 @@ that then gives other objects.
 A site can change every file of a package, or check it, before it is written. It sets
 `artifactProducer: "Caller"`. The package then applies the patches and runs `kubectl-slice` as
 always, but it stops at its intermediate files, and the site produces the artifacts. This needs a
-package made from the shared shape, and none is released yet.
+package made from the shared shape, such as `coredns` from v0.4.0 on.
 
 - The path of an intermediate file is the path of the artifact with `intermediate/` in front:
   `coredns/deployment-coredns.yaml` comes from `intermediate/coredns/deployment-coredns.yaml`. That
@@ -709,6 +716,8 @@ Within `v0`:
   less than before. A caller never has to set a new field. That holds for the fields of a site, for
   `parts`, and for the other definitions. An open struct, such as `buildContext`, takes every name
   already, so a new field there may not limit the value.
+- **The names `needs`, `argoCD` and `platform` are reserved for packages.** A package can add a field
+  with such a name to its `#Component`, so the module never defines one.
 - **Every boolean is `false` by default,** as the zero value in Go is. So the name of a field says
   what `true` turns on, such as `noSlice`.
 - **The same input gives the same output.** That is the files, and what a caller reads in
