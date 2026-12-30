@@ -117,7 +117,7 @@ func runCheck(ctx context.Context, args []string) error {
 			fmt.Printf("%s: it passes, and a person wrote it\n", filepath.Base(d))
 			continue
 		}
-		r, err := convert.Check(ctx, d)
+		r, err := convert.Check(ctx, d, nil)
 		if err == nil && r.Name != filepath.Base(d) {
 			err = fmt.Errorf("package.yaml names the package %s", r.Name)
 		}

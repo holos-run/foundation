@@ -8,6 +8,8 @@ name: test
     branches: [main]
 permissions:
   contents: read
+env:
+  CUE_REGISTRY: packages.holos.run=quay.io/holos-run # for the packages that import another
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -25,11 +27,7 @@ jobs:
       # cached result, since a new release changes the answer.
       - name: The shared module works as its newest release does
         run: go test -v -count=1 -run '^TestRelease' ./convert
-        env:
-          CUE_REGISTRY: packages.holos.run=quay.io/holos-run
       - run: go run ./cmd/holospkg check -all
-        env:
-          CUE_REGISTRY: packages.holos.run=quay.io/holos-run
 
   external-secrets:
     runs-on: ubuntu-latest

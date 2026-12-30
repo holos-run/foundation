@@ -42,7 +42,8 @@ components: "coredns": coredns.#Component & {
 - `patches` are strategic merge patches for what no parameter does, by kind and name
   as in `annotationsFor`.
 - `slice` and `buildContext` are for the files of a component with patches, as
-  described [below](#one-file-for-each-object).
+  described [below](#one-file-for-each-object). A package made from the
+  [shared shape](#the-shared-shape) has `noSlice` in place of `slice`.
 
 A required parameter has no default, since only the site knows the value. Without
 it, the render stops and names it. Cilium's `k8sServiceHost` is one.
@@ -73,7 +74,9 @@ A package writes one file for each object, with the name that
 [`kubectl-slice`](https://github.com/patrickdappollonio/kubectl-slice) gives it:
 `<component>/<kind>-<name>.yaml`, such as `coredns/deployment-coredns.yaml`. So the
 file names of a pull request say which objects changed. The package does this
-itself, and it runs neither Kustomize nor `kubectl-slice` unless the site asks for it:
+itself, and it runs neither Kustomize nor `kubectl-slice` unless the site asks for it. This is for
+a package with a copy of the shape, and [the shared shape](#the-shared-shape) has the
+difference for one that imports it:
 
 | The site sets | Tasks for the objects | Files |
 | --- | --- | --- |
@@ -476,7 +479,9 @@ go run ./cmd/holospkg check -all
 
 `check` converts each package again and refuses a generated file that someone
 edited. Every pull request runs it. It takes the digests of images from the package and
-doesn't ask a registry, so a tag that upstream moves changes nothing.
+doesn't ask their registries, so a tag that upstream moves changes nothing. `CUE_REGISTRY` is for
+the packages that import [the shared module](#the-shared-shape) or other packages. `convert` and
+the Go tests need it for them too.
 
 Several packages that have the same upstream version, such as Istio's four, can go
 in one run. Give the directories, and the digests in the same order, with commas
@@ -489,7 +494,8 @@ that renders.
 
 `check` also refuses any package, a meta-package included, that does not write
 [one file for each object](#one-file-for-each-object) with its defaults, or that names
-an image without a digest.
+an image without a digest. No package may set `slice`, `noSlice`, `sliceArgs` or `artifactProducer`
+to anything but its default, since those are for a site.
 
 [`test/external-secrets.sh`](test/external-secrets.sh) installs `external-secrets` from your clone
 on a new kind cluster, makes a Secret with a generated password, and removes the cluster. It takes
@@ -532,10 +538,26 @@ The converter also writes the license files of the package:
 
 `packages/package` is the CUE module `packages.holos.run/package`. It has the part that every
 package has in common: the fields that a site sets, the tasks, the patches and the rules that
-stop a render. Its releases are signed as those of a package are. No package uses it yet: each one
-still has a copy of [`convert/component.cue`](convert/component.cue).
+stop a render. Its releases are signed as those of a package are.
 
-A package made from it embeds the shape and gives it a name, a `#Config` and the objects:
+Packages move to it one by one. **A new package uses it from the start.** The others still have a copy
+of [`convert/component.cue`](convert/component.cue) and stay as they are. A package that uses it has
+`packages.holos.run/package` in the `deps` of its `cue.mod/module.cue`.
+
+For a package that `holospkg` makes, the field `shape` in `package.yaml` is the switch. It has the
+version of the shared module:
+
+```yaml
+module: packages.holos.run/demo@v0
+shape: v0.1.0
+```
+
+Then run `holospkg convert`. It writes the import and the dependency in place of the copy. To take a
+newer version of the shared module, change `shape` and convert again. That changes this package
+alone, but [a site can get a newer version](#what-may-change-in-v0) than its packages ask for.
+
+A package that a person writes imports the module itself, with the version in the `deps` of its
+`cue.mod/module.cue`. It embeds the shape and gives it a name, a `#Config` and the objects:
 
 ```cue
 import "packages.holos.run/package:shape"
@@ -548,16 +570,21 @@ import "packages.holos.run/package:shape"
 ```
 
 `package` is a keyword in CUE, so the CUE package has the name `shape`. `parts` is for the
-package alone, and a site never sets it.
+package alone, and a site never sets it. A package that adds fields of its own to `#Component`
+declares them in the same struct that embeds the shape. In another one, CUE refuses them.
 
 Such a package writes the same files as one with a copy. Its fields differ in one place, when a
 site sets `patches`:
 
 | | With a copy | With the shared shape |
 | --- | --- | --- |
+| `deps` in `cue.mod/module.cue` | none | `packages.holos.run/package` |
 | `patches` alone | one `resources.yaml` | one file for each object, and it needs the `buildContext` |
 | the other form | `slice: true` | `noSlice: true` |
 | more arguments for `kubectl-slice` | none | `sliceArgs` |
+
+Each kind refuses the field of the other. So while a site has both, it can't set `slice` or `noSlice`
+for all components at once.
 
 `sliceArgs` are part of a command that runs on the computer that renders. Put nothing in them that
 comes from outside the site.
@@ -566,7 +593,9 @@ comes from outside the site.
 `task` is the task. `#ContainerResources` merges the requests and limits of a container with
 those of upstream.
 
-`holospkg check` and `publish` only compile this module, since it has no objects.
+`holospkg check` and `publish` only compile this module, since it has no objects. They render each
+package that uses it a second time, with a caller that takes every file as it is, and refuse one
+that then gives other objects.
 
 ### Add a step of your own
 
@@ -727,6 +756,10 @@ in a `custom` block, which CUE ignores and `holos module check` reads:
 - `tested` has the version and the digest that ran together. Any other version in
   the range is a warning in a site.
 
+Once one of its components imports [the shared module](#the-shared-shape), the meta-package also
+needs `packages.holos.run/package@v0` in its `deps`, which `cue mod tidy` adds, and in `tested`, with
+the version and the digest. Without the second, `holos module check` stops its release.
+
 `holospkg check` renders a meta-package with its `#Example`, which sets what only a
 site knows. It looks for the components in `config.components`, or in `components`
 beside a `config` that has another shape. It takes a package from this repository when the content has the tested
@@ -828,9 +861,9 @@ git fetch origin && git tag -s coredns/v0.1.0 -m "coredns v0.1.0" origin/main &&
 
 The workflow [`release`](.github/workflows/release.yml) has two jobs:
 
-1. **`publish`** refuses a tag that is not on `main`. For a meta-package,
-   `holos module check` verifies that it pulls in what it tested, and that Holos
-   signed all of it. For the shared module, the tests of
+1. **`publish`** refuses a tag that is not on `main`. For a package with dependencies,
+   `holos module check` verifies that Holos signed all of them, and that a meta-package
+   pulls in what it tested. For the shared module, the tests of
    [What may change in v0](#what-may-change-in-v0) run again. Then `holospkg publish` checks and renders the package, and
    pushes it to Quay.io. It never replaces a version.
 2. **`sign`** runs on another machine, with cosign and the key and none of the code
