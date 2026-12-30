@@ -1,0 +1,3 @@
+#Component.annotationsFor is gone
+#Component.parts.resources.["Certificate"] is gone
+#Component.patches.Certificate is gone

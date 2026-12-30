@@ -25,12 +25,12 @@ var selectable = `
 		apiVersion: "networking.istio.io/v1", kind: "Gateway", metadata: {name: "g", namespace: "a"}}
 	"networking.istio.io/v1/Gateway": "a/other": {
 		apiVersion: "networking.istio.io/v1", kind: "Gateway", metadata: {name: "other", namespace: "a"}}
-	Role: "a-b/c": {apiVersion: "rbac.authorization.k8s.io/v1", kind: "Role", metadata: {name: "c", namespace: "a-b"}}
-	Role: "a/b-c": {apiVersion: "rbac.authorization.k8s.io/v1", kind: "Role", metadata: {name: "b-c", namespace: "a"}}
-	Role: "a/c": {apiVersion: "rbac.authorization.k8s.io/v1", kind: "Role", metadata: {name: "c", namespace: "a"}}
-	Deployment: "a/web": {apiVersion: "apps/v1", kind: "Deployment", metadata: {name: "web", namespace: "a", labels: tier: "web"}
+	"rbac.authorization.k8s.io/v1/Role": "a-b/c": {apiVersion: "rbac.authorization.k8s.io/v1", kind: "Role", metadata: {name: "c", namespace: "a-b"}}
+	"rbac.authorization.k8s.io/v1/Role": "a/b-c": {apiVersion: "rbac.authorization.k8s.io/v1", kind: "Role", metadata: {name: "b-c", namespace: "a"}}
+	"rbac.authorization.k8s.io/v1/Role": "a/c": {apiVersion: "rbac.authorization.k8s.io/v1", kind: "Role", metadata: {name: "c", namespace: "a"}}
+	"apps/v1/Deployment": "a/web": {apiVersion: "apps/v1", kind: "Deployment", metadata: {name: "web", namespace: "a", labels: tier: "web"}
 		spec: {replicas: 2, template: spec: containers: [{name: "web", image: "web:1@sha256:` + strings.Repeat("0", 64) + `"}]}}
-	Namespace: a: {apiVersion: "v1", kind: "Namespace", metadata: {name: "a", annotations: null, labels: null}}
+	"v1/Namespace": a: {apiVersion: "v1", kind: "Namespace", metadata: {name: "a", annotations: null, labels: null}}
 `
 
 const (
@@ -86,29 +86,22 @@ func TestSelect(t *testing.T) {
 	all := []string{deployment, k8sGateway, istioGateway, istioOther, everyRole + "a-b/c", everyRole + "a/b-c", everyRole + "a/c", namespace}
 	for _, test := range []struct {
 		name, keys string
-		short      bool // The kind alone is not for constraints.
 		want       []string
 	}{
-		{"an exact key", `"networking.istio.io/v1/Gateway": "a/g"`, false, []string{istioGateway}},
-		{"the core group", `"v1/Namespace": "a"`, false, []string{namespace}},
-		{"the kind alone", `Deployment: "a/web"`, true, []string{deployment}},
-		{"the kind alone and a pattern for the name", `Gateway: [_]`, true, []string{k8sGateway, istioGateway, istioOther}},
-		{"the kind alone where the name tells two apart", `Gateway: "a/other"`, true, []string{istioOther}},
-		{"a pattern for the kind", `[=~"^networking\\.istio\\.io/[^/]+/Gateway$"]: [_]`, false, []string{istioGateway, istioOther}},
-		{"a pattern for the kind alone", `[=~"^Gateway$"]: "a/g"`, true, []string{k8sGateway, istioGateway}},
-		{"a pattern for the namespace", `[_]: [=~"^a-b/"]`, false, []string{everyRole + "a-b/c"}},
-		{"every object", `[_]: [_]`, false, all},
-		{"a pattern that fits none", `[=~"^batch/v1/"]: [_]`, false, nil},
-		{"an optional key that fits none", `"batch/v1/Job"?: [_]`, false, nil},
+		{"an exact key", `"networking.istio.io/v1/Gateway": "a/g"`, []string{istioGateway}},
+		{"the core group", `"v1/Namespace": "a"`, []string{namespace}},
+		{"a pattern for the version", `[=~"^networking\\.istio\\.io/[^/]+/Gateway$"]: [_]`, []string{istioGateway, istioOther}},
+		{"a pattern for the group", `[=~"/Gateway$"]: "a/g"`, []string{k8sGateway, istioGateway}},
+		{"a pattern for the namespace", `[_]: [=~"^a-b/"]`, []string{everyRole + "a-b/c"}},
+		{"every object", `[_]: [_]`, all},
+		{"a pattern that fits none", `[=~"^batch/v1/"]: [_]`, nil},
+		{"a pattern that is a kind alone", `["Deployment"]: [_]`, nil},
+		{"an optional key that fits none", `"batch/v1/Job"?: [_]`, nil},
 	} {
 		for field, value := range map[string]struct{ value, in string }{
-			"annotationsFor": {`"example.com/a": "b"`, "annotations"},
-			"patches":        {`metadata: annotations: "example.com/a": "b"`, "annotations"},
-			"constraints":    {`metadata: labels: "example.com/a": "b"`, "labels"},
+			"patches":     {`metadata: annotations: "example.com/a": "b"`, "annotations"},
+			"constraints": {`metadata: labels: "example.com/a": "b"`, "labels"},
 		} {
-			if field == "constraints" && test.short {
-				continue
-			}
 			t.Run(field+" with "+test.name, func(t *testing.T) {
 				objs, err := renderPackage(t, dir, field+": "+test.keys+": "+value.value+buildContext)
 				if err != nil {
@@ -129,26 +122,85 @@ func TestSelect(t *testing.T) {
 func TestSelectUnifies(t *testing.T) {
 	serveShape(t)
 	dir := selectPackage(t, selectable)
-	// A site sets the full key over the default of a meta-package under the kind alone.
 	objs, err := renderPackage(t, dir, `
-		annotationsFor: Deployment: "a/web": wave:             *"-10" | string
-		annotationsFor: "apps/v1/Deployment": "a/web": wave:   "5"
-		annotationsFor: [_]: [_]: every:                       "yes"
-		patches: Deployment: "a/web": spec: paused:            true
-		patches: "apps/v1/Deployment": "a/web": spec: replicas: 3
+		constraints: [=~"/Deployment$"]: [_]: metadata: annotations: wave:        *"-10" | string
+		constraints: "apps/v1/Deployment": "a/web": metadata: annotations: wave: "5"
+		patches: [=~"/Deployment$"]: [_]: spec: paused:                           true
+		patches: "apps/v1/Deployment": "a/web": spec: replicas:                   3
 	`+strings.TrimPrefix(buildContext, ", "))
 	if err != nil {
 		t.Fatal(err)
 	}
 	web := objs["apps/v1/Deployment"]["a/web"]
-	for path, want := range map[string]any{"metadata.annotations.wave": "5", "metadata.annotations.every": "yes", "spec.paused": true, "spec.replicas": int64(3)} {
+	for path, want := range map[string]any{"metadata.annotations.wave": "5", "spec.paused": true, "spec.replicas": int64(3)} {
 		if got := get(t, web, path); got != want {
 			t.Errorf("%s is %v, want %v", path, got, want)
 		}
 	}
-	for _, field := range []string{"annotationsFor", "patches"} {
-		_, err := renderPackage(t, dir, field+`: {Deployment: "a/web": {a: "1"}, "apps/v1/Deployment": "a/web": {a: "2"}}`+buildContext)
+	for _, field := range []string{"constraints", "patches"} {
+		_, err := renderPackage(t, dir, field+`: {[_]: "a/web": {a: "1"}, "apps/v1/Deployment": "a/web": {a: "2"}}`+buildContext)
 		wantError(t, err, "conflicting values")
+	}
+}
+
+// TestAnnotations has the annotations of a component beside those of the package and of
+// constraints.
+func TestAnnotations(t *testing.T) {
+	serveShape(t)
+	dir := selectPackage(t, `
+		"v1/Namespace": {
+			own: {apiVersion:   "v1", kind: "Namespace", metadata: {name: "own", annotations: wave: "0"}}
+			none: {apiVersion:  "v1", kind: "Namespace", metadata: name: "none"}
+			"null": {apiVersion: "v1", kind: "Namespace", metadata: {name: "null", annotations: null}}
+		}
+	`)
+	// What a meta-package sets.
+	const defaults = `annotations: wave: string | *"-30", constraints: "v1/Namespace": none: metadata: annotations: wave: string | *"-10"`
+	for _, test := range []struct{ name, fields, own, none, null string }{
+		{"no annotations", `{}`, "0", "", ""},
+		{"annotations", `annotations: wave: "1"`, "0", "1", "1"},
+		{"a constraint wins", `annotations: wave: "1", constraints: "v1/Namespace": [!="own"]: metadata: annotations: wave: "2"`, "0", "2", "2"},
+		{"a constraint alone", `constraints: "v1/Namespace": "null": metadata: annotations: wave: "2"`, "0", "", "2"},
+		{"a constraint that only checks", `annotations: wave: "1", constraints: [_]: [_]: metadata: annotations: wave: =~"^[0-9]$"`, "0", "1", "1"},
+		{"a constraint with a choice", `annotations: wave: "1", constraints: [_]: [_]: metadata: annotations: wave: "0" | "1"`, "0", "1", "1"},
+		{"a constraint that takes any", `annotations: wave: "1", constraints: [_]: [_]: metadata: annotations: wave: _`, "0", "1", "1"},
+		{"a constraint that needs one", `annotations: wave: "1", constraints: [_]: [_]: metadata: {annotations: {wave!: string, ...}, ...}`, "0", "1", "1"},
+		{"a constraint with a default", `annotations: wave: "1", constraints: [_]: [_]: metadata: annotations: wave: string | *"2"`, "0", "2", "2"},
+		{"the defaults of a meta-package", defaults, "0", "-10", "-30"},
+		{"a site changes that of one object", defaults + `, constraints: "v1/Namespace": none: metadata: annotations: wave: "-5"`, "0", "-5", "-30"},
+		{"a site changes that of the component", defaults + `, annotations: wave: "-7"`, "0", "-10", "-7"},
+	} {
+		objs, err := renderPackage(t, dir, test.fields)
+		if err != nil {
+			t.Errorf("%s: %v", test.name, err)
+			continue
+		}
+		for name, want := range map[string]string{"own": test.own, "none": test.none, "null": test.null} {
+			annotations, _ := get(t, objs["v1/Namespace"][name], "metadata").(map[string]any)["annotations"].(map[string]any)
+			if got, _ := annotations["wave"].(string); got != want {
+				t.Errorf("%s: %s has the wave %q, want %q", test.name, name, got, want)
+			}
+		}
+	}
+
+	for _, test := range []struct{ fields, want string }{
+		{`constraints: "v1/Namespace": own: metadata: annotations: wave: "1"`, `"v1_Namespace_own.yaml".object.metadata.annotations.wave: conflicting values`},
+		{`annotations: wave: "a", constraints: [_]: [_]: metadata: annotations: wave: =~"^[0-9]$"`, "wave: invalid value"},
+		{`constraints: "v1/Namespace": none: metadata: annotations: wave: 5`, "wave: conflicting values"},
+		{`constraints: "v1/Namespace": "null": metadata: annotations: wave: 5`, "wave: conflicting values"},
+		{`constraints: "v1/Namespace": none: metadata: labels: on: true`, "on: conflicting values"},
+		{`annotations: wave: "1", constraints: [_]: [_]: metadata: namespace!: string`, "namespace: field is required but not present"},
+	} {
+		_, err := renderPackage(t, dir, test.fields)
+		wantError(t, err, test.want)
+	}
+	// Only a patch replaces an annotation of the package.
+	objs, err := renderPackage(t, dir, `patches: "v1/Namespace": own: metadata: annotations: wave: "1"`+buildContext)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := get(t, objs["v1/Namespace"]["own"], "metadata.annotations.wave"); got != "1" {
+		t.Errorf("with a patch the wave is %v, want 1", got)
 	}
 }
 
@@ -170,7 +222,7 @@ func TestSelectFiles(t *testing.T) {
 		"demo/rbac.authorization.k8s.io_v1_Role_a_c.yaml",
 		"demo/v1_Namespace_a.yaml",
 	}
-	for _, fields := range []string{`{}`, patch + buildContext, `annotationsFor: [_]: [_]: a: "b"`, callerCopies, patch + ", " + callerCopies} {
+	for _, fields := range []string{`{}`, patch + buildContext, `annotations: a: "b"`, callerCopies, patch + ", " + callerCopies} {
 		files, err := renderFiles(t, dir, fields)
 		if err != nil {
 			t.Fatal(err)
@@ -208,28 +260,26 @@ func TestSelectFiles(t *testing.T) {
 func TestSelectRefuses(t *testing.T) {
 	serveShape(t)
 	dir := selectPackage(t, selectable)
-	const both = "gateway.networking.k8s.io/v1/Gateway, networking.istio.io/v1/Gateway"
-	value := map[string]string{"annotationsFor": `a: "b"`, "patches": `a: "b"`, "constraints": `a: "b"`}
-	for _, test := range []struct{ field, keys, want string }{
-		{"annotationsFor", `Gateway: "a/g"`, "annotationsFor: the package has more than one Gateway a/g: use one of " + both},
-		{"patches", `Gateway: "a/g"`, "patches: the package has more than one Gateway a/g: use one of " + both},
-		{"annotationsFor", `"apps/v2/Deployment": "a/web"`, "annotationsFor: the package has no apps/v2/Deployment a/web"},
-		{"patches", `"apps/v1/Deployment": "web"`, "patches: the package has no apps/v1/Deployment web"},
-		{"constraints", `"apps/v1/Deployment": "web"`, "constraints: the package has no apps/v1/Deployment web"},
-		{"annotationsFor", `Deploymnt: [_]`, "annotationsFor: the package has no Deploymnt"},
-		{"patches", `Deploymnt: [_]`, "patches: the package has no Deploymnt"},
-		{"constraints", `"apps/v2/Deployment": [_]`, "constraints: the package has no apps/v2/Deployment"},
-		{"constraints", `Deployment: [_]`, "constraints: Deployment is not <apiVersion>/<kind>, such as apps/v1/Deployment"},
-	} {
-		_, err := renderPackage(t, dir, test.field+": "+test.keys+": {"+value[test.field]+"}"+buildContext)
-		wantError(t, err, test.want)
+	const notFull = " is not <apiVersion>/<kind>, such as apps/v1/Deployment"
+	for _, field := range []string{"patches", "constraints"} {
+		for _, test := range []struct{ keys, want string }{
+			{`"apps/v1/Deployment": "web"`, ": the package has no apps/v1/Deployment web"},
+			{`"apps/v2/Deployment": "a/web"`, ": the package has no apps/v2/Deployment a/web"},
+			{`"apps/v2/Deployment": [_]`, ": the package has no apps/v2/Deployment"},
+			{`Deployment: "a/web"`, ": Deployment" + notFull},
+			{`Deployment: [_]`, ": Deployment" + notFull},
+			{`Deploymnt: "a/web"`, ": Deploymnt" + notFull},
+		} {
+			_, err := renderPackage(t, dir, field+": "+test.keys+`: {a: "b"}`+buildContext)
+			wantError(t, err, field+test.want)
+		}
 	}
 
 	// What a package has can break a rule too.
 	const gateway = `apiVersion: "networking.istio.io/v1", kind: "Gateway", metadata: {name: "g", namespace: "a"}`
 	for _, test := range []struct{ resources, want string }{
-		{`Gateway: "a/x": {` + gateway + `}`, "parts.resources: Gateway a/x has the object networking.istio.io/v1/Gateway a/g"},
-		{`Gateway: g: {` + gateway + `}`, "parts.resources: Gateway g has the object networking.istio.io/v1/Gateway a/g"},
+		{`Gateway: "a/g": {` + gateway + `}`, "parts.resources: Gateway a/g has the object networking.istio.io/v1/Gateway a/g"},
+		{`"networking.istio.io/v1/Gateway": g: {` + gateway + `}`, "parts.resources: networking.istio.io/v1/Gateway g has the object networking.istio.io/v1/Gateway a/g"},
 		{`"gateway.networking.k8s.io/v1/Gateway": "a/g": {` + gateway + `}`,
 			"parts.resources: gateway.networking.k8s.io/v1/Gateway a/g has the object networking.istio.io/v1/Gateway a/g"},
 		{`Gateway: "a/g": {` + gateway + `}, "networking.istio.io/v1/Gateway": "a/g": {` + gateway + `}`, "conflicting values"},
@@ -249,21 +299,25 @@ func TestSelectCertificate(t *testing.T) {
 	}
 	const good, rsa = `algorithm: "ECDSA", size: 384`, `algorithm: "RSA", size: 4096`
 	for _, version := range []string{"cert-manager.io/v1", "cert-manager.io/v1alpha2"} {
-		full := version + "/Certificate"
-		for _, key := range []string{"Certificate", full} {
-			dir := selectPackage(t, certificate(key, version, good))
-			for _, fields := range []string{`{}`, `patches: "` + full + `": "a/c": spec: privateKey: size: 384` + buildContext} {
-				if _, err := renderPackage(t, dir, fields); err != nil {
-					t.Errorf("%s as %s with %s: %v", version, key, fields, err)
-				}
+		key := version + "/Certificate"
+		dir := selectPackage(t, certificate(key, version, good))
+		for _, fields := range []string{`{}`, `patches: "` + key + `": "a/c": spec: privateKey: size: 384` + buildContext} {
+			if _, err := renderPackage(t, dir, fields); err != nil {
+				t.Errorf("%s with %s: %v", version, fields, err)
 			}
-			for _, keys := range []string{`Certificate: "a/c"`, `"` + full + `": "a/c"`, `[_]: [_]`, `[=~"Certificate$"]: "a/c"`} {
-				_, err := renderPackage(t, dir, `patches: `+keys+`: spec: privateKey: algorithm: "RSA"`+buildContext)
+		}
+		for _, keys := range []string{`"` + key + `": "a/c"`, `[_]: [_]`, `[=~"/Certificate$"]: "a/c"`} {
+			for _, wrong := range []string{`algorithm: "RSA"`, `size: 256`} {
+				_, err := renderPackage(t, dir, `patches: `+keys+`: spec: privateKey: `+wrong+buildContext)
 				wantError(t, err, "conflicting values")
 			}
-			wantError(t, Render(selectPackage(t, certificate(key, version, rsa)), nil), "conflicting values")
-			wantError(t, Render(selectPackage(t, certificate(key, version, "")), nil), "field is required but not present")
+			for _, wrong := range []string{`{"$patch": "replace", secretName: "s"}`, `privateKey: "$patch": "delete"`} {
+				_, err := renderPackage(t, dir, `patches: `+keys+`: spec: `+wrong+buildContext)
+				wantError(t, err, "a patch cannot take the key away")
+			}
 		}
+		wantError(t, Render(selectPackage(t, certificate(key, version, rsa)), nil), "conflicting values")
+		wantError(t, Render(selectPackage(t, certificate(key, version, "")), nil), "field is required but not present")
 	}
 	// Another group can have a kind of the same name.
 	if _, err := renderPackage(t, selectPackage(t, certificate("example.com/v1/Certificate", "example.com/v1", rsa)), `{}`); err != nil {

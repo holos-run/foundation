@@ -392,6 +392,9 @@ func Render(dir string, registry modconfig.Registry) error {
 		if err := checkSiteFields(c); err != nil {
 			return err
 		}
+		if err := checkNoConstraints(c); err != nil {
+			return err
+		}
 		if _, err := resources(c); err != nil {
 			return err
 		}
@@ -425,6 +428,9 @@ func renderMetaPackage(meta, example cue.Value) error {
 	}
 	for components.Next() {
 		if err := checkSiteFields(components.Value()); err != nil {
+			return fmt.Errorf("%s: %w", components.Selector(), err)
+		}
+		if err := checkDefaultConstraints(components.Value()); err != nil {
 			return fmt.Errorf("%s: %w", components.Selector(), err)
 		}
 		if err := checkCaller(components.Value()); err != nil {

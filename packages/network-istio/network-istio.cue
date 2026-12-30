@@ -16,7 +16,7 @@ import (
 )
 
 // #Config has each component by its name. A component is the #Component of its
-// package, so it takes every field of it, such as config, annotationsFor and patches.
+// package, so it takes every field of it, such as config, constraints and patches.
 //
 // Every value here is a default, so a site can set another one.
 #Config: components: {

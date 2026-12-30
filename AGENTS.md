@@ -15,7 +15,7 @@ package is and how a release is signed.
 - `release/`: the script that signs and verifies with cosign. It is not Go, since
   nothing but cosign may run beside the key.
 - `packages/package/`: the shared module with the shape of a package, which a person
-  wrote. Its releases stay compatible: see the rule below.
+  wrote. A release in `v0` may break a site: see the rule below.
 - `packages/cluster-ca/`, `packages/argo-cd-apps/`: packages that a person wrote. Each imports
   the shared module in its `component.cue`.
 - `packages/network-cilium/resources/`: the component `cilium-resources`, which a
@@ -48,8 +48,9 @@ package is and how a release is signed.
   can open a pull request here.
 - **A package writes one file for each object**, named by the object's keys, and
   its defaults run no Kustomize and no `kubectl-slice`. So set the defaults of a
-  meta-package with parameters, `annotations` and `annotationsFor`, never with `patches`.
-  Only a site sets `patches`, `constraints`, `noSlice`, `sliceArgs` and `artifactProducer`.
+  meta-package with parameters, `annotations` and `constraints`, never with `patches`.
+  Only a site sets `patches`, `noSlice`, `sliceArgs` and `artifactProducer`, and only a site or a
+  meta-package `constraints`.
   `holospkg check` and `publish` refuse any other package: fix the package, not the check.
   See "One file for each object" in README.md.
 - **An object has two keys,** `<apiVersion>/<kind>` and `<namespace>/<name>`, in Go, in CUE and in
@@ -64,12 +65,13 @@ package is and how a release is signed.
 - **A meta-package sets defaults and no fixed values**, and it leaves out what only a
   site knows. Write a `tested` version only after `test/cluster.sh` of
   holos-run/shoal passed with it.
-- **The shared module stays compatible.** A site gets one `v0` of it for all its packages. So
-  `v0` only gains optional fields, a changed default or a narrower type is a new major version,
-  and every boolean is `false` by default. The output stays the same, apart from a bug fix with
-  its exact difference in `convert/testdata/`. `TestReleaseInterface` and `TestReleaseOutput`
-  compare the module with its newest release, in the jobs `test` and `release`. See "What may
-  change in v0" in README.md.
+- **`v0` may break a site, and never silently.** Within `v0` any field, default, name or output of
+  the shared module or of a package may change in a new minor version, since we still look for the
+  right shape. A patch version breaks nothing. The pull request shows the break, and the release notes
+  give the old form, the new form and what a site changes. For the shared module,
+  `TestReleaseInterface` and `TestReleaseOutput` compare it with its newest release and ask for the
+  exact difference in `convert/testdata/`. From `v1` on, a break needs a new major version. Every
+  boolean is `false` by default. See "What may change in v0" in README.md.
 - **Test with `go test ./...` and `go run ./cmd/holospkg check -all`,** with
   `CUE_REGISTRY` as in README.md for both. The tests need `bash`, `kubectl` and Quay.io. A change of
   the converter or of its Helm or CUE version can change every package: convert

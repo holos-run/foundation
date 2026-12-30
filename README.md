@@ -36,10 +36,9 @@ components: "coredns": coredns.#Component & {
   Images, requests, limits, replicas, node selectors and tolerations are there by
   rule, by the [two keys](#workloads) of the workload and the name of the container. A
   request or limit of `null` leaves it out.
-- `annotations` go on every object that does not set them itself.
-- `annotationsFor` go on the objects that you [select](#select-an-object), and win over all others.
-- `constraints` add fields to the objects that you select, such as labels, and
-  [check](#constraints) what the package sets.
+- `annotations` go on every object that has no value for them.
+- `constraints` add fields to the objects that you [select](#select-an-object), such as an
+  annotation or a label, and [check](#constraints) what the package sets.
 - `patches` are strategic merge patches for what no parameter does, on the objects that you select.
 - `buildContext` and `noSlice` are for the files of a component with patches, as
   described [below](#one-file-for-each-object).
@@ -69,8 +68,8 @@ none, stops the render.
 
 ### Select an object
 
-`annotationsFor`, `patches`, `constraints` and [`config: workloads`](#workloads) select an object by
-two keys. The platform policies that are planned for holos v1beta1 have the same two.
+`constraints`, `patches` and [`config: workloads`](#workloads) select an object by two keys. The
+platform policies that are planned for holos v1beta1 have the same two.
 
 | Key | Form | Examples |
 | --- | --- | --- |
@@ -79,19 +78,19 @@ two keys. The platform policies that are planned for holos v1beta1 have the same
 
 ```cue
 components: "coredns": coredns.#Component & {
-	annotationsFor: "v1/Service": "kube-system/kube-dns": "example.com/owner": "net"
-	annotationsFor: [=~"^rbac\\.authorization\\.k8s\\.io/"]: [_]: "example.com/owner": "security"
+	constraints: "v1/Service": "kube-system/kube-dns": metadata: annotations: "example.com/owner": "net"
+	constraints: [=~"^rbac\\.authorization\\.k8s\\.io/"]: [_]: metadata: annotations: "example.com/owner": "security"
 }
 ```
 
 - **A key selects one object, and a CUE pattern each object that it matches.** `[_]` matches every
   key. Start a pattern with `^` and end it with `$`, since CUE matches anywhere in the key:
   `[=~"^networking\\.istio\\.io/[^/]+/Gateway$"]` is Istio's `Gateway` in every version.
-- **The kind alone is a short form** in `annotationsFor` and `patches`, such as `Deployment`. It
-  selects that kind in every group and version. When it fits two objects with one name, such as the
-  `Gateway` of Istio and that of the Gateway API, the render stops and names the full keys.
+- **The kind alone, such as `Certificate`, is no key.** The render stops, and the error shows the
+  form. But a pattern of the kind alone, `["Certificate"]`, selects nothing and gives no error, so
+  write `[=~"/Certificate$"]`.
 - **CUE unifies the settings of an object,** whichever keys they are under. So a site can override
-  the default of a meta-package with the full key or with the short one.
+  the default of a meta-package with the exact key or with a pattern.
 - **A key that is no pattern has to select an object,** or the render stops. That holds for a kind
   without a name under it too. A pattern may select nothing, and nothing tells you, since CUE does
   not show a pattern to the package. An optional key, such as `"v1/Secret"?`, may select nothing too.
@@ -116,8 +115,7 @@ components: "coredns": coredns.#Component & {
 
 - **A constraint cannot change a value that upstream has,** such as the replicas. Another value stops
   the render.
-- **It takes the full keys alone.** The kind alone and a misspelled name stop the render with
-  `field not allowed`.
+- **A misspelled key stops the render** with `field not allowed`, and so does the kind alone.
 - **A pattern sets each workload that it matches,** and nothing when it matches none:
   `config: workloads: [=~"/Deployment$"]: [_]: replicas: 2`. The render stops when one of them does not
   have the setting, such as the replicas of a `DaemonSet`, or a container that the pattern names.
@@ -145,11 +143,20 @@ components: "coredns": coredns.#Component & {
 ```
 
 - **It never overrides.** A value that differs from the package's stops the render, and the error
-  names the object and the field. To override, use `config`, `annotationsFor` or `patches`.
+  names the object and the field. To override, use `config` or `patches`.
 - **It cannot add to a list,** such as a container. That is a patch.
-- **It sees the objects after the annotations and before the patches,** so a patch can undo what it
-  checked. A check of what is written is for a platform policy.
-- **The kind is always `<apiVersion>/<kind>`.** The kind alone stops the render.
+- **It wins over `annotations`,** which fill in what neither the object nor its constraint has. So one
+  object can have an annotation other than that of its component:
+
+  ```cue
+  annotations: "argocd.argoproj.io/sync-wave": "-5"
+  constraints: "v1/Service": "kube-system/kube-dns": metadata: annotations: "argocd.argoproj.io/sync-wave": "-4"
+  ```
+
+  A constraint that takes the annotation from another field of the object, such as `"wave-\(name)"`, needs
+  a component without that annotation in `annotations`, or the render stops.
+- **It checks the annotations too, and not the patches,** so a patch can undo what it checked. A check
+  of what is written is for a platform policy.
 - **Give each supported version of a kind a constraint of its own,** optional, since a package can
   move to another version. A field that a version forbids gets a value of another type that says why.
   The error of `_|_` would not name the object:
@@ -162,8 +169,8 @@ components: "coredns": coredns.#Component & {
   ```
 
 - `annotations: null` and `labels: null` in an object of upstream count as absent.
-- **They are for a site.** A meta-package sets none, since a site could not take one back. To set them
-  for all components of a meta-package at once:
+- **They are for a site.** A meta-package sets them [only as defaults](#change-a-meta-package), so a
+  site can set another value. To set constraints for all components of a meta-package at once:
   `_foundation: config: components: [string]: constraints: {...}`.
 
 **The same rules fit a platform policy.** Its design gives a policy the rendered objects as
@@ -211,7 +218,7 @@ import (
 _buildContext: string @tag(holos_build_context)
 
 components: "cert-manager": cert_manager.#Component & {
-	patches: Deployment: "cert-manager/cert-manager": spec: template: spec: priorityClassName: "system-cluster-critical"
+	patches: "apps/v1/Deployment": "cert-manager/cert-manager": spec: template: spec: priorityClassName: "system-cluster-critical"
 	buildContext: json.Unmarshal(_buildContext)
 }
 ```
@@ -293,8 +300,9 @@ components: "ceph-csi-rbd": ceph_csi_rbd.#Component & {
   the user reach both pools for as long as there are any.
 - The driver takes port 8080 on each node for its metrics. Set another one with
   `config: values: nodeplugin: httpMetrics: containerPort`.
-- To make another class the default one, set
-  `annotationsFor: StorageClass: "ceph-rbd": "storageclass.kubernetes.io/is-default-class": "false"`.
+- To make another class the default one, patch this one, since a constraint cannot change what the
+  package sets:
+  `patches: "storage.k8s.io/v1/StorageClass": "ceph-rbd": metadata: annotations: "storageclass.kubernetes.io/is-default-class": "false"`.
 - It has no snapshots. The container that makes them is left out, since it needs the types
   of the snapshot controller.
 
@@ -487,7 +495,7 @@ _foundation: foundation_shoal.#MetaPackage & {
 ```
 
 A component there takes every field of its package, such as `config`,
-`annotationsFor`, `patches` and `artifactProducer`. For `patches`, give the `buildContext` to
+`constraints`, `patches` and `artifactProducer`. For `patches`, give the `buildContext` to
 `#MetaPackage` once, beside `config`.
 CUE merges components by name, so a platform has one CoreDNS although both network
 packages ask for it. Settings that conflict stop the render. What a meta-package
@@ -504,6 +512,11 @@ delete the old files of your render. Then:
 - **`config: workloads` takes full keys only,** such as `"apps/v1/Deployment": "kube-system/coredns"`.
 - **`cue.mod/holos.keys` needs a line for `packages.holos.run/package`** when it names single
   packages. [Verify a package](#verify-a-package) has the key.
+
+v0.5.0 takes v0.3.0 of the shared shape, which [breaks some sites](#what-may-change-in-v0). Take both
+in one change with `cue mod get packages.holos.run/foundation-shoal@v0.5.0`. A site that gets v0.3.0 of
+the shared shape with an older meta-package does not render, since `network-cilium` before v0.5.0 sets
+`annotationsFor`.
 
 `cilium-resources` has what a cluster needs from Cilium after Cilium runs. A person wrote
 it, in [`packages/network-cilium/resources`](packages/network-cilium/resources):
@@ -627,7 +640,8 @@ that renders.
 `check` also refuses any package, a meta-package included, that does not write
 [one file for each object](#one-file-for-each-object) with its defaults, or that names
 an image without a digest. No package may set `noSlice`, `sliceArgs`, `artifactProducer` or
-`constraints` to anything but its default, since those are for a site.
+`constraints` to anything but its default, since those are for a site. Only a meta-package may give
+`constraints` [defaults](#change-a-meta-package).
 
 [`test/external-secrets.sh`](test/external-secrets.sh) installs `external-secrets` from your clone
 on a new kind cluster, makes a Secret with a generated password, and removes the cluster. It takes
@@ -686,7 +700,7 @@ shape: v0.2.0
 `holospkg convert` writes the import and the dependency. To take a newer version of the shared
 module, change `shape` and convert again. That changes this package alone, but
 [a site can get a newer version](#what-may-change-in-v0) than its packages ask for. A site asks for
-one itself with `cue mod get packages.holos.run/package@v0.2.0`.
+one itself with `cue mod get packages.holos.run/package@v0.3.0`.
 
 A package that a person writes imports the module itself, with the version in the `deps` of its
 `cue.mod/module.cue`. It embeds the shape and gives it a name, a `#Config` and the objects:
@@ -701,8 +715,8 @@ import "packages.holos.run/package:shape"
 }
 ```
 
-`resources` has the objects by the [two keys](#select-an-object). The kind alone is enough, unless the
-package has one kind from two groups. The render stops when a key does not fit its object.
+`resources` has the objects by the [two keys](#select-an-object). The render stops when a key does not
+fit its object.
 
 `package` is a keyword in CUE, so the CUE package has the name `shape`. `parts` is for the
 package alone, and a site never sets it. A package that adds fields of its own to `#Component`
@@ -824,52 +838,64 @@ flag that names a file or a directory. With `"Caller"` they can, and then the pa
 
 ### What may change in v0
 
-CUE takes one `v0` of the shared module for a whole site, the highest that any of its packages asks
-for. So a release can change what every package of a site renders, although no package changed.
-Within `v0`:
+**Within `v0` a release may break a site,** also one of a package. We still look for the right shape of a
+package, and we find it by trying. What you can expect:
 
-- **The module only gains optional fields.** No field goes, no default changes, and no field takes
-  less than before. A caller never has to set a new field. That holds for the fields of a site, for
-  `parts`, and for the other definitions. An open struct, such as `buildContext`, takes every name
-  already, so a new field there may not limit the value.
+- **Any field, default, name or output may change,** in a new minor version, such as v0.3.0. A patch
+  version, such as v0.3.1, breaks nothing.
+- **No break is silent.** The notes of the release, in the message of its tag, give the old form, the
+  new form and what a site changes: `git for-each-ref --format='%(contents)' refs/tags/package/v0.3.0`
+  prints them in a clone of this repository.
+- **A release of the shared module can reach every package.** CUE takes one `v0` of it for a whole site,
+  the highest that any package asks for. So raise the packages of a site together. A
+  [meta-package](#use-a-whole-layer) names versions that were tested together.
+- **A site changes only when someone raises a version.** A released version never changes.
+- **From `v1` on, a break is a new major version,** which is a module of its own. Packages move to it one
+  by one, so a site can have both. That needs `holos` v0.109.1 or later. An older
+  `holos module check` refuses the site, and every version refuses two major versions of any other
+  module.
+
+v0.3.0 of the shared module takes these forms away:
+
+| Before | Now |
+| --- | --- |
+| `patches: Deployment: "ns/name": {...}` | `patches: "apps/v1/Deployment": "ns/name": {...}` |
+| `annotationsFor: Deployment: "ns/name": key: "value"` | `constraints: "apps/v1/Deployment": "ns/name": metadata: annotations: key: "value"` |
+| `annotationsFor` that replaces an annotation of the package | `patches` |
+| `parts: resources: Deployment: ...`, in a package | `parts: resources: "apps/v1/Deployment": ...` |
+
+These rules hold for every version:
+
 - **The names `needs`, `argoCD` and `platform` are reserved for packages.** A package can add a field
   with such a name to its `#Component`, so the module never defines one.
 - **Every boolean is `false` by default,** as the zero value in Go is. So the name of a field says
   what `true` turns on, such as `noSlice`.
-- **The same input gives the same output.** That is the files, and what a caller reads in
-  `artifacts`: the paths, the prefix `intermediate/` and the names of the tasks. No task of the shape
-  has a name that starts with `caller-`.
-- **v0.2.0 is the one exception.** It gave the files their [full names](#one-file-for-each-object), and
-  the tasks names to match, so a site's files are renamed once, when it takes that version. The names
-  are final for `v0`.
-- **A breaking change is a new major version,** `v1`, which is a module of its own. Packages move to
-  it one by one, so a site can have both. That needs `holos` v0.109.1 or later. An older
-  `holos module check` refuses the site, and every version refuses two major versions of any other
-  module.
+- **No task of the shape has a name that starts with `caller-`,** so a caller's names are free.
+- **The [two keys](#select-an-object) are those of the platform policies** of holos v1beta1.
 
 Two tests compare the module with its newest release on Quay.io, in each pull request and before
-each release of the module:
+each release of the module. In `v0` they ask for a record of each change that they find:
 
-- `TestReleaseInterface` goes through the fields. It refuses one that is gone, that a caller has to
-  set now or that takes less, and another default. It also refuses some changes that would work, such
+- `TestReleaseInterface` goes through the fields. It finds one that is gone, that a caller has to
+  set now or that takes less, and another default. It also finds some changes that would work, such
   as a higher limit or a pattern that takes more names. It does not see a rule inside an expression,
-  such as an `if` or an `error()` for one value.
+  such as an `if` or an `error()` for one value, so put such a change in the notes yourself. From
+  `v1` on it refuses what it finds.
 - `TestReleaseOutput` renders every component in `packages/` with both: with its defaults,
   annotations, patches, `noSlice` and a caller. It does not render a meta-package, whose components
   have their own turn. Packages in other repositories need
   such a test there.
 
-**Only a bug fix may change the output.** A file that has only another name shows as one line. Put
-the exact difference in the pull request, where a reviewer reads it:
+Write the record, and read it in the pull request. A file that has only another name shows as one line:
 
 ```bash
-go test ./convert -run TestReleaseOutput -update
+go test ./convert -run TestRelease -update
 ```
 
-It writes `convert/testdata/shape-since-<version>.diff`, and the test then refuses any other
-difference. The file has the version of the release that it compares with, so it has no use after the
-next release. Remove it then. Make that release soon, since until then a change of a package can
-change the file too.
+It writes `interface-since-<version>.txt` and `output-since-<version>.diff` in `convert/testdata/`, and
+the tests then refuse any other difference. A file has the version of the release that it compares
+with, so it has no use after the next release. Remove it then. Make that release soon, since until then
+a change of a package can change the record too.
 
 Both tests fail when they find no release, so they never pass without a comparison.
 
@@ -917,9 +943,16 @@ copy of [holos-run/shoal](https://github.com/holos-run/shoal) that uses it, and 
 the result to `test/cluster.sh` there. Release a meta-package only after that test
 passes, and after the packages that it pulls in.
 
-Set a default with a parameter, `annotations` or `annotationsFor`, and never with
-`patches`: a patch starts Kustomize for every site, which changes the files.
-`holospkg check` refuses it.
+Set a default with a parameter, `annotations` or `constraints`, and never with
+`patches`: a patch starts Kustomize for every site, which changes the files. A constraint has
+to be a default, such as `string | *"-10"`, and each struct in it open, so that a site can set
+another value and add a constraint of its own:
+
+```cue
+constraints: "apps/v1/Deployment": "kube-system/hubble-relay": {metadata: {annotations: {(_wave): string | *"-10", ...}, ...}, ...}
+```
+
+`holospkg check` refuses any other.
 
 `network-cilium` and `network-istio` both set the wave of a shared component. Change
 such a default in both, and release each as a new minor version: with two different

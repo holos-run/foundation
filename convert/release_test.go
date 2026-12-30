@@ -28,6 +28,7 @@ import (
 	"cuelang.org/go/mod/modregistry"
 	"cuelang.org/go/mod/module"
 	"github.com/pmezard/go-difflib/difflib"
+	"golang.org/x/mod/semver"
 	"sigs.k8s.io/yaml"
 )
 
@@ -37,8 +38,9 @@ import (
 
 var update = flag.Bool("update", false, "write the file that records how the output differs from the newest release of the shared module")
 
-// TestReleaseInterface refuses a change of the shared module that can stop a package or a
-// site that works with the newest release.
+// TestReleaseInterface finds a change of the shared module that can stop a package or a site
+// that works with the newest release. In v0 it has to be in the record, and from v1 on it is
+// refused.
 func TestReleaseInterface(t *testing.T) {
 	version, released := newestRelease(t)
 	t.Logf("compare with %s %s", shapeModule, version)
@@ -46,9 +48,24 @@ func TestReleaseInterface(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, change := range changes {
-		t.Errorf("%s since %s. Only a new major version may do that.", change, version)
+	record := interfaceRecord("testdata", version)
+	if *update {
+		if err := writeRecord(record, strings.Join(changes, "")); err != nil {
+			t.Fatal(err)
+		}
 	}
+	if err := checkInterface(record, version, changes); err != nil {
+		t.Error(err)
+	}
+}
+
+// checkInterface refuses changes that can stop a caller of the release version: in v0 those
+// that are not exactly in the record, and from v1 on every one.
+func checkInterface(record, version string, changes []string) error {
+	if semver.Major(version) != "v0" && len(changes) > 0 {
+		return fmt.Errorf("only a new major version may break a caller of %s:\n%s", version, strings.Join(changes, ""))
+	}
+	return checkRecord(record, strings.Join(changes, ""))
 }
 
 // TestReleaseOutput renders every component with the working tree and with the newest
@@ -67,7 +84,7 @@ func TestReleaseOutput(t *testing.T) {
 	}
 	t.Logf("compare with %s %s", shapeModule, version)
 	changes := outputChanges(outputs(t, released, names, true), outputs(t, shapeDir, names, false))
-	record := recordFile("testdata", version)
+	record := outputRecord("testdata", version)
 	if *update {
 		if err := writeRecord(record, changes); err != nil {
 			t.Fatal(err)
@@ -155,7 +172,7 @@ func readShapeModule(dir string) (*modfile.File, error) {
 var shapeOutputs = []string{"#Component.taskSet", "#Component.artifacts", "#KubectlSlice.task", "#ContainerResources.out"}
 
 // interfaceChanges returns the changes of the definitions of the shared module between two
-// directories that can stop a caller: a field that is gone, a field that a caller has to
+// directories that can stop a caller, one line for each: a field that is gone, a field that a caller has to
 // set now, a field that takes less than before, and another default.
 //
 // It goes through the fields itself, since CUE finds that #Component does not even accept
@@ -191,6 +208,9 @@ func interfaceChanges(oldDir, newDir string) ([]string, error) {
 			return nil, err
 		}
 		changes = append(changes, more...)
+	}
+	for i := range changes {
+		changes[i] += "\n"
 	}
 	return changes, nil // A new definition changes nothing for a caller.
 }
@@ -561,7 +581,7 @@ func componentOutput(t *testing.T, dir, id string, registry modconfig.Registry, 
 	caller := callerCopies + `taskSet: spec: tasks: "` + callerTask + `": {kind: "Command", inputs: [], output: "more", command: args: ["mkdir", "/build/more"]}`
 	cases := []struct{ name, fields string }{
 		{"the defaults", ""},
-		{"annotations", `annotations: "example.com/a": "all"` + "\n" + on("annotationsFor", `"example.com/a": "one"`, objs[0])},
+		{"annotations", `annotations: "example.com/a": "all"` + "\n" + on("constraints", `metadata: annotations: "example.com/b": "one"`, objs[0])},
 		{"a patch", patch + context},
 		{"a patch and noSlice", patch + "noSlice: true\n"},
 		{"a patch and sliceArgs", patch + context + `sliceArgs: ["--exclude-kind=None"]`},
@@ -697,10 +717,14 @@ func lines(s string) []string {
 	return slices.Collect(strings.Lines(s))
 }
 
-// recordFile is the file in dir that has the reviewed changes of the output since a
-// release. After the next release it has no use, and nothing reads it.
-func recordFile(dir, version string) string {
-	return filepath.Join(dir, "shape-since-"+version+".diff")
+// outputRecord and interfaceRecord are the files in dir that have the reviewed changes since
+// a release. After the next release they have no use, and nothing reads them.
+func outputRecord(dir, version string) string {
+	return filepath.Join(dir, "output-since-"+version+".diff")
+}
+
+func interfaceRecord(dir, version string) string {
+	return filepath.Join(dir, "interface-since-"+version+".txt")
 }
 
 func writeRecord(name, changes string) error {
@@ -727,9 +751,9 @@ func checkRecord(name, changes string) error {
 	if err != nil {
 		return err
 	}
-	return fmt.Errorf("the output of the packages changes, and convert/%s does not have exactly these changes. "+
-		"Only a bug fix may change the output: see \"What may change in v0\" in README.md. For one, run\n"+
-		"go test ./convert -run TestReleaseOutput -update\n%s", name, diff)
+	return fmt.Errorf("the shared module changes for its callers, and convert/%s does not have exactly these changes. "+
+		"See \"What may change in v0\" in README.md, and run\n"+
+		"go test ./convert -run TestRelease -update\n%s", name, diff)
 }
 
 // changedShape copies the shared module of the working tree, with other text in the place
@@ -758,6 +782,8 @@ func changedShape(t *testing.T, pairs ...string) string {
 // TestInterfaceChanges takes the working tree as the release, and changes it.
 func TestInterfaceChanges(t *testing.T) {
 	const noSlice = "\tnoSlice: bool | *false\n"
+	// The shared module has no optional struct, so a test that changes one starts from this.
+	const optional = noSlice + "\tmore?: {size?: 384, ...}\n"
 	for _, test := range []struct{ name, old, new, want string }{
 		{"nothing", noSlice, noSlice, ""},
 		{"a new optional field", noSlice, noSlice + "more?: string\n", ""},
@@ -768,8 +794,8 @@ func TestInterfaceChanges(t *testing.T) {
 		{"a wider type", "\tsliceArgs: [...string]\n", "\tsliceArgs: [...string | int]\n", ""},
 		{"a required field that is optional now", "input:  string", "input?: string", ""},
 		{"a default for a required field", "\tinput:  string\n", "\tinput:  string | *\"all.yaml\"\n", ""},
-		{"an optional field with a default now", "\tpatches: Certificate?: [string]: spec?: {", "\tpatches: Certificate?: [string]: spec: {", ""},
-		{"any value", `algorithm?: "ECDSA"`, `algorithm?: _`, ""},
+		{"an optional struct that is always there", optional, noSlice + "\tmore: {size?: 384, ...}\n", ""},
+		{"any value", optional, noSlice + "\tmore?: {size?: _, ...}\n", ""},
 
 		{"a removed field", noSlice, "\tlet noSlice = false\n", "#Component.noSlice is gone"},
 		{"a renamed field", noSlice, "\tnotSliced: bool | *false\n\tlet noSlice = notSliced\n", "#Component.noSlice is gone"},
@@ -793,10 +819,10 @@ func TestInterfaceChanges(t *testing.T) {
 		{"a limit on a struct", "\tconfig: {...}\n", "\tconfig: {...} & struct.MaxFields(3)\n", "#Component.config has the new rule struct.MaxFields(3)"},
 		{"a limit with a name", "\tconfig: {...}\n", "\tconfig: {...} & _limit\n\t_limit: struct.MaxFields(3)\n", "#Component.config has the new rule struct.MaxFields(3)"},
 		{"a limit on a list", "\tsliceArgs: [...string]\n", "\tsliceArgs: [...string] & list.MaxItems(1)\n", "#Component.sliceArgs has the new rule list.MaxItems(1)"},
-		{"an optional field that is always there", "\t\t\tsize?:      384\n", "\t\t\tsize:      384\n", "privateKey.size is always there now, with 384"},
+		{"an optional field that is always there", optional, noSlice + "\tmore?: {size: 384, ...}\n", "#Component.more.size is always there now, with 384"},
 		{"a name in an open struct", "\tconfig: {...}\n", "\tconfig: {name?: string, ...}\n", "#Component.config.name takes string, and it took _"},
-		{"a pattern in an open struct", "annotationsFor: [string]: [string]: [string]: string\n",
-			"annotationsFor: [string]: [string]: [string]: string\n\tannotationsFor: [=~\"^S\"]: [=~\"a\"]: [string]: \"x\"\n", `#Component.annotationsFor.[=~"^S"].[=~"a"].[string] takes "x", and it took string`},
+		{"a pattern in an open struct", "\tconstraints: [string]: [string]: {...}\n",
+			"\tconstraints: [string]: [string]: {...}\n\tconstraints: [=~\"^S\"]: [=~\"a\"]: {kind?: \"x\", ...}\n", `#Component.constraints.[=~"^S"].[=~"a"].kind takes "x", and it took _`},
 		{"the same pattern twice", "\tannotations: [string]: string\n", "\tannotations: [string]: string\n\tannotations: [string]: \"x\"\n", "#Component.annotations.[string] takes"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -804,16 +830,54 @@ func TestInterfaceChanges(t *testing.T) {
 			if strings.Contains(test.new, "struct.") {
 				pairs = append(pairs, "\t\"strings\"\n)", "\t\"strings\"\n\t\"struct\"\n)")
 			}
+			before := shapeDir
+			if test.old == optional {
+				before, pairs[0] = changedShape(t, noSlice, optional), noSlice
+			}
 			dir := changedShape(t, pairs...)
-			changes, err := interfaceChanges(shapeDir, dir)
+			changes, err := interfaceChanges(before, dir)
 			if err != nil {
 				t.Fatal(err)
 			}
-			got := strings.Join(changes, "\n")
+			got := strings.Join(changes, "")
 			if test.want == "" && got != "" || !strings.Contains(got, test.want) {
 				t.Errorf("the changes are %q, want %q", got, test.want)
 			}
 		})
+	}
+}
+
+// TestCheckInterface has a change that breaks a caller, in v0 and in v1.
+func TestCheckInterface(t *testing.T) {
+	changes := []string{"#Component.noSlice is gone\n"}
+	recorded := filepath.Join(t.TempDir(), "recorded")
+	if err := writeRecord(recorded, changes[0]); err != nil {
+		t.Fatal(err)
+	}
+	missing := filepath.Join(t.TempDir(), "missing")
+	for _, test := range []struct {
+		name, record, version string
+		changes               []string
+		want                  string // a part of the error
+	}{
+		{"recorded in v0", recorded, "v0.2.0", changes, ""},
+		{"not recorded in v0", missing, "v0.2.0", changes, "+#Component.noSlice is gone"},
+		{"one more than the record", recorded, "v0.2.0", append(changes, "#Component.patches is gone\n"), "+#Component.patches is gone"},
+		{"a record of no change", recorded, "v0.2.0", nil, "-#Component.noSlice is gone"},
+		{"no change", missing, "v0.2.0", nil, ""},
+		{"recorded in v1", recorded, "v1.0.0", changes, "only a new major version may break a caller of v1.0.0"},
+		{"no change in v1", missing, "v1.0.0", nil, ""},
+	} {
+		err := checkInterface(test.record, test.version, test.changes)
+		if test.want == "" {
+			if err != nil {
+				t.Errorf("%s: %v", test.name, err)
+			}
+			continue
+		}
+		if err == nil || !strings.Contains(err.Error(), test.want) {
+			t.Errorf("%s: got the error %v, want one with %q", test.name, err, test.want)
+		}
 	}
 }
 
@@ -882,7 +946,7 @@ func TestOutputChanges(t *testing.T) {
 			}
 
 			// Only the exact changes pass.
-			record := recordFile(t.TempDir(), "v0.1.0")
+			record := outputRecord(t.TempDir(), "v0.1.0")
 			if err := checkRecord(record, changes); (err == nil) != (changes == "") {
 				t.Errorf("without a record: %v", err)
 			}

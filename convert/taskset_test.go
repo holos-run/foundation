@@ -14,7 +14,7 @@ import (
 func TestFiles(t *testing.T) {
 	dir := demo(t, nil)
 	mustRun(t, dir)
-	const patch = `patches: Service: "demo/demo": metadata: labels: a: "b"`
+	const patch = `patches: "v1/Service": "demo/demo": metadata: labels: a: "b"`
 	each := []string{
 		"demo-app/apiextensions.k8s.io_v1_CustomResourceDefinition_demos.example.com.yaml",
 		"demo-app/apps_v1_Deployment_demo_demo.yaml",
@@ -28,7 +28,7 @@ func TestFiles(t *testing.T) {
 	}{
 		{`{}`, each},
 		{`annotations: a: "b"`, each},
-		{`patches: Service: {}`, each},
+		{`patches: "v1/Service": {}`, each},
 		{patch + buildContext, each},
 		{patch + `, noSlice: true`, []string{"demo-app/resources.yaml"}},
 	} {
@@ -54,10 +54,10 @@ func TestNullAnnotations(t *testing.T) {
 	dir := demo(t, nil)
 	edit(t, dir, "module:", `extra:
   - {apiVersion: v1, kind: Namespace, metadata: {name: none, annotations: null}}
-  - {apiVersion: v1, kind: Namespace, metadata: {name: own, annotations: {a: own, b: own}}}
+  - {apiVersion: v1, kind: Namespace, metadata: {name: own, annotations: {a: own}}}
 module:`)
 	mustRun(t, dir)
-	objs, err := renderPackage(t, dir, `annotations: a: "all", annotationsFor: Namespace: own: b: "one"`)
+	objs, err := renderPackage(t, dir, `annotations: a: "all", constraints: "v1/Namespace": own: metadata: annotations: b: "one"`)
 	if err != nil {
 		t.Fatal(err)
 	}
