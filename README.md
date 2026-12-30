@@ -46,9 +46,8 @@ components: "coredns": coredns.#Component & {
 A required parameter has no default, since only the site knows the value. Without
 it, the render stops and names it. Cilium's `k8sServiceHost` is one.
 
-A package has one component, except `cert-manager`, `external-secrets`, `argo-cd` and
-`cloudnative-pg`. Their
-CRDs are a component of their own, so that a site can deploy them first. All have the same
+A package has one component, except `cert-manager`, `trust-manager`, `external-secrets`,
+`argo-cd` and `cloudnative-pg`. Their CRDs are a component of their own, so that a site can deploy them first. All have the same
 fields:
 
 ```cue
@@ -245,12 +244,13 @@ image, name the whole of it in the annotation `sidecar.istio.io/proxyImage`.
 
 Some packages have options, which a site turns on with a bool. An option sets several
 chart values that belong together, and it can change what no parameter can, such as the
-containers of a pod. All are off by default. Cilium has two, and `istio-cni` has one:
+containers of a pod. All are off by default. Cilium has two, and `istio-cni` and `cert-manager` have one:
 
 | Package | Option | What it is for |
 | --- | --- | --- |
 | `cilium` | `talos` | Talos Linux, which mounts the cgroups itself and refuses the kernel capability `SYS_MODULE`, which Cilium asks for |
 | `cilium` | `l2Announcements` | a network that takes no routes from the cluster: Cilium answers ARP for the addresses of `LoadBalancer` Services |
+| `cert-manager` | `publicNameservers` | a cluster whose DNS answers names of a public zone itself, and issues certificates for them with a DNS challenge |
 | `istio-cni` | `gke` | Google Kubernetes Engine, which keeps CNI plugins in another directory, and needs a `ResourceQuota` in the namespace of `istio-cni` and `ztunnel` |
 
 ```cue
@@ -336,6 +336,100 @@ components: "external-secrets": external_secrets.#Component
 - While the webhook does not run, the API server refuses to change or delete an
   `ExternalSecret` or a store. The Secrets that exist stay. The webhook has one replica, and
   a site can set more.
+
+### The way into a cluster
+
+`ingress-gateway` has one `Gateway` of Istio, and the certificates of its names. It needs the packages
+`gateway-api`, `istiod` and `cert-manager`.
+
+```cue
+import "packages.holos.run/ingress-gateway:ingress_gateway"
+
+components: "ingress-gateway": ingress_gateway.#Component & {
+	config: {
+		listeners: https: hostname: "*.example.com"
+		service: type: "LoadBalancer"
+		letsEncrypt: {
+			staging: true
+			cloudflareToken: {name: "cloudflare-api-token", key: "token"}
+		}
+	}
+}
+```
+
+An application attaches an `HTTPRoute` to the `Gateway` `ingress` of the namespace `istio-ingress`.
+Its namespace needs the label `holos.run/ingress: platform`. Whoever can set that label can answer on
+every name of the listener, so `namespaceLabels` of the listener can ask for others.
+
+- **Each listener has a certificate of its own.** A browser uses one connection for all names of a
+  certificate, and a listener answers 404 for the names of another one.
+- **`letsEncrypt` proves the names with DNS records at Cloudflare,** so Let's Encrypt does not have to
+  reach the gateway. The site makes the `Secret` with the token in `istio-ingress`. The token can change
+  every record of its zone.
+- **Start with `staging: true`.** The limits of the real server are easy to reach, and then you wait
+  up to a week. A change to the real server issues the certificates again.
+- **`issuerRef` takes any other issuer,** such as the `ClusterIssuer` `cluster-ca`.
+- **When the cluster's own DNS answers these names,** cert-manager does not see its records at
+  Cloudflare. Turn on its [option](#options) `publicNameservers`.
+- **A pod that stops goes on for 20 seconds,** in which its clients find another one.
+- **Set `replicas` and never scale the `Deployment`,** which istiod makes and puts back.
+
+**Behind a load balancer that ends no TLS,** such as haproxy in TCP mode, the gateway sees the address
+of the load balancer and not that of the client. `proxyProtocol` opens a second port, 8443, for one that
+sends the [PROXY protocol](https://www.haproxy.org/download/3.0/doc/proxy-protocol.txt) header:
+
+```cue
+config: proxyProtocol: from: ["192.0.2.10/32"]
+```
+
+- **It connects to the pods themselves,** whose addresses the headless `Service` `gateway-pods` has.
+- **Whoever reaches that port can claim any address.** So a `NetworkPolicy` lets in the addresses in
+  `from` alone. It does nothing on a cluster whose network does not obey such policies. A program in the
+  network of a node can reach the pods of that node anyway.
+- Each listener is there twice, as `https` and `https-proxy`. A route that names no `sectionName` is on both.
+- **Give each `requestRedirect` a `port` of 443,** or a client behind the load balancer is sent to port
+  8443.
+
+**`restricted` is for clients that may reach some paths alone,** such as a service whose customers
+share its addresses. Everybody else reaches every path:
+
+```cue
+config: restricted: connectors: {
+	addresses: ["198.51.100.0/24"]
+	hosts: "api.example.com": paths: ["/mcp"]
+	hosts: "upload.example.com": {paths: ["/upload/*"], methods: ["POST"]}
+}
+```
+
+It needs the address of the client, so the render stops without `proxyProtocol`, unless the `service`
+has the type `LoadBalancer` and `externalTrafficPolicy: "Local"`. With that policy the network has to
+send connections only to nodes that have a pod.
+
+### Certificate authorities for every namespace
+
+`trust-manager` has [trust-manager](https://cert-manager.io/docs/trust/trust-manager/), which copies
+certificate authorities into a `ConfigMap` of each namespace. It needs the package `cert-manager`, and
+runs in the same namespace. Its CRDs are a component of their own.
+
+It has no `Bundle`. This one of a site gives every namespace the authority of the package `cluster-ca`:
+
+```yaml
+apiVersion: trust.cert-manager.io/v1alpha1
+kind: Bundle
+metadata:
+  name: cluster-ca
+spec:
+  sources:
+    - secret:
+        name: cluster-ca
+        key: ca.crt
+  target:
+    configMap:
+      key: ca.crt
+```
+
+- **It reads the Secrets of the namespace `cert-manager` alone,** so a source has to be there.
+- **Deleting a `Bundle` deletes its copies.** Pods that mount one then do not start.
 
 ### Databases
 
@@ -653,6 +747,10 @@ small site by hand, lets Argo CD take it over from a Git server, and tries each 
 
 [`test/data-services.sh`](test/data-services.sh) does it for `cloudnative-pg` and `rustfs`. It writes
 a row and an object, replaces both pods, and reads them again.
+
+[`test/ingress-gateway.sh`](test/ingress-gateway.sh) does it for `ingress-gateway` and `trust-manager`.
+It asks the gateway as a pod, and as a load balancer outside the cluster that sends the PROXY protocol
+header, in about three minutes.
 
 ### On GitHub
 

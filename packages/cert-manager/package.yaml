@@ -18,6 +18,15 @@ helm:
     # A Helm hook, which a package leaves out.
     startupapicheck:
       enabled: false
+  options:
+    publicNameservers:
+      description: |
+        The DNS of the cluster answers names of a public zone itself. Before cert-manager tells
+        the issuer that a DNS challenge is ready, it looks for the record. With this, it asks the
+        public resolvers of Cloudflare and Google, over HTTPS, and not the DNS of the cluster.
+      values:
+        dns01RecursiveNameserversOnly: true
+        dns01RecursiveNameservers: https://1.1.1.1/dns-query,https://8.8.8.8/dns-query
 separateCRDs: true
 extra:
   - apiVersion: v1

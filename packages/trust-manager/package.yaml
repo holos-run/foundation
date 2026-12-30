@@ -1,0 +1,24 @@
+# trust-manager, which copies the certificate authorities of a Bundle into the namespaces.
+module: packages.holos.run/trust-manager@v0
+shape: v0.3.0
+upstream:
+  url: https://charts.jetstack.io/charts/trust-manager-v{version}.tgz
+  version: 0.26.0
+  sha256: 9230abdfe42580c7dd2996432d1bf6a2521b659a7f38e26c3b9a91e8033ea5b6
+  license:
+    url: https://raw.githubusercontent.com/cert-manager/trust-manager/v{version}/LICENSE
+    sha256: c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4
+helm:
+  release: trust-manager
+  # It reads the Secrets of this namespace alone, which has the certificate authority of the
+  # package cluster-ca. The package cert-manager makes the namespace.
+  namespace: cert-manager
+  kubeVersion: v1.37.0
+separateCRDs: true
+patches:
+  cert-manager.io/v1/Certificate:
+    cert-manager/trust-manager:
+      spec:
+        privateKey:
+          algorithm: ECDSA
+          size: 384
