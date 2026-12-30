@@ -790,6 +790,27 @@ so without them an old signed package could pass as a newer one.
 `--rekor-threshold=0` is there because no signature is in a public transparency
 log. cosign warns about it. The key is the whole of the trust.
 
+**The signature covers the files of that one module.** A package made from the
+[shared shape](#the-shared-shape) imports `packages.holos.run/package`, so its signature covers the
+package's own objects and parameters, and the lowest version of the shared module that it accepts.
+It does not cover the code of the shared module, which makes the tasks and applies annotations and
+patches. That module has a signature of its own, by the key on this page. So check both:
+
+- `holos module check` verifies every signed module that a site uses, the shared module included, and
+  `cue.mod/holos.sum` gets a line for each.
+- CUE picks one version of the shared module for all packages of a site, the highest that any asks
+  for. Its version in the site's `cue.mod/module.cue` and `cue.mod/holos.sum` says which one.
+- Whoever has this key can change what every package that imports the shared module renders, also a
+  package that another key signs, once a site takes the new version. A new version reaches no site
+  by itself.
+- A site that trusts this key for `packages.holos.run/...` in `cue.mod/holos.keys` trusts the shared
+  module already. A site that trusts this key for no module needs one more line there as soon as it
+  uses a package that imports the shared module:
+
+  ```shell
+  echo "packages.holos.run/package $(grep -v -e '---' holos-foundation.pub | tr -d '\n')" >> cue.mod/holos.keys
+  ```
+
 The signature is an OCI referrer of the package, so `cue mod mirror` copies it to
 your own registry. There, verify the same way with your registry's address. The
 registry has to support the referrers of OCI 1.1.
@@ -822,10 +843,11 @@ together, and a tag can't be pushed again.
 When a job fails for a passing reason, such as the network, run the failed jobs
 again.
 
-**The first release of a package** fails in its last step, after it is published and
-signed, since Quay.io makes a new repository private and its API refuses the robot
-account. The maintainer makes it public by hand, once, in the settings of the
-repository that the error links to, and runs the failed job again. That run
+**Before the first release of a package,** the maintainer makes the repository
+`holos-run/packages.holos.run/<package>` on Quay.io by hand, as a public one. The robot
+account can write to it. Without that, the release makes a private repository and fails in its
+last step, after the package is published and signed. Then the maintainer makes it public in the
+settings of the repository that the error links to, and runs the failed job again. That step
 verifies the package without a login, as a customer does.
 
 To try both steps on a laptop, use a registry and a key of your own:
