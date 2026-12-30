@@ -97,6 +97,7 @@ finish() {
 	local code=$?
 	if ((code)) && [[ -s $KUBECONFIG ]]; then
 		kubectl get pods --all-namespaces || true
+		kubectl get events --all-namespaces --field-selector type=Warning --sort-by .lastTimestamp | tail -n 30 || true
 		kubectl get applications --namespace argocd --output json |
 			jq '.items[] | {name: .metadata.name, sync: .status.sync.status, health: .status.health, conditions: .status.conditions, operation: .status.operationState.message}' || true
 		kubectl logs --namespace argocd statefulset/argocd-application-controller --tail 30 || true
