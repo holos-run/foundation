@@ -1,5 +1,6 @@
 # The agent on each node that sends the traffic of ambient pods to ztunnel.
 module: packages.holos.run/istio-cni@v0
+shape: v0.1.0
 upstream:
   url: https://blob.istio.io/istio-release/charts/cni-{version}.tgz
   version: 1.32.2
