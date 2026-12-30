@@ -115,8 +115,6 @@ func TestRefusesOptions(t *testing.T) {
 // It has the interface of the others.
 func TestNetworkCiliumResources(t *testing.T) {
 	const dir = "../packages/network-cilium/resources"
-	checkComponentCopy(t, dir, "resources")
-
 	objs, err := renderPackage(t, dir, `config: loadBalancerIPPools: two: blocks: [{cidr: "192.0.2.32/28"}, {start: "192.0.2.50", stop: "192.0.2.51"}]`)
 	if err != nil {
 		t.Fatal(err)

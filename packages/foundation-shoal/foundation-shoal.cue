@@ -22,7 +22,7 @@ import (
 	config: components: [string]: "buildContext": buildContext
 
 	// buildContext is what holos gives to a component in the tag
-	// holos_build_context. Only a component that sets slice needs it.
+	// holos_build_context. Only a component with patches needs it.
 	buildContext: {...}
 
 	taskSets: {for Name, C in config.components {(Name): C.taskSet}}

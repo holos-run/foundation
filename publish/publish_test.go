@@ -26,7 +26,7 @@ const component = `package demo
 #Component: {
 	config: name: string | *"demo"
 	patches: {...}
-	slice: bool | *false
+	noSlice: bool | *false
 	taskSet: {
 		kind: "TaskSet"
 		metadata: name: config.name
@@ -39,7 +39,7 @@ const component = `package demo
 			artifact: {
 				kind: "Artifact"
 				inputs: ["namespace.yaml"]
-				artifact: path: "\(config.name)/namespace-demo.yaml"
+				artifact: path: "\(config.name)/v1_Namespace_demo.yaml"
 			}
 			if len(patches) > 0 {customize: kind: "Kustomize"}
 		}
@@ -160,7 +160,7 @@ func TestRunRefuses(t *testing.T) {
 		{"no license", "v0.1.0", "LICENSE", "", "a package needs its license"},
 		{"does not compile", "v0.1.0", "component.cue", component + "x: 1\nx: 2\n", "conflicting values"},
 		{"does not render", "v0.1.0", "component.cue", strings.Replace(component, ` | *"demo"`, "", 1), "incomplete value"},
-		{"another file name", "v0.1.0", "component.cue", strings.Replace(component, "/namespace-demo", "/resources", 1), "the name of its object is demo/namespace-demo.yaml"},
+		{"another file name", "v0.1.0", "component.cue", strings.Replace(component, "/v1_Namespace_demo", "/resources", 1), "the name of its object is demo/v1_Namespace_demo.yaml"},
 		{"another module", "v0.1.0", "cue.mod/module.cue", "module: \"packages.holos.run/other@v0\"\nlanguage: version: \"v0.17.1\"\n", "has the module packages.holos.run/other"},
 		{"another major version", "v1.0.0", "", "", "major version"},
 		{"half a version", "v0.1", "", "", "is not canonical"},
@@ -261,10 +261,10 @@ custom: "holos.run/meta-package@v0": components: "packages.holos.run/demo@v0": t
 	// A default of a meta-package must not start Kustomize.
 	write(t, dir, "meta.cue", strings.Replace(metaPackage, `=~"^a"`, `=~"^a", patches: Namespace: "x"`, 1))
 	wantError(t, checkLocal(), "the task customize is a Kustomize task")
-	// Nor may it slice, which shows only when a site adds a patch.
-	for _, slice := range []string{"true", "bool | *true"} {
-		write(t, dir, "meta.cue", strings.Replace(metaPackage, `=~"^a"`, `=~"^a", slice: `+slice, 1))
-		wantError(t, checkLocal(), "demo: slice is not false by default")
+	// Nor may it set noSlice, which shows only when a site adds a patch.
+	for _, noSlice := range []string{"true", "bool | *true"} {
+		write(t, dir, "meta.cue", strings.Replace(metaPackage, `=~"^a"`, `=~"^a", noSlice: `+noSlice, 1))
+		wantError(t, checkLocal(), "demo: noSlice is not false by default")
 	}
 
 	write(t, dir, "meta.cue", strings.Replace(metaPackage, `name: "a"`, "{}", 1))
@@ -287,8 +287,8 @@ import "packages.holos.run/demo"
 	if err := checkLocal(); err != nil {
 		t.Errorf("components beside the config: %v", err)
 	}
-	write(t, dir, "meta.cue", strings.Replace(beside, "& {", "& {slice: true, ", 1))
-	wantError(t, checkLocal(), "demo: slice is not false by default")
+	write(t, dir, "meta.cue", strings.Replace(beside, "& {", "& {noSlice: true, ", 1))
+	wantError(t, checkLocal(), "demo: noSlice is not false by default")
 }
 
 // TestRunChecks makes sure that a package of holospkg is checked first.

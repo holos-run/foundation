@@ -444,8 +444,7 @@ func renderMetaPackage(meta, example cue.Value) error {
 	}
 	var errs []error
 	for _, name := range slices.Sorted(maps.Keys(taskSets)) {
-		component := at.LookupPath(cue.MakePath(cue.Str(name)))
-		if _, err := taskSetObjects(taskSets[name], fileNameOf(component)); err != nil {
+		if _, err := taskSetObjects(taskSets[name]); err != nil {
 			errs = append(errs, err)
 		}
 	}
@@ -514,7 +513,8 @@ func resources(component cue.Value) (objects, error) {
 }
 
 // checkCaller refuses a component that does not write the same objects when a caller
-// produces the artifacts. It is for one that imports the shared module.
+// produces the artifacts. A component without the field artifactProducer, such as one in a
+// test, is not checked.
 func checkCaller(component cue.Value) error {
 	if !component.LookupPath(cue.ParsePath("artifactProducer")).Exists() {
 		return nil
@@ -545,7 +545,7 @@ func componentObjects(component cue.Value) (objects, error) {
 	if err != nil {
 		return nil, cueError(err)
 	}
-	return taskSetObjects(b, fileNameOf(component))
+	return taskSetObjects(b)
 }
 
 // cueError returns every error that CUE found, with its place.

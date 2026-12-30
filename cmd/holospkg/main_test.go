@@ -16,9 +16,10 @@ import (
 	"cuelabs.dev/go/oci/ociregistry/ociserver"
 )
 
-// TestTwoShapes takes two packages through each command, side by side: one with a copy of
-// the shape, and one that imports the shared module.
-func TestTwoShapes(t *testing.T) {
+// TestCommands takes a package through each command, from a release of the shared module
+// to a release of the package.
+func TestCommands(t *testing.T) {
+	const minShape = "v0.2.0" // the oldest that the converter takes
 	const manifest = "{apiVersion: v1, kind: Namespace, metadata: {name: demo}}\n"
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		io.WriteString(w, manifest) // also as the license
@@ -40,36 +41,32 @@ func TestTwoShapes(t *testing.T) {
 		}
 	}
 
-	mustRun("publish", "-package", "../../packages/package", "-version", "v0.0.1")
+	mustRun("publish", "-package", "../../packages/package", "-version", minShape)
 	t.Chdir(t.TempDir())
-	for name, shape := range map[string]string{"with-a-copy": "", "with-the-module": "shape: v0.0.1\n"} {
-		dir := filepath.Join("packages", name)
-		if err := os.MkdirAll(dir, 0o755); err != nil {
-			t.Fatal(err)
-		}
-		digest := fmt.Sprintf("%x", sha256.Sum256([]byte(manifest)))
-		spec := fmt.Sprintf(`module: packages.holos.run/%s@v0
-%supstream:
+	dir := filepath.Join("packages", "demo")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	digest := fmt.Sprintf("%x", sha256.Sum256([]byte(manifest)))
+	spec := fmt.Sprintf(`module: packages.holos.run/demo@v0
+shape: %s
+upstream:
   url: %s
   version: 1.0.0
   sha256: %s
-  license: {url: %[3]s, sha256: %[4]s}
-`, name, shape, upstream.URL, digest)
-		if err := os.WriteFile(filepath.Join(dir, "package.yaml"), []byte(spec), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		mustRun("convert", "-package", dir)
+  license: {url: %[2]s, sha256: %[3]s}
+`, minShape, upstream.URL, digest)
+	if err := os.WriteFile(filepath.Join(dir, "package.yaml"), []byte(spec), 0o644); err != nil {
+		t.Fatal(err)
 	}
+	mustRun("convert", "-package", dir)
 	mustRun("check", "-all")
-	for name, imports := range map[string]bool{"with-a-copy": false, "with-the-module": true} {
-		dir := filepath.Join("packages", name)
-		b, err := os.ReadFile(filepath.Join(dir, "component.gen.cue"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if got := strings.Contains(string(b), "packages.holos.run/package:shape"); got != imports {
-			t.Errorf("%s imports the shared module: %t, want %t", name, got, imports)
-		}
-		mustRun("publish", "-package", dir, "-version", "v0.1.0")
+	b, err := os.ReadFile(filepath.Join(dir, "component.gen.cue"))
+	if err != nil {
+		t.Fatal(err)
 	}
+	if !strings.Contains(string(b), "packages.holos.run/package:shape") {
+		t.Errorf("the package does not import the shared module:\n%s", b)
+	}
+	mustRun("publish", "-package", dir, "-version", "v0.1.0")
 }

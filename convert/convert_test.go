@@ -29,9 +29,10 @@ import (
 const demoLicense = "The license of the demo.\n"
 
 // demo makes a package of the chart testdata/demo, with an upstream server
-// that has it. The arguments are the values and the parameters.
+// that has it and the shared module of the working tree. The arguments are the values and the parameters.
 func demo(t *testing.T, values map[string]any, params ...string) string {
 	t.Helper()
+	serveShape(t)
 	chart := archive(t, "testdata/demo")
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
@@ -51,6 +52,7 @@ func demo(t *testing.T, values map[string]any, params ...string) string {
 	}
 	b, err := yaml.Marshal(map[string]any{
 		"module": "packages.holos.run/demo-app@v0",
+		"shape":  minShape,
 		"upstream": map[string]any{
 			"url":     srv.URL + "/demo-{version}.tgz",
 			"version": "1.0.0",
@@ -458,11 +460,9 @@ func TestRun(t *testing.T) {
 // TestWorkloads selects workloads by their two keys, with a chart and objects that share
 // names and kinds.
 func TestWorkloads(t *testing.T) {
-	serveShape(t)
 	const pod = "spec: {template: {spec: {containers: [{name: x, image: 'example.com/x:1'}]}}}"
 	dir := demo(t, nil)
-	edit(t, dir, "module:", "shape: "+fullNames+`
-extra:
+	edit(t, dir, "module:", `extra:
   - {apiVersion: apps/v1, kind: Deployment, metadata: {name: demo, namespace: other}, `+strings.Replace(pod, "{", "{replicas: 1, ", 1)+`}
   - {apiVersion: batch/v1, kind: Job, metadata: {name: run, namespace: other}, `+pod+`}
   - {apiVersion: batch.example.com/v1, kind: Job, metadata: {name: run, namespace: other}, spec: {tasks: 2}}
@@ -744,10 +744,10 @@ func TestCronJob(t *testing.T) {
 	dir := demo(t, map[string]any{"cronJob": true})
 	mustRun(t, dir)
 	patch := `patches: CronJob: demo: spec: jobTemplate: spec: template: spec: containers: [{name: "%s", env: [{name: "A", value: "b"}]}]`
-	if _, err := renderPackage(t, dir, fmt.Sprintf(patch, "job")); err != nil {
+	if _, err := renderPackage(t, dir, fmt.Sprintf(patch, "job")+buildContext); err != nil {
 		t.Error(err)
 	}
-	_, err := renderPackage(t, dir, fmt.Sprintf(patch, "gone"))
+	_, err := renderPackage(t, dir, fmt.Sprintf(patch, "gone")+buildContext)
 	wantError(t, err, "CronJob demo has no container gone")
 }
 
@@ -787,7 +787,7 @@ func TestCustomize(t *testing.T) {
 
 	got, err := renderPackage(t, dir, `patches: Deployment: "demo/demo": spec: template: spec: containers: [
 		{name: "demo", env: [{name: "EXTRA", value: "x"}]},
-	]`)
+	]`+buildContext)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -796,7 +796,7 @@ func TestCustomize(t *testing.T) {
 	}
 
 	// A patch of one object wins over the annotations of all.
-	got, err = renderPackage(t, dir, `annotations: wave: "1", patches: Service: "demo/demo": metadata: annotations: wave: "2"`)
+	got, err = renderPackage(t, dir, `annotations: wave: "1", patches: Service: "demo/demo": metadata: annotations: wave: "2"`+buildContext)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -828,10 +828,10 @@ func TestCustomize(t *testing.T) {
 	}
 
 	for _, field := range []string{"patches", "annotationsFor"} {
-		_, err = renderPackage(t, dir, field+`: Deployment: "demo/gone": a: "b"`)
+		_, err = renderPackage(t, dir, field+`: Deployment: "demo/gone": a: "b"`+buildContext)
 		wantError(t, err, field+": the package has no Deployment demo/gone")
 	}
-	_, err = renderPackage(t, dir, `patches: Deployment: "demo/demo": spec: template: spec: containers: [{name: "gone"}]`)
+	_, err = renderPackage(t, dir, `patches: Deployment: "demo/demo": spec: template: spec: containers: [{name: "gone"}]`+buildContext)
 	wantError(t, err, "Deployment demo/demo has no container gone")
 }
 
@@ -845,7 +845,7 @@ func TestCustomizeOne(t *testing.T) {
 	}
 	site := component.Context().CompileString(`
 		components: [string]: _
-		components: a: patches: ServiceAccount: "demo/demo": metadata: labels: a: "b"
+		components: a: {patches: ServiceAccount: "demo/demo": {metadata: labels: a: "b"}` + buildContext + `}
 	`)
 	site = site.FillPath(cue.ParsePath("components.a"), component).FillPath(cue.ParsePath("components.b"), component)
 	tasks := func(v cue.Value, path string) string {
@@ -883,9 +883,9 @@ func TestCertificate(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		_, err = renderPackage(t, dir, `patches: Certificate: demo: spec: privateKey: algorithm: "RSA"`)
+		_, err = renderPackage(t, dir, `patches: Certificate: demo: spec: privateKey: algorithm: "RSA"`+buildContext)
 		wantError(t, err, "conflicting values")
-		objs, err := renderPackage(t, dir, `patches: Certificate: demo: spec: duration: "24h"`)
+		objs, err := renderPackage(t, dir, `patches: Certificate: demo: spec: duration: "24h"`+buildContext)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -946,7 +946,7 @@ func TestRequired(t *testing.T) {
 		t.Errorf("render: %v", err)
 	}
 	_, err := renderPackage(t, dir, `{}`)
-	wantError(t, err, ".values.host: ")
+	wantError(t, err, "values.host: ")
 	if _, err := renderPackage(t, dir, `config: values: host: "a.example.com"`); err != nil {
 		t.Error(err)
 	}
@@ -1010,29 +1010,10 @@ func TestSeparateCRDs(t *testing.T) {
 	}
 }
 
-// checkComponentCopy checks the copy of convert/component.cue in a package that a person
-// wrote. A package that imports the shared module has none.
-func checkComponentCopy(t *testing.T, dir, name string) {
-	t.Helper()
-	b, err := os.ReadFile(dir + "/component.cue")
-	if os.IsNotExist(err) || strings.Contains(string(b), shapeModule+":shape") {
-		return
-	}
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := strings.Replace(componentCUE, "package component", "package "+name, 1)
-	if _, got, _ := strings.Cut(string(b), "\n\n"); got != want {
-		t.Errorf("%s/component.cue is not convert/component.cue: copy it again", dir)
-	}
-}
-
 // TestClusterCA is for the package that a person wrote. It has the interface of
 // the others.
 func TestClusterCA(t *testing.T) {
 	const dir = "../packages/cluster-ca"
-	checkComponentCopy(t, dir, "cluster_ca")
-
 	objs, err := renderPackage(t, dir, `annotations: a: "b"`)
 	if err != nil {
 		t.Fatal(err)
@@ -1050,8 +1031,6 @@ func TestClusterCA(t *testing.T) {
 // TestArgoCDApps is for the other package that a person wrote.
 func TestArgoCDApps(t *testing.T) {
 	const dir = "../packages/argo-cd-apps"
-	checkComponentCopy(t, dir, "argo_cd_apps")
-
 	const config = `config: {repoURL: "https://git.example.com/site.git", applications: base: components: ["cilium", "coredns"]}`
 	objs, err := renderPackage(t, dir, config)
 	if err != nil {

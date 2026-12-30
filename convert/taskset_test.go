@@ -1,7 +1,6 @@
 package convert
 
 import (
-	"context"
 	"encoding/json"
 	"maps"
 	"os"
@@ -17,11 +16,11 @@ func TestFiles(t *testing.T) {
 	mustRun(t, dir)
 	const patch = `patches: Service: "demo/demo": metadata: labels: a: "b"`
 	each := []string{
-		"demo-app/configmap-demo.yaml",
-		"demo-app/customresourcedefinition-demos.example.com.yaml",
-		"demo-app/deployment-demo.yaml",
-		"demo-app/service-demo.yaml",
-		"demo-app/serviceaccount-demo.yaml",
+		"demo-app/apiextensions.k8s.io_v1_CustomResourceDefinition_demos.example.com.yaml",
+		"demo-app/apps_v1_Deployment_demo_demo.yaml",
+		"demo-app/v1_ConfigMap_demo_demo.yaml",
+		"demo-app/v1_ServiceAccount_demo_demo.yaml",
+		"demo-app/v1_Service_demo_demo.yaml",
 	}
 	for _, test := range []struct {
 		fields string
@@ -29,10 +28,9 @@ func TestFiles(t *testing.T) {
 	}{
 		{`{}`, each},
 		{`annotations: a: "b"`, each},
-		{`slice: true`, each},
 		{`patches: Service: {}`, each},
-		{patch, []string{"demo-app/resources.yaml"}},
-		{patch + `, slice: true, buildContext: tempDir: "/build"`, each},
+		{patch + buildContext, each},
+		{patch + `, noSlice: true`, []string{"demo-app/resources.yaml"}},
 	} {
 		files, err := renderFiles(t, dir, test.fields)
 		if err != nil {
@@ -43,11 +41,9 @@ func TestFiles(t *testing.T) {
 			t.Errorf("%s: got the files %q, want %q", test.fields, got, test.want)
 		}
 	}
-	_, err := renderFiles(t, dir, patch+`, slice: true`)
-	wantError(t, err, "tempDir")
 
 	// A misspelled parameter stops the render in each case.
-	for _, fields := range []string{``, patch + `, `, patch + `, slice: true, buildContext: tempDir: "/build", `} {
+	for _, fields := range []string{``, patch + buildContext + `, `, patch + `, noSlice: true, `} {
 		_, err := renderFiles(t, dir, fields+`config: gone: "x"`)
 		wantError(t, err, "gone: field not allowed")
 	}
@@ -74,40 +70,6 @@ module:`)
 			t.Errorf("%s has the annotations %s, want %s", name, got, want)
 		}
 	}
-}
-
-func TestRefusesSameFileName(t *testing.T) {
-	const role = `extra:
-  - {apiVersion: rbac.authorization.k8s.io/v1, kind: Role, metadata: {name: x, namespace: a}}
-  - {apiVersion: rbac.authorization.k8s.io/v1, kind: Role, metadata: {name: x, namespace: b}}
-module:`
-	dir := demo(t, nil)
-	edit(t, dir, "module:", role)
-	_, err := Run(context.Background(), Options{ResolveImage: testDigest, Dir: dir})
-	wantError(t, err, "rbac.authorization.k8s.io/v1/Role a/x and rbac.authorization.k8s.io/v1/Role b/x need the same file name, role-x.yaml")
-
-	// The names of two files can differ and those of their tasks not.
-	dir = demo(t, nil)
-	edit(t, dir, "module:", strings.NewReplacer("{name: x, namespace: a}", "{name: x.y}", "{name: x, namespace: b}", "{name: x-y}").Replace(role))
-	_, err = Run(context.Background(), Options{ResolveImage: testDigest, Dir: dir})
-	wantError(t, err, `"resource-role-x-y"`)
-
-	// A person can write the same into a package without the converter.
-	dir = copied(t, "cluster-ca")
-	same := `package cluster_ca
-
-#Component: _resources: Issuer: "cluster-ca-bootstrap": {
-	apiVersion: "cert-manager.io/v1"
-	kind:       "Issuer"
-	metadata: name: "cluster-ca-bootstrap"
-}
-`
-	if err := os.WriteFile(filepath.Join(dir, "same.cue"), []byte(same), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	err = Render(dir, nil)
-	wantError(t, err, `"Issuer cert-manager/cluster-ca-bootstrap"`)
-	wantError(t, err, `"Issuer cluster-ca-bootstrap"`)
 }
 
 // TestRenderChecksEveryComponent hides a component in a CUE package of its own.
@@ -159,26 +121,26 @@ func TestTaskSetObjects(t *testing.T) {
 		a         = `{"apiVersion": "v1", "kind": "ConfigMap", "metadata": {"name": "a"}}`
 		b         = `{"apiVersion": "v1", "kind": "ConfigMap", "metadata": {"name": "b"}}`
 		resourceA = `"r-a": {"kind": "Resources", "output": "a", "resources": {"ConfigMap": {"a": ` + a + `}}}`
-		artifactA = `"a-a": {"kind": "Artifact", "inputs": ["a"], "artifact": {"path": "demo/configmap-a.yaml"}}`
+		artifactA = `"a-a": {"kind": "Artifact", "inputs": ["a"], "artifact": {"path": "demo/v1_ConfigMap_a.yaml"}}`
 	)
 	for _, test := range []struct{ name, tasks, want string }{
 		{"one file for each object", resourceA + "," + artifactA, ""},
 		{"no tasks", ``, "it has no tasks"},
 		{"two objects in one file", strings.Replace(resourceA, `"a": {`, `"b": `+b+`, "a": {`, 1) + "," + artifactA, "the task r-a has 2 objects, not one"},
-		{"another file name", resourceA + "," + strings.Replace(artifactA, "configmap-a", "cm-a", 1), "the task a-a writes demo/cm-a.yaml, and the name of its object is demo/configmap-a.yaml"},
-		{"another directory", resourceA + "," + strings.Replace(artifactA, "demo/", "other/", 1), "the name of its object is demo/configmap-a.yaml"},
+		{"another file name", resourceA + "," + strings.Replace(artifactA, "v1_ConfigMap_a", "cm-a", 1), "the task a-a writes demo/cm-a.yaml, and the name of its object is demo/v1_ConfigMap_a.yaml"},
+		{"another directory", resourceA + "," + strings.Replace(artifactA, "demo/", "other/", 1), "the name of its object is demo/v1_ConfigMap_a.yaml"},
 		{"no artifact", resourceA, "no Artifact task writes the object of the task r-a"},
 		{"two artifacts", resourceA + "," + artifactA + "," + strings.Replace(artifactA, "a-a", "a-b", 1), "the tasks a-a and a-b write the same object"},
 		{"an artifact of something else", resourceA + "," + artifactA + `, "x": {"kind": "Artifact", "inputs": ["b"]}`, `the task x takes ["b"]`},
 		{"the same file from two objects",
 			strings.ReplaceAll(resourceA+","+artifactA, `{"name": "a"}`, `{"name": "a", "namespace": "x"}`) + "," +
 				strings.NewReplacer("r-a", "r-b", "a-a", "a-b", `"output": "a"`, `"output": "b"`, `["a"]`, `["b"]`, `{"name": "a"}`, `{"name": "a", "namespace": "y"}`).Replace(resourceA+","+artifactA),
-			"the tasks a-a and a-b write the same file, demo/configmap-a.yaml"},
+			"the tasks a-a and a-b write the same file, demo/v1_ConfigMap_a.yaml"},
 		{"kustomize", resourceA + "," + artifactA + `, "k": {"kind": "Kustomize", "inputs": ["a"], "output": "c"}`, "the task k is a Kustomize task"},
 		{"kubectl-slice", resourceA + "," + artifactA + `, "s": {"kind": "Command"}`, "the task s is a Command task"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			objs, err := taskSetObjects([]byte(`{"metadata": {"name": "demo"}, "spec": {"tasks": {`+test.tasks+`}}}`), sliceName)
+			objs, err := taskSetObjects([]byte(`{"metadata": {"name": "demo"}, "spec": {"tasks": {` + test.tasks + `}}}`))
 			if test.want != "" {
 				wantError(t, err, test.want)
 				wantError(t, err, fixTaskSet)

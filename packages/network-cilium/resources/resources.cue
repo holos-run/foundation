@@ -66,7 +66,7 @@ _#Selector: {
 	_config: _
 	_resources: {
 		if len(_config.loadBalancerIPPools) > 0 {
-			CiliumLoadBalancerIPPool: {
+			"cilium.io/v2/CiliumLoadBalancerIPPool": {
 				for Name, P in _config.loadBalancerIPPools {
 					(Name): {
 						apiVersion: "cilium.io/v2"
@@ -81,7 +81,7 @@ _#Selector: {
 			}
 		}
 		if len(_config.l2AnnouncementPolicies) > 0 {
-			CiliumL2AnnouncementPolicy: {
+			"cilium.io/v2alpha1/CiliumL2AnnouncementPolicy": {
 				for Name, P in _config.l2AnnouncementPolicies {
 					(Name): {
 						apiVersion: "cilium.io/v2alpha1"
@@ -107,7 +107,7 @@ _#Selector: {
 			// ztunnel gives the kubelet's probes this source address, which Cilium does not
 			// know as the node. Both false below: this policy only adds a permission.
 			// https://istio.io/latest/docs/ambient/install/platform-prerequisites/#cilium
-			CiliumClusterwideNetworkPolicy: "allow-ambient-hostprobes": {
+			"cilium.io/v2/CiliumClusterwideNetworkPolicy": "allow-ambient-hostprobes": {
 				apiVersion: "cilium.io/v2"
 				kind:       "CiliumClusterwideNetworkPolicy"
 				metadata: {name: "allow-ambient-hostprobes", annotations: _skipDryRun}

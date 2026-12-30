@@ -10,7 +10,7 @@
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
-# for a package that imports the shared module
+# where the packages find the shared module
 export CUE_REGISTRY=${CUE_REGISTRY:-packages.holos.run=quay.io/holos-run}
 
 cluster=foundation-external-secrets

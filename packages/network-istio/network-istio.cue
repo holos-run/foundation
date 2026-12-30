@@ -16,7 +16,7 @@ import (
 )
 
 // #Config has each component by its name. A component is the #Component of its
-// package, so it takes config, annotations, annotationsFor, patches and slice.
+// package, so it takes every field of it, such as config, annotationsFor and patches.
 //
 // Every value here is a default, so a site can set another one.
 #Config: components: {
@@ -42,7 +42,7 @@ let _wave = "argocd.argoproj.io/sync-wave"
 	config: components: [string]: "buildContext": buildContext
 
 	// buildContext is what holos gives to a component in the tag
-	// holos_build_context. Only a component that sets slice needs it.
+	// holos_build_context. Only a component with patches needs it.
 	buildContext: {...}
 
 	taskSets: {for Name, C in config.components {(Name): C.taskSet}}

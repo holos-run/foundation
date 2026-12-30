@@ -435,7 +435,7 @@ func definitionOutput(t *testing.T, registry modconfig.Registry) map[string]stri
 	}
 	writeFile(t, dir, "cue.mod/module.cue", `module: "example.com/caller@v0"
 language: version: "v0.17.1"
-deps: "`+shapeModule+`@v0": v: "v0.0.1"
+deps: "`+shapeModule+`@v0": v: "`+minShape+`"
 `)
 	writeFile(t, dir, "caller.cue", `package caller
 

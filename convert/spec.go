@@ -25,8 +25,7 @@ type Spec struct {
 	// such as packages.holos.run/coredns@v0.
 	Module string `json:"module"`
 	// Shape is the version of the shared module packages.holos.run/package that the
-	// package imports, such as v0.1.0. Without it, the package gets a copy of
-	// convert/component.cue, as every package did before.
+	// package imports, such as v0.2.0.
 	Shape    string   `json:"shape"`
 	Upstream Upstream `json:"upstream"`
 	// Helm says how to render the upstream file. Without it, the upstream file
@@ -137,8 +136,18 @@ func (s Spec) Name() string {
 	return path.Base(p)
 }
 
+// minShape is the first version of the shared module that names a file by the full keys of
+// its object, and that takes the objects of a package by these keys.
+const minShape = "v0.2.0"
+
 // shape returns the version of the shared module that the package imports.
 func (s Spec) shape() (module.Version, error) {
+	if s.Shape == "" {
+		return module.Version{}, fmt.Errorf("it needs the version of %s that the package imports, such as %s", shapeModule, minShape)
+	}
+	if semver.IsValid(s.Shape) && semver.Compare(s.Shape, minShape) < 0 {
+		return module.Version{}, fmt.Errorf("%s is too old: the converter needs %s or later", s.Shape, minShape)
+	}
 	return module.NewVersion(shapeModule+"@"+semver.Major(s.Shape), s.Shape)
 }
 
@@ -158,10 +167,8 @@ func loadSpec(dir string) (Spec, error) {
 	if !strings.Contains(s.Module, "@v") {
 		return s, fmt.Errorf("%s: module %q has no major version, such as @v0", name, s.Module)
 	}
-	if s.Shape != "" {
-		if _, err := s.shape(); err != nil {
-			return s, fmt.Errorf("%s: shape: %w", name, err)
-		}
+	if _, err := s.shape(); err != nil {
+		return s, fmt.Errorf("%s: shape: %w", name, err)
 	}
 	if s.Upstream.URL == "" || s.Upstream.Version == "" {
 		return s, fmt.Errorf("%s: upstream needs a url and a version", name)
