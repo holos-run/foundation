@@ -685,7 +685,10 @@ Within `v0`:
 - **The same input gives the same output.** That is the files, and what a caller reads in
   `artifacts`: the paths, the prefix `intermediate/` and the names of the tasks. No task of the shape
   has a name that starts with `caller-`.
-- **A breaking change is a new major version,** `v1`, which is a module of its own.
+- **A breaking change is a new major version,** `v1`, which is a module of its own. Packages move to
+  it one by one, so a site can have both. That needs `holos` v0.109.1 or later. An older
+  `holos module check` refuses the site, and every version refuses two major versions of any other
+  module.
 
 Two tests compare the module with its newest release on Quay.io, in each pull request and before
 each release of the module:
