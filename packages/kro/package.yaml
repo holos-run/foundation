@@ -1,0 +1,146 @@
+# KRO, the Kube Resource Orchestrator. A ResourceGraphDefinition names a kind and the objects that
+# KRO makes for each instance of it. KRO gets no right to make them: the package that brings a
+# definition adds that.
+module: packages.holos.run/kro@v0
+shape: v0.5.0
+upstream:
+  url: oci://registry.k8s.io/kro/charts/kro:{version}
+  version: 0.10.0
+  sha256: efe5bef380cc5a05be16027df6673f9d519c6b128e6cd55b7bc973258fd5c559
+  license:
+    url: https://raw.githubusercontent.com/kubernetes-sigs/kro/v{version}/LICENSE
+    sha256: 09e8a9bcec8067104652c168685ab0931e7868f9c8284b66f5ae6edae5f1130b
+  notice:
+    url: https://raw.githubusercontent.com/kubernetes-sigs/kro/v{version}/NOTICE
+    sha256: 571bf721ca70251e6d5b9c797a3244a71b9a3553f45f12f82acd5854d4547fae
+helm:
+  release: kro
+  namespace: kro
+  kubeVersion: v1.37.0
+  values:
+    rbac:
+      # Without this, KRO may do everything on the cluster. With it, KRO has its own kinds, and the
+      # rules of each ClusterRole with the label rbac.kro.run/aggregate-to-controller: "true".
+      mode: aggregation
+separateCRDs: true
+extra:
+  - apiVersion: v1
+    kind: Namespace
+    metadata:
+      name: kro
+      labels:
+        pod-security.kubernetes.io/enforce: restricted
+  # Who writes a definition decides what KRO makes, with the rights of KRO.
+  - apiVersion: admissionregistration.k8s.io/v1
+    kind: ValidatingAdmissionPolicy
+    metadata:
+      name: kro-definition-guard
+    spec:
+      failurePolicy: Fail
+      matchConstraints:
+        resourceRules:
+          - apiGroups: [kro.run]
+            apiVersions: ["*"]
+            operations: [CREATE, UPDATE, DELETE]
+            resources: [resourcegraphdefinitions]
+          - apiGroups: [internal.kro.run]
+            apiVersions: ["*"]
+            operations: [CREATE, UPDATE, DELETE]
+            resources: [graphrevisions, graphrevisions/status]
+      variables:
+        - name: user
+          expression: request.userInfo.username
+        - name: definition
+          expression: request.resource.resource == 'resourcegraphdefinitions'
+        # An update that leaves the spec alone, and every owner, label and annotation but those that
+        # KRO writes on a definition itself.
+        - name: sameSpec
+          expression: >-
+            request.operation == 'UPDATE' && has(object.spec) == has(oldObject.spec) &&
+            (!has(object.spec) || object.spec == oldObject.spec)
+        - name: keys
+          expression: >-
+            request.operation != 'UPDATE' ? [] :
+            [[object.metadata.?labels.orValue({}), oldObject.metadata.?labels.orValue({})],
+            [object.metadata.?annotations.orValue({}), oldObject.metadata.?annotations.orValue({})]]
+            .map(m, m[0].map(k, k).filter(k, !(k in m[1]) || m[0][k] != m[1][k]) + m[1].map(k, k).filter(k, !(k in m[0])))
+        - name: finalizersOnly
+          expression: variables.sameSpec && variables.keys.all(ks, size(ks) == 0)
+        - name: ownKeysOnly
+          expression: >-
+            variables.sameSpec &&
+            object.metadata.?ownerReferences.orValue([]) == oldObject.metadata.?ownerReferences.orValue([]) &&
+            variables.keys.all(ks, ks.all(k, k == 'app.kubernetes.io/managed-by' ||
+            ['kro.run/', 'internal.kro.run/', 'applyset.kubernetes.io/'].exists(p, k.startsWith(p))))
+      validations:
+        - expression: >-
+            !variables.definition || variables.user == 'system:serviceaccount:argocd:argocd-application-controller' ||
+            (variables.user == 'system:serviceaccount:kro:kro' && variables.ownKeysOnly) ||
+            (variables.user == 'system:serviceaccount:kube-system:generic-garbage-collector' && variables.finalizersOnly)
+          message: Only Argo CD may write a ResourceGraphDefinition, since KRO makes what it says with rights that a person does not have.
+          reason: Forbidden
+        - expression: >-
+            variables.definition || variables.user == 'system:serviceaccount:kro:kro' ||
+            (variables.user == 'system:serviceaccount:kube-system:generic-garbage-collector' &&
+            (request.operation == 'DELETE' || variables.finalizersOnly))
+          message: Only KRO may write a GraphRevision, since it runs a definition from its revisions.
+          reason: Forbidden
+  - apiVersion: admissionregistration.k8s.io/v1
+    kind: ValidatingAdmissionPolicyBinding
+    metadata:
+      name: kro-definition-guard
+    spec:
+      policyName: kro-definition-guard
+      validationActions: [Deny]
+  # KRO may write every ConfigMap, Lease and CRD, and what the ClusterRoles of definitions add. This
+  # keeps it to the objects that it made. A package with a definition brings a narrower policy.
+  - apiVersion: admissionregistration.k8s.io/v1
+    kind: ValidatingAdmissionPolicy
+    metadata:
+      name: kro-write-guard
+    spec:
+      failurePolicy: Fail
+      matchConstraints:
+        resourceRules:
+          - apiGroups: ["*"]
+            apiVersions: ["*"]
+            operations: [CREATE, UPDATE, DELETE]
+            resources: ["*"]
+      matchConditions:
+        - name: kro
+          expression: request.userInfo.username == 'system:serviceaccount:kro:kro'
+        # kro-definition-guard has the first two, and nobody owns an Event.
+        - name: others
+          expression: "!(request.resource.group in ['kro.run', 'internal.kro.run', 'events.k8s.io'] || request.resource.resource == 'events')"
+      variables:
+        - name: crd
+          expression: request.resource.group == 'apiextensions.k8s.io' && request.resource.resource == 'customresourcedefinitions'
+        - name: lease
+          expression: request.resource.group == 'coordination.k8s.io' && request.resource.resource == 'leases'
+        - name: label
+          expression: "variables.crd ? 'kro.run/owned' : 'applyset.kubernetes.io/part-of'"
+        - name: was
+          expression: "request.operation == 'CREATE' ? '' : oldObject.metadata.?labels[?variables.label].orValue('')"
+        - name: is
+          expression: "request.operation == 'DELETE' ? '' : object.metadata.?labels[?variables.label].orValue('')"
+      validations:
+        - expression: "!variables.lease || request.?namespace.orValue('') == 'kro'"
+          message: KRO writes a Lease in its own namespace alone.
+          reason: Forbidden
+        - expression: "!variables.crd || (request.operation == 'DELETE' || variables.is == 'true') && (request.operation == 'CREATE' || variables.was == 'true')"
+          message: KRO writes only the CustomResourceDefinitions that it made, which have the label kro.run/owned.
+          reason: Forbidden
+        # An instance has no such label. KRO writes its own labels and finalizer on it, and never makes or deletes one.
+        - expression: >-
+            variables.lease || variables.crd || (request.operation == 'CREATE' ? variables.is != '' :
+            request.operation == 'DELETE' ? variables.was != '' :
+            variables.is != '' || variables.was != '' || (has(object.spec) == has(oldObject.spec) && (!has(object.spec) || object.spec == oldObject.spec)))
+          message: KRO makes and deletes only the objects of an instance, which have the label applyset.kubernetes.io/part-of.
+          reason: Forbidden
+  - apiVersion: admissionregistration.k8s.io/v1
+    kind: ValidatingAdmissionPolicyBinding
+    metadata:
+      name: kro-write-guard
+    spec:
+      policyName: kro-write-guard
+      validationActions: [Deny]

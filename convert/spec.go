@@ -54,7 +54,8 @@ type Spec struct {
 
 // Upstream is the file that a package is made from.
 type Upstream struct {
-	// URL may hold {version}, which stands for Version.
+	// URL may hold {version}, which stands for Version. For a chart in a registry it is
+	// oci://<registry>/<repository>:{version}, and SHA256 is that of the chart's archive.
 	URL     string `json:"url"`
 	Version string `json:"version"`
 	SHA256  string `json:"sha256"`
