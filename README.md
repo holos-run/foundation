@@ -383,8 +383,9 @@ components: "istio-base": istio_base.#Component & {
   at once. When packets get lost, it waits for the timeout of the webhook, which is up to 30 seconds for
   cert-manager.
 - **istiod makes its validators required itself,** as soon as one of them refuses its test object. That
-  holds with `optional: true` too, and it never goes back. So Argo CD has to leave this field alone. The packages
-  `istiod` and `istio-base` have what the `Application` needs, and it is empty without `optional`:
+  holds with `optional: true` too, and it never goes back. So Argo CD has to leave this field alone, or
+  both change it back and forth. The packages `istiod` and `istio-base` have the `ignoreDifferences` that
+  the `Application` needs, and the list is empty without `optional`:
 
   ```cue
   components: "argo-cd-apps": argo_cd_apps.#Component & {
@@ -393,6 +394,10 @@ components: "istio-base": istio_base.#Component & {
   	]
   }
   ```
+
+  The `Application` also needs the sync option `RespectIgnoreDifferences=true`. Without it, each sync
+  writes `Ignore` again. `argo-cd-apps` always sets it. A site that writes its own `Application` takes
+  `argoCD.syncOptions` of the component too.
 
 - **A conversion webhook of a CRD** gets neither setting. It has no failure policy, since the API server
   can't read an object that it can't convert. None of these packages has one, and the converter refuses a
