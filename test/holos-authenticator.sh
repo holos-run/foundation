@@ -321,10 +321,21 @@ for header in "Impersonate-User: oidc:ada@example.com" "Impersonate-User: system
 	got=$(status --header "$bearer" --header "$header")
 	[[ $got == 40[13] ]] || fail "Bob gets $got with the header $header"
 done
-# These are not limits of the gateway but of the account behind it.
-impersonator=system:serviceaccount:holos-authenticator:holos-authenticator-impersonator
-[[ $(kubectl auth can-i impersonate groups/system:masters --as "$impersonator" 2>/dev/null) == no ]] || fail "the impersonator can become system:masters"
-[[ $(kubectl auth can-i impersonate users/oidc:eve@example.com --as "$impersonator" 2>/dev/null) == no ]] || fail "the impersonator can become anybody"
+# These are not limits of the gateway but of the account behind it. kubectl auth can-i can't ask for
+# them, since the API has no resource users.
+may_become() {
+	kubectl create --output json --filename - <<-END | jq .status.allowed
+		apiVersion: authorization.k8s.io/v1
+		kind: SubjectAccessReview
+		spec:
+		  user: system:serviceaccount:holos-authenticator:holos-authenticator-impersonator
+		  resourceAttributes: {verb: impersonate, resource: $1, name: "$2"}
+	END
+}
+is true may_become users oidc:ada@example.com || fail "the impersonator can not become Ada"
+is true may_become groups oidc:/platform/owners || fail "the impersonator can not become an owner"
+is false may_become users oidc:eve@example.com || fail "the impersonator can become anybody"
+is false may_become groups system:masters || fail "the impersonator can become system:masters"
 step "nobody gets more by a header, or in without a token of the people"
 
 # The answer of the authenticator has the token of that account.
