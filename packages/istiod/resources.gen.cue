@@ -9,6 +9,17 @@ import "strings"
 #Config: {
 	// Upstream: "istiod"
 	name?: string
+	options: {
+		// An AuthorizationPolicy with the action CUSTOM can ask the package holos-authenticator about a
+		// request. It names the provider holos-authenticator. The provider has two seconds to answer, and
+		// without an answer the request is refused.
+		authenticator?: bool
+		// istiod also trusts the certificate authority of the cluster when it gets the keys of an issuer for a
+		// RequestAuthentication. It reads the key ca.crt of the ConfigMap cluster-ca in the namespace
+		// istio-system, which a Bundle of the package trust-manager makes. It waits for the ConfigMap before
+		// it starts, and reads it only then, so restart it for another authority.
+		clusterCA?: bool
+	}
 	webhooks: {
 		// The API server takes an object without an answer of the webhook: the failure policy is
 		// Ignore. It is for a cluster whose webhooks can't be reached yet. By default a webhook
@@ -36,9 +47,13 @@ import "strings"
 }
 
 #Component: {
-	_name:             [if _config.name != _|_ {_config.name}, "istiod"][0]
-	_config:           _
-	_values:           {}
+	_name:   [if _config.name != _|_ {_config.name}, "istiod"][0]
+	_config: _
+	_values: {}
+	_options: {
+		authenticator: [if _config.options.authenticator != _|_ {_config.options.authenticator}, false][0]
+		clusterCA:     [if _config.options.clusterCA != _|_ {_config.options.clusterCA}, false][0]
+	}
 	_webhooksOptional: [if _config.webhooks.optional != _|_ {_config.webhooks.optional}, false][0]
 	_webhookHost:      [if _config.webhooks.url != _|_ {strings.Split(strings.TrimPrefix(_config.webhooks.url, "https://"), ":")[0]}, ""][0]
 	_resources: {
@@ -410,7 +425,7 @@ import "strings"
 								readOnlyRootFilesystem: true
 								runAsNonRoot:           true
 							}
-							volumeMounts: [{
+							volumeMounts: [if _options.clusterCA {[{
 								mountPath: "/var/run/secrets/tokens"
 								name:      "istio-token"
 								readOnly:  true
@@ -433,7 +448,34 @@ import "strings"
 								mountPath: "/var/run/secrets/istiod/ca"
 								name:      "istio-csr-ca-configmap"
 								readOnly:  true
-							}]
+							}, {
+								mountPath: "/cacerts"
+								name:      "extra-ca"
+								readOnly:  true
+							}]}, [{
+								mountPath: "/var/run/secrets/tokens"
+								name:      "istio-token"
+								readOnly:  true
+							}, {
+								mountPath: "/var/run/secrets/istio-dns"
+								name:      "local-certs"
+							}, {
+								mountPath: "/etc/cacerts"
+								name:      "cacerts"
+								readOnly:  true
+							}, {
+								mountPath: "/var/run/secrets/remote"
+								name:      "istio-kubeconfig"
+								readOnly:  true
+							}, {
+								mountPath: "/var/run/secrets/istiod/tls"
+								name:      "istio-csr-dns-cert"
+								readOnly:  true
+							}, {
+								mountPath: "/var/run/secrets/istiod/ca"
+								name:      "istio-csr-ca-configmap"
+								readOnly:  true
+							}]][0]
 						}]
 						if _config.workloads["apps/v1/Deployment"]["istio-system/istiod"].nodeSelector != _|_ {
 							nodeSelector: _config.workloads["apps/v1/Deployment"]["istio-system/istiod"].nodeSelector
@@ -444,7 +486,7 @@ import "strings"
 							key:      "cni.istio.io/not-ready"
 							operator: "Exists"
 						}]][0]
-						volumes: [{
+						volumes: [if _options.clusterCA {[{
 							emptyDir: medium: "Memory"
 							name: "local-certs"
 						}, {
@@ -481,7 +523,53 @@ import "strings"
 								optional:    true
 							}
 							name: "istio-csr-ca-configmap"
-						}]
+						}, {
+							configMap: {
+								items: [{
+									key:  "ca.crt"
+									path: "extra.pem"
+								}]
+								name: "cluster-ca"
+							}
+							name: "extra-ca"
+						}]}, [{
+							emptyDir: medium: "Memory"
+							name: "local-certs"
+						}, {
+							name: "istio-token"
+							projected: sources: [{
+								serviceAccountToken: {
+									audience:          "istio-ca"
+									expirationSeconds: 43200
+									path:              "istio-token"
+								}
+							}]
+						}, {
+							name: "cacerts"
+							secret: {
+								optional:   true
+								secretName: "cacerts"
+							}
+						}, {
+							name: "istio-kubeconfig"
+							secret: {
+								optional:   true
+								secretName: "istio-kubeconfig"
+							}
+						}, {
+							name: "istio-csr-dns-cert"
+							secret: {
+								optional:   true
+								secretName: "istiod-tls"
+							}
+						}, {
+							configMap: {
+								defaultMode: 420
+								name:        "istio-ca-root-cert"
+								optional:    true
+							}
+							name: "istio-csr-ca-configmap"
+						}]][0]
 					}
 				}
 			}
@@ -852,7 +940,34 @@ import "strings"
 			"istio-system/istio": {
 				apiVersion: "v1"
 				data: {
-					mesh: """
+					mesh: [if _options.authenticator {"""
+						defaultConfig:
+						  discoveryAddress: istiod.istio-system.svc:15012
+						  image:
+						    imageType: distroless
+						  proxyMetadata:
+						    ISTIO_META_ENABLE_HBONE: "true"
+						defaultProviders:
+						  metrics:
+						  - prometheus
+						enablePrometheusMerge: true
+						extensionProviders:
+						- envoyExtAuthzGrpc:
+						    port: 9000
+						    service: holos-authenticator.holos-authenticator.svc.cluster.local
+						    timeout: 2s
+						  name: holos-authenticator
+						rootNamespace: istio-system
+						serviceScopeConfigs:
+						- scope: GLOBAL
+						  servicesSelector:
+						    matchExpressions:
+						    - key: istio.io/global
+						      operator: In
+						      values:
+						      - "true"
+						trustDomain: cluster.local
+						"""}, """
 						defaultConfig:
 						  discoveryAddress: istiod.istio-system.svc:15012
 						  image:
@@ -873,7 +988,7 @@ import "strings"
 						      values:
 						      - "true"
 						trustDomain: cluster.local
-						"""
+						"""][0]
 					meshNetworks: "networks: {}"
 				}
 				kind: "ConfigMap"
@@ -3756,7 +3871,836 @@ import "strings"
 			"istio-system/values": {
 				apiVersion: "v1"
 				data: {
-					"merged-values": """
+					"merged-values": [if _options.authenticator {[if _options.clusterCA {"""
+						{
+						  "affinity": {},
+						  "autoscaleBehavior": {},
+						  "autoscaleEnabled": false,
+						  "autoscaleMax": 5,
+						  "autoscaleMin": 1,
+						  "base": {
+						    "enableIstioConfigCRDs": true,
+						    "validationFailurePolicy": "Fail"
+						  },
+						  "cni": {
+						    "ambient": {
+						      "enabled": true
+						    },
+						    "enabled": false,
+						    "provider": "default"
+						  },
+						  "configMap": true,
+						  "cpu": {
+						    "targetAverageUtilization": 80
+						  },
+						  "deploymentAnnotations": {},
+						  "deploymentLabels": {},
+						  "env": {
+						    "PILOT_ENABLE_AMBIENT": "true"
+						  },
+						  "envVarFrom": [],
+						  "experimental": {
+						    "stableValidationPolicy": false
+						  },
+						  "extraContainerArgs": [],
+						  "gatewayClasses": {},
+						  "gateways": {
+						    "seccompProfile": {},
+						    "securityContext": {}
+						  },
+						  "global": {
+						    "agentgateway": {
+						      "image": "docker.io/istio/agentgateway:1.32.2-distroless@sha256:97482f163b6ace139f12b195e531185c73c886aa5a4f19c35b2dce51f1eebee4"
+						    },
+						    "caAddress": "",
+						    "caName": "",
+						    "certSigners": [],
+						    "configCluster": false,
+						    "configValidation": true,
+						    "defaultPodDisruptionBudget": {
+						      "enabled": true
+						    },
+						    "defaultResources": {
+						      "requests": {
+						        "cpu": "10m"
+						      }
+						    },
+						    "externalIstiod": false,
+						    "hub": "docker.io/istio",
+						    "imagePullPolicy": "",
+						    "imagePullSecrets": [],
+						    "istioNamespace": "istio-system",
+						    "istiod": {
+						      "enableAnalysis": false
+						    },
+						    "logAsJson": false,
+						    "logging": {
+						      "level": "default:info"
+						    },
+						    "meshID": "",
+						    "meshNetworks": {},
+						    "mountMtlsCerts": false,
+						    "multiCluster": {
+						      "clusterName": ""
+						    },
+						    "nativeNftables": false,
+						    "network": "",
+						    "networkPolicy": {
+						      "enabled": false
+						    },
+						    "omitSidecarInjectorConfigMap": false,
+						    "operatorManageWebhooks": false,
+						    "pilotCertProvider": "istiod",
+						    "priorityClassName": "",
+						    "proxy": {
+						      "autoInject": "enabled",
+						      "clusterDomain": "cluster.local",
+						      "componentLogLevel": "misc:error",
+						      "excludeIPRanges": "",
+						      "excludeInboundPorts": "",
+						      "excludeOutboundPorts": "",
+						      "image": "docker.io/istio/proxyv2:1.32.2-distroless@sha256:20152bbfbfb0f07f1c7f97d9ad3ef3d8989ecf9dc25b6ce4ce0b1da7af391d65",
+						      "includeIPRanges": "*",
+						      "includeInboundPorts": "*",
+						      "includeOutboundPorts": "",
+						      "logLevel": "warning",
+						      "outlierLogPath": "",
+						      "privileged": false,
+						      "readinessFailureThreshold": 4,
+						      "readinessInitialDelaySeconds": 0,
+						      "readinessPeriodSeconds": 15,
+						      "resources": {
+						        "limits": {
+						          "cpu": "2000m",
+						          "memory": "1024Mi"
+						        },
+						        "requests": {
+						          "cpu": "100m",
+						          "memory": "128Mi"
+						        }
+						      },
+						      "seccompProfile": {},
+						      "startupProbe": {
+						        "enabled": true,
+						        "failureThreshold": 600
+						      },
+						      "statusPort": 15020,
+						      "tracer": "none"
+						    },
+						    "proxy_init": {
+						      "forceApplyIptables": false,
+						      "image": "docker.io/istio/proxyv2:1.32.2-distroless@sha256:20152bbfbfb0f07f1c7f97d9ad3ef3d8989ecf9dc25b6ce4ce0b1da7af391d65"
+						    },
+						    "remotePilotAddress": "",
+						    "resourceScope": "all",
+						    "sds": {
+						      "token": {
+						        "aud": "istio-ca"
+						      }
+						    },
+						    "sts": {
+						      "servicePort": 0
+						    },
+						    "tag": "1.32.2",
+						    "trustBundleName": "",
+						    "variant": "distroless",
+						    "waypoint": {
+						      "affinity": {},
+						      "nodeSelector": {},
+						      "resources": {
+						        "limits": {
+						          "cpu": "2",
+						          "memory": "1Gi"
+						        },
+						        "requests": {
+						          "cpu": "100m",
+						          "memory": "128Mi"
+						        }
+						      },
+						      "tolerations": [],
+						      "topologySpreadConstraints": []
+						    }
+						  },
+						  "hub": "",
+						  "image": "docker.io/istio/pilot:1.32.2-distroless@sha256:7cb5829019fb2deca57842492375d535e8b1167a2885e9de56c63b061f7d1e5c",
+						  "initContainers": [],
+						  "ipFamilies": [],
+						  "ipFamilyPolicy": "",
+						  "istiodRemote": {
+						    "enabled": false,
+						    "enabledLocalInjectorIstiod": false,
+						    "injectionCABundle": "",
+						    "injectionPath": "/inject",
+						    "injectionURL": ""
+						  },
+						  "jwksResolverExtraRootCA": "",
+						  "keepaliveMaxServerConnectionAge": "30m",
+						  "memory": {},
+						  "meshConfig": {
+						    "defaultConfig": {
+						      "proxyMetadata": {
+						        "ISTIO_META_ENABLE_HBONE": "true"
+						      }
+						    },
+						    "enablePrometheusMerge": true,
+						    "extensionProviders": [
+						      {
+						        "envoyExtAuthzGrpc": {
+						          "port": 9000,
+						          "service": "holos-authenticator.holos-authenticator.svc.cluster.local",
+						          "timeout": "2s"
+						        },
+						        "name": "holos-authenticator"
+						      }
+						    ],
+						    "serviceScopeConfigs": [
+						      {
+						        "scope": "GLOBAL",
+						        "servicesSelector": {
+						          "matchExpressions": [
+						            {
+						              "key": "istio.io/global",
+						              "operator": "In",
+						              "values": [
+						                "true"
+						              ]
+						            }
+						          ]
+						        }
+						      }
+						    ]
+						  },
+						  "nodeSelector": {},
+						  "ownerName": "",
+						  "pdb": {
+						    "minAvailable": 1,
+						    "unhealthyPodEvictionPolicy": ""
+						  },
+						  "pilot": {
+						    "env": {
+						      "PILOT_ENABLE_AMBIENT": "true"
+						    }
+						  },
+						  "podAnnotations": {},
+						  "podLabels": {},
+						  "profile": "ambient",
+						  "replicaCount": 1,
+						  "resources": {
+						    "requests": {
+						      "cpu": "500m",
+						      "memory": "2048Mi"
+						    }
+						  },
+						  "revision": "",
+						  "revisionTags": [],
+						  "rollingMaxSurge": "100%",
+						  "rollingMaxUnavailable": "25%",
+						  "seccompProfile": {},
+						  "serviceAccountAnnotations": {},
+						  "serviceAnnotations": {},
+						  "sidecarInjectorWebhook": {
+						    "alwaysInjectSelector": [],
+						    "defaultTemplates": [],
+						    "enableNamespacesByDefault": false,
+						    "injectedAnnotations": {},
+						    "neverInjectSelector": [],
+						    "reinvocationPolicy": "Never",
+						    "revisionLabelPrecedence": "namespace",
+						    "rewriteAppHTTPProbe": true,
+						    "templates": {}
+						  },
+						  "sidecarInjectorWebhookAnnotations": {},
+						  "tag": "",
+						  "taint": {
+						    "enabled": false,
+						    "name": "cni.istio.io/not-ready",
+						    "namespace": ""
+						  },
+						  "telemetry": {
+						    "enabled": true,
+						    "v2": {
+						      "enabled": true,
+						      "prometheus": {
+						        "enabled": true
+						      },
+						      "stackdriver": {
+						        "enabled": false
+						      }
+						    }
+						  },
+						  "terminationGracePeriodSeconds": 30,
+						  "tolerations": [],
+						  "topologySpreadConstraints": [],
+						  "traceSampling": 1,
+						  "trustedZtunnelName": "",
+						  "trustedZtunnelNamespace": "",
+						  "variant": "",
+						  "volumeMounts": [
+						    {
+						      "mountPath": "/cacerts",
+						      "name": "extra-ca",
+						      "readOnly": true
+						    }
+						  ],
+						  "volumes": [
+						    {
+						      "configMap": {
+						        "items": [
+						          {
+						            "key": "ca.crt",
+						            "path": "extra.pem"
+						          }
+						        ],
+						        "name": "cluster-ca"
+						      },
+						      "name": "extra-ca"
+						    }
+						  ]
+						}
+						"""}, """
+						{
+						  "affinity": {},
+						  "autoscaleBehavior": {},
+						  "autoscaleEnabled": false,
+						  "autoscaleMax": 5,
+						  "autoscaleMin": 1,
+						  "base": {
+						    "enableIstioConfigCRDs": true,
+						    "validationFailurePolicy": "Fail"
+						  },
+						  "cni": {
+						    "ambient": {
+						      "enabled": true
+						    },
+						    "enabled": false,
+						    "provider": "default"
+						  },
+						  "configMap": true,
+						  "cpu": {
+						    "targetAverageUtilization": 80
+						  },
+						  "deploymentAnnotations": {},
+						  "deploymentLabels": {},
+						  "env": {
+						    "PILOT_ENABLE_AMBIENT": "true"
+						  },
+						  "envVarFrom": [],
+						  "experimental": {
+						    "stableValidationPolicy": false
+						  },
+						  "extraContainerArgs": [],
+						  "gatewayClasses": {},
+						  "gateways": {
+						    "seccompProfile": {},
+						    "securityContext": {}
+						  },
+						  "global": {
+						    "agentgateway": {
+						      "image": "docker.io/istio/agentgateway:1.32.2-distroless@sha256:97482f163b6ace139f12b195e531185c73c886aa5a4f19c35b2dce51f1eebee4"
+						    },
+						    "caAddress": "",
+						    "caName": "",
+						    "certSigners": [],
+						    "configCluster": false,
+						    "configValidation": true,
+						    "defaultPodDisruptionBudget": {
+						      "enabled": true
+						    },
+						    "defaultResources": {
+						      "requests": {
+						        "cpu": "10m"
+						      }
+						    },
+						    "externalIstiod": false,
+						    "hub": "docker.io/istio",
+						    "imagePullPolicy": "",
+						    "imagePullSecrets": [],
+						    "istioNamespace": "istio-system",
+						    "istiod": {
+						      "enableAnalysis": false
+						    },
+						    "logAsJson": false,
+						    "logging": {
+						      "level": "default:info"
+						    },
+						    "meshID": "",
+						    "meshNetworks": {},
+						    "mountMtlsCerts": false,
+						    "multiCluster": {
+						      "clusterName": ""
+						    },
+						    "nativeNftables": false,
+						    "network": "",
+						    "networkPolicy": {
+						      "enabled": false
+						    },
+						    "omitSidecarInjectorConfigMap": false,
+						    "operatorManageWebhooks": false,
+						    "pilotCertProvider": "istiod",
+						    "priorityClassName": "",
+						    "proxy": {
+						      "autoInject": "enabled",
+						      "clusterDomain": "cluster.local",
+						      "componentLogLevel": "misc:error",
+						      "excludeIPRanges": "",
+						      "excludeInboundPorts": "",
+						      "excludeOutboundPorts": "",
+						      "image": "docker.io/istio/proxyv2:1.32.2-distroless@sha256:20152bbfbfb0f07f1c7f97d9ad3ef3d8989ecf9dc25b6ce4ce0b1da7af391d65",
+						      "includeIPRanges": "*",
+						      "includeInboundPorts": "*",
+						      "includeOutboundPorts": "",
+						      "logLevel": "warning",
+						      "outlierLogPath": "",
+						      "privileged": false,
+						      "readinessFailureThreshold": 4,
+						      "readinessInitialDelaySeconds": 0,
+						      "readinessPeriodSeconds": 15,
+						      "resources": {
+						        "limits": {
+						          "cpu": "2000m",
+						          "memory": "1024Mi"
+						        },
+						        "requests": {
+						          "cpu": "100m",
+						          "memory": "128Mi"
+						        }
+						      },
+						      "seccompProfile": {},
+						      "startupProbe": {
+						        "enabled": true,
+						        "failureThreshold": 600
+						      },
+						      "statusPort": 15020,
+						      "tracer": "none"
+						    },
+						    "proxy_init": {
+						      "forceApplyIptables": false,
+						      "image": "docker.io/istio/proxyv2:1.32.2-distroless@sha256:20152bbfbfb0f07f1c7f97d9ad3ef3d8989ecf9dc25b6ce4ce0b1da7af391d65"
+						    },
+						    "remotePilotAddress": "",
+						    "resourceScope": "all",
+						    "sds": {
+						      "token": {
+						        "aud": "istio-ca"
+						      }
+						    },
+						    "sts": {
+						      "servicePort": 0
+						    },
+						    "tag": "1.32.2",
+						    "trustBundleName": "",
+						    "variant": "distroless",
+						    "waypoint": {
+						      "affinity": {},
+						      "nodeSelector": {},
+						      "resources": {
+						        "limits": {
+						          "cpu": "2",
+						          "memory": "1Gi"
+						        },
+						        "requests": {
+						          "cpu": "100m",
+						          "memory": "128Mi"
+						        }
+						      },
+						      "tolerations": [],
+						      "topologySpreadConstraints": []
+						    }
+						  },
+						  "hub": "",
+						  "image": "docker.io/istio/pilot:1.32.2-distroless@sha256:7cb5829019fb2deca57842492375d535e8b1167a2885e9de56c63b061f7d1e5c",
+						  "initContainers": [],
+						  "ipFamilies": [],
+						  "ipFamilyPolicy": "",
+						  "istiodRemote": {
+						    "enabled": false,
+						    "enabledLocalInjectorIstiod": false,
+						    "injectionCABundle": "",
+						    "injectionPath": "/inject",
+						    "injectionURL": ""
+						  },
+						  "jwksResolverExtraRootCA": "",
+						  "keepaliveMaxServerConnectionAge": "30m",
+						  "memory": {},
+						  "meshConfig": {
+						    "defaultConfig": {
+						      "proxyMetadata": {
+						        "ISTIO_META_ENABLE_HBONE": "true"
+						      }
+						    },
+						    "enablePrometheusMerge": true,
+						    "extensionProviders": [
+						      {
+						        "envoyExtAuthzGrpc": {
+						          "port": 9000,
+						          "service": "holos-authenticator.holos-authenticator.svc.cluster.local",
+						          "timeout": "2s"
+						        },
+						        "name": "holos-authenticator"
+						      }
+						    ],
+						    "serviceScopeConfigs": [
+						      {
+						        "scope": "GLOBAL",
+						        "servicesSelector": {
+						          "matchExpressions": [
+						            {
+						              "key": "istio.io/global",
+						              "operator": "In",
+						              "values": [
+						                "true"
+						              ]
+						            }
+						          ]
+						        }
+						      }
+						    ]
+						  },
+						  "nodeSelector": {},
+						  "ownerName": "",
+						  "pdb": {
+						    "minAvailable": 1,
+						    "unhealthyPodEvictionPolicy": ""
+						  },
+						  "pilot": {
+						    "env": {
+						      "PILOT_ENABLE_AMBIENT": "true"
+						    }
+						  },
+						  "podAnnotations": {},
+						  "podLabels": {},
+						  "profile": "ambient",
+						  "replicaCount": 1,
+						  "resources": {
+						    "requests": {
+						      "cpu": "500m",
+						      "memory": "2048Mi"
+						    }
+						  },
+						  "revision": "",
+						  "revisionTags": [],
+						  "rollingMaxSurge": "100%",
+						  "rollingMaxUnavailable": "25%",
+						  "seccompProfile": {},
+						  "serviceAccountAnnotations": {},
+						  "serviceAnnotations": {},
+						  "sidecarInjectorWebhook": {
+						    "alwaysInjectSelector": [],
+						    "defaultTemplates": [],
+						    "enableNamespacesByDefault": false,
+						    "injectedAnnotations": {},
+						    "neverInjectSelector": [],
+						    "reinvocationPolicy": "Never",
+						    "revisionLabelPrecedence": "namespace",
+						    "rewriteAppHTTPProbe": true,
+						    "templates": {}
+						  },
+						  "sidecarInjectorWebhookAnnotations": {},
+						  "tag": "",
+						  "taint": {
+						    "enabled": false,
+						    "name": "cni.istio.io/not-ready",
+						    "namespace": ""
+						  },
+						  "telemetry": {
+						    "enabled": true,
+						    "v2": {
+						      "enabled": true,
+						      "prometheus": {
+						        "enabled": true
+						      },
+						      "stackdriver": {
+						        "enabled": false
+						      }
+						    }
+						  },
+						  "terminationGracePeriodSeconds": 30,
+						  "tolerations": [],
+						  "topologySpreadConstraints": [],
+						  "traceSampling": 1,
+						  "trustedZtunnelName": "",
+						  "trustedZtunnelNamespace": "",
+						  "variant": "",
+						  "volumeMounts": [],
+						  "volumes": []
+						}
+						"""][0]}, [if _options.clusterCA {"""
+						{
+						  "affinity": {},
+						  "autoscaleBehavior": {},
+						  "autoscaleEnabled": false,
+						  "autoscaleMax": 5,
+						  "autoscaleMin": 1,
+						  "base": {
+						    "enableIstioConfigCRDs": true,
+						    "validationFailurePolicy": "Fail"
+						  },
+						  "cni": {
+						    "ambient": {
+						      "enabled": true
+						    },
+						    "enabled": false,
+						    "provider": "default"
+						  },
+						  "configMap": true,
+						  "cpu": {
+						    "targetAverageUtilization": 80
+						  },
+						  "deploymentAnnotations": {},
+						  "deploymentLabels": {},
+						  "env": {
+						    "PILOT_ENABLE_AMBIENT": "true"
+						  },
+						  "envVarFrom": [],
+						  "experimental": {
+						    "stableValidationPolicy": false
+						  },
+						  "extraContainerArgs": [],
+						  "gatewayClasses": {},
+						  "gateways": {
+						    "seccompProfile": {},
+						    "securityContext": {}
+						  },
+						  "global": {
+						    "agentgateway": {
+						      "image": "docker.io/istio/agentgateway:1.32.2-distroless@sha256:97482f163b6ace139f12b195e531185c73c886aa5a4f19c35b2dce51f1eebee4"
+						    },
+						    "caAddress": "",
+						    "caName": "",
+						    "certSigners": [],
+						    "configCluster": false,
+						    "configValidation": true,
+						    "defaultPodDisruptionBudget": {
+						      "enabled": true
+						    },
+						    "defaultResources": {
+						      "requests": {
+						        "cpu": "10m"
+						      }
+						    },
+						    "externalIstiod": false,
+						    "hub": "docker.io/istio",
+						    "imagePullPolicy": "",
+						    "imagePullSecrets": [],
+						    "istioNamespace": "istio-system",
+						    "istiod": {
+						      "enableAnalysis": false
+						    },
+						    "logAsJson": false,
+						    "logging": {
+						      "level": "default:info"
+						    },
+						    "meshID": "",
+						    "meshNetworks": {},
+						    "mountMtlsCerts": false,
+						    "multiCluster": {
+						      "clusterName": ""
+						    },
+						    "nativeNftables": false,
+						    "network": "",
+						    "networkPolicy": {
+						      "enabled": false
+						    },
+						    "omitSidecarInjectorConfigMap": false,
+						    "operatorManageWebhooks": false,
+						    "pilotCertProvider": "istiod",
+						    "priorityClassName": "",
+						    "proxy": {
+						      "autoInject": "enabled",
+						      "clusterDomain": "cluster.local",
+						      "componentLogLevel": "misc:error",
+						      "excludeIPRanges": "",
+						      "excludeInboundPorts": "",
+						      "excludeOutboundPorts": "",
+						      "image": "docker.io/istio/proxyv2:1.32.2-distroless@sha256:20152bbfbfb0f07f1c7f97d9ad3ef3d8989ecf9dc25b6ce4ce0b1da7af391d65",
+						      "includeIPRanges": "*",
+						      "includeInboundPorts": "*",
+						      "includeOutboundPorts": "",
+						      "logLevel": "warning",
+						      "outlierLogPath": "",
+						      "privileged": false,
+						      "readinessFailureThreshold": 4,
+						      "readinessInitialDelaySeconds": 0,
+						      "readinessPeriodSeconds": 15,
+						      "resources": {
+						        "limits": {
+						          "cpu": "2000m",
+						          "memory": "1024Mi"
+						        },
+						        "requests": {
+						          "cpu": "100m",
+						          "memory": "128Mi"
+						        }
+						      },
+						      "seccompProfile": {},
+						      "startupProbe": {
+						        "enabled": true,
+						        "failureThreshold": 600
+						      },
+						      "statusPort": 15020,
+						      "tracer": "none"
+						    },
+						    "proxy_init": {
+						      "forceApplyIptables": false,
+						      "image": "docker.io/istio/proxyv2:1.32.2-distroless@sha256:20152bbfbfb0f07f1c7f97d9ad3ef3d8989ecf9dc25b6ce4ce0b1da7af391d65"
+						    },
+						    "remotePilotAddress": "",
+						    "resourceScope": "all",
+						    "sds": {
+						      "token": {
+						        "aud": "istio-ca"
+						      }
+						    },
+						    "sts": {
+						      "servicePort": 0
+						    },
+						    "tag": "1.32.2",
+						    "trustBundleName": "",
+						    "variant": "distroless",
+						    "waypoint": {
+						      "affinity": {},
+						      "nodeSelector": {},
+						      "resources": {
+						        "limits": {
+						          "cpu": "2",
+						          "memory": "1Gi"
+						        },
+						        "requests": {
+						          "cpu": "100m",
+						          "memory": "128Mi"
+						        }
+						      },
+						      "tolerations": [],
+						      "topologySpreadConstraints": []
+						    }
+						  },
+						  "hub": "",
+						  "image": "docker.io/istio/pilot:1.32.2-distroless@sha256:7cb5829019fb2deca57842492375d535e8b1167a2885e9de56c63b061f7d1e5c",
+						  "initContainers": [],
+						  "ipFamilies": [],
+						  "ipFamilyPolicy": "",
+						  "istiodRemote": {
+						    "enabled": false,
+						    "enabledLocalInjectorIstiod": false,
+						    "injectionCABundle": "",
+						    "injectionPath": "/inject",
+						    "injectionURL": ""
+						  },
+						  "jwksResolverExtraRootCA": "",
+						  "keepaliveMaxServerConnectionAge": "30m",
+						  "memory": {},
+						  "meshConfig": {
+						    "defaultConfig": {
+						      "proxyMetadata": {
+						        "ISTIO_META_ENABLE_HBONE": "true"
+						      }
+						    },
+						    "enablePrometheusMerge": true,
+						    "serviceScopeConfigs": [
+						      {
+						        "scope": "GLOBAL",
+						        "servicesSelector": {
+						          "matchExpressions": [
+						            {
+						              "key": "istio.io/global",
+						              "operator": "In",
+						              "values": [
+						                "true"
+						              ]
+						            }
+						          ]
+						        }
+						      }
+						    ]
+						  },
+						  "nodeSelector": {},
+						  "ownerName": "",
+						  "pdb": {
+						    "minAvailable": 1,
+						    "unhealthyPodEvictionPolicy": ""
+						  },
+						  "pilot": {
+						    "env": {
+						      "PILOT_ENABLE_AMBIENT": "true"
+						    }
+						  },
+						  "podAnnotations": {},
+						  "podLabels": {},
+						  "profile": "ambient",
+						  "replicaCount": 1,
+						  "resources": {
+						    "requests": {
+						      "cpu": "500m",
+						      "memory": "2048Mi"
+						    }
+						  },
+						  "revision": "",
+						  "revisionTags": [],
+						  "rollingMaxSurge": "100%",
+						  "rollingMaxUnavailable": "25%",
+						  "seccompProfile": {},
+						  "serviceAccountAnnotations": {},
+						  "serviceAnnotations": {},
+						  "sidecarInjectorWebhook": {
+						    "alwaysInjectSelector": [],
+						    "defaultTemplates": [],
+						    "enableNamespacesByDefault": false,
+						    "injectedAnnotations": {},
+						    "neverInjectSelector": [],
+						    "reinvocationPolicy": "Never",
+						    "revisionLabelPrecedence": "namespace",
+						    "rewriteAppHTTPProbe": true,
+						    "templates": {}
+						  },
+						  "sidecarInjectorWebhookAnnotations": {},
+						  "tag": "",
+						  "taint": {
+						    "enabled": false,
+						    "name": "cni.istio.io/not-ready",
+						    "namespace": ""
+						  },
+						  "telemetry": {
+						    "enabled": true,
+						    "v2": {
+						      "enabled": true,
+						      "prometheus": {
+						        "enabled": true
+						      },
+						      "stackdriver": {
+						        "enabled": false
+						      }
+						    }
+						  },
+						  "terminationGracePeriodSeconds": 30,
+						  "tolerations": [],
+						  "topologySpreadConstraints": [],
+						  "traceSampling": 1,
+						  "trustedZtunnelName": "",
+						  "trustedZtunnelNamespace": "",
+						  "variant": "",
+						  "volumeMounts": [
+						    {
+						      "mountPath": "/cacerts",
+						      "name": "extra-ca",
+						      "readOnly": true
+						    }
+						  ],
+						  "volumes": [
+						    {
+						      "configMap": {
+						        "items": [
+						          {
+						            "key": "ca.crt",
+						            "path": "extra.pem"
+						          }
+						        ],
+						        "name": "cluster-ca"
+						      },
+						      "name": "extra-ca"
+						    }
+						  ]
+						}
+						"""}, """
 						{
 						  "affinity": {},
 						  "autoscaleBehavior": {},
@@ -4013,8 +4957,134 @@ import "strings"
 						  "volumeMounts": [],
 						  "volumes": []
 						}
-						"""
-					"original-values": """
+						"""][0]][0]
+					"original-values": [if _options.authenticator {[if _options.clusterCA {"""
+						{
+						  "autoscaleEnabled": false,
+						  "base": {
+						    "validationFailurePolicy": "Fail"
+						  },
+						  "global": {
+						    "agentgateway": {
+						      "image": "docker.io/istio/agentgateway:1.32.2-distroless@sha256:97482f163b6ace139f12b195e531185c73c886aa5a4f19c35b2dce51f1eebee4"
+						    },
+						    "proxy": {
+						      "image": "docker.io/istio/proxyv2:1.32.2-distroless@sha256:20152bbfbfb0f07f1c7f97d9ad3ef3d8989ecf9dc25b6ce4ce0b1da7af391d65"
+						    },
+						    "proxy_init": {
+						      "image": "docker.io/istio/proxyv2:1.32.2-distroless@sha256:20152bbfbfb0f07f1c7f97d9ad3ef3d8989ecf9dc25b6ce4ce0b1da7af391d65"
+						    }
+						  },
+						  "image": "docker.io/istio/pilot:1.32.2-distroless@sha256:7cb5829019fb2deca57842492375d535e8b1167a2885e9de56c63b061f7d1e5c",
+						  "meshConfig": {
+						    "extensionProviders": [
+						      {
+						        "envoyExtAuthzGrpc": {
+						          "port": 9000,
+						          "service": "holos-authenticator.holos-authenticator.svc.cluster.local",
+						          "timeout": "2s"
+						        },
+						        "name": "holos-authenticator"
+						      }
+						    ]
+						  },
+						  "profile": "ambient",
+						  "volumeMounts": [
+						    {
+						      "mountPath": "/cacerts",
+						      "name": "extra-ca",
+						      "readOnly": true
+						    }
+						  ],
+						  "volumes": [
+						    {
+						      "configMap": {
+						        "items": [
+						          {
+						            "key": "ca.crt",
+						            "path": "extra.pem"
+						          }
+						        ],
+						        "name": "cluster-ca"
+						      },
+						      "name": "extra-ca"
+						    }
+						  ]
+						}
+						"""}, """
+						{
+						  "autoscaleEnabled": false,
+						  "base": {
+						    "validationFailurePolicy": "Fail"
+						  },
+						  "global": {
+						    "agentgateway": {
+						      "image": "docker.io/istio/agentgateway:1.32.2-distroless@sha256:97482f163b6ace139f12b195e531185c73c886aa5a4f19c35b2dce51f1eebee4"
+						    },
+						    "proxy": {
+						      "image": "docker.io/istio/proxyv2:1.32.2-distroless@sha256:20152bbfbfb0f07f1c7f97d9ad3ef3d8989ecf9dc25b6ce4ce0b1da7af391d65"
+						    },
+						    "proxy_init": {
+						      "image": "docker.io/istio/proxyv2:1.32.2-distroless@sha256:20152bbfbfb0f07f1c7f97d9ad3ef3d8989ecf9dc25b6ce4ce0b1da7af391d65"
+						    }
+						  },
+						  "image": "docker.io/istio/pilot:1.32.2-distroless@sha256:7cb5829019fb2deca57842492375d535e8b1167a2885e9de56c63b061f7d1e5c",
+						  "meshConfig": {
+						    "extensionProviders": [
+						      {
+						        "envoyExtAuthzGrpc": {
+						          "port": 9000,
+						          "service": "holos-authenticator.holos-authenticator.svc.cluster.local",
+						          "timeout": "2s"
+						        },
+						        "name": "holos-authenticator"
+						      }
+						    ]
+						  },
+						  "profile": "ambient"
+						}
+						"""][0]}, [if _options.clusterCA {"""
+						{
+						  "autoscaleEnabled": false,
+						  "base": {
+						    "validationFailurePolicy": "Fail"
+						  },
+						  "global": {
+						    "agentgateway": {
+						      "image": "docker.io/istio/agentgateway:1.32.2-distroless@sha256:97482f163b6ace139f12b195e531185c73c886aa5a4f19c35b2dce51f1eebee4"
+						    },
+						    "proxy": {
+						      "image": "docker.io/istio/proxyv2:1.32.2-distroless@sha256:20152bbfbfb0f07f1c7f97d9ad3ef3d8989ecf9dc25b6ce4ce0b1da7af391d65"
+						    },
+						    "proxy_init": {
+						      "image": "docker.io/istio/proxyv2:1.32.2-distroless@sha256:20152bbfbfb0f07f1c7f97d9ad3ef3d8989ecf9dc25b6ce4ce0b1da7af391d65"
+						    }
+						  },
+						  "image": "docker.io/istio/pilot:1.32.2-distroless@sha256:7cb5829019fb2deca57842492375d535e8b1167a2885e9de56c63b061f7d1e5c",
+						  "profile": "ambient",
+						  "volumeMounts": [
+						    {
+						      "mountPath": "/cacerts",
+						      "name": "extra-ca",
+						      "readOnly": true
+						    }
+						  ],
+						  "volumes": [
+						    {
+						      "configMap": {
+						        "items": [
+						          {
+						            "key": "ca.crt",
+						            "path": "extra.pem"
+						          }
+						        ],
+						        "name": "cluster-ca"
+						      },
+						      "name": "extra-ca"
+						    }
+						  ]
+						}
+						"""}, """
 						{
 						  "autoscaleEnabled": false,
 						  "base": {
@@ -4034,7 +5104,7 @@ import "strings"
 						  "image": "docker.io/istio/pilot:1.32.2-distroless@sha256:7cb5829019fb2deca57842492375d535e8b1167a2885e9de56c63b061f7d1e5c",
 						  "profile": "ambient"
 						}
-						"""
+						"""][0]][0]
 				}
 				kind: "ConfigMap"
 				metadata: {
