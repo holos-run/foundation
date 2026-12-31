@@ -16,8 +16,13 @@ import (
 type Option struct {
 	// Description goes above the option in #Config.
 	Description string `json:"description"`
-	// Values are merged over the values of the package. They can't set a parameter.
+	// Values are merged over the values of the package. They can't set a parameter of
+	// the package.
 	Values map[string]any `json:"values"`
+	// Parameters are chart values that only a site knows, by their path in the values, as
+	// in Helm. A site turns on an option that has some with a struct of them in place of
+	// the bool, and has to set each one. Values has an example of each.
+	Parameters map[string]Parameter `json:"parameters"`
 }
 
 // optionName leaves out dots, which make a path, and the names of hidden fields.
@@ -55,6 +60,16 @@ func (s Spec) variants() ([]*variant, error) {
 				return nil, fmt.Errorf("option %s: it sets the parameter %s", name, path)
 			}
 		}
+		for path := range option.Parameters {
+			if lookup(option.Values, path) == nil {
+				return nil, fmt.Errorf("option %s: parameter %s: it is required, so give an example in the values", name, path)
+			}
+			for other, o := range s.Helm.Options {
+				if other != name && lookup(o.Values, path) != nil {
+					return nil, fmt.Errorf("option %s: it sets the parameter %s of the option %s", other, path, name)
+				}
+			}
+		}
 		for _, v := range vs {
 			h := *v.helm
 			var err error
@@ -87,14 +102,35 @@ func checkOptions(vs []*variant, names []string) error {
 	return errors.Join(errs...)
 }
 
-// config returns the config of a site that turns on the options of the variant.
-func (v variant) config(config map[string]any) map[string]any {
+// config returns the config of a site that turns on the options of the variant. value
+// gives the values for the parameters of an option.
+func (v variant) config(config map[string]any, params []*parameter, value func(*parameter) any) map[string]any {
 	if len(v.on) == 0 {
 		return config
 	}
-	out := map[string]any{"options": v.on}
+	options := map[string]any{}
+	for name := range v.on {
+		options[name] = true
+	}
+	for _, p := range v.parameters(params) {
+		if p.option == "" {
+			continue
+		}
+		fields, ok := options[p.option].(map[string]any)
+		if !ok {
+			fields = map[string]any{}
+			options[p.option] = fields
+		}
+		set(fields, p.path, value(p))
+	}
+	out := map[string]any{"options": options}
 	maps.Copy(out, config)
 	return out
+}
+
+// parameters returns those of the package and of the options that are on.
+func (v variant) parameters(params []*parameter) []*parameter {
+	return slices.DeleteFunc(slices.Clone(params), func(p *parameter) bool { return p.option != "" && !v.on[p.option] })
 }
 
 // error says which options are on.

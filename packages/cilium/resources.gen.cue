@@ -8,6 +8,21 @@ package cilium
 	// Upstream: "cilium"
 	name?: string
 	options: {
+		// The control plane gives a Node no range of pod addresses, so the operator of Cilium
+		// does it: the mode is cluster-pool in place of kubernetes. The mode can't change on a
+		// running cluster without making all pods again.
+		// clusterPoolIPv4PodCIDRList is the range for all pods, such as 10.244.0.0/16. It must
+		// not overlap the network of the nodes, the range of Services or the network of
+		// another cluster. clusterPoolIPv4MaskSize is the length of the prefix that each node
+		// gets of it, such as 24.
+		clusterPool?: {
+			ipam: operator: {
+				// Only the site knows it, so it has no default.
+				clusterPoolIPv4MaskSize!: int
+				// Only the site knows it, so it has no default.
+				clusterPoolIPv4PodCIDRList!: string & =~"^([0-9]{1,3}\\.){3}[0-9]{1,3}/[0-9]{1,2}( ([0-9]{1,3}\\.){3}[0-9]{1,3}/[0-9]{1,2})*$"
+			}
+		}
 		// Cilium answers ARP for the addresses of Services, as a CiliumL2AnnouncementPolicy
 		// says. The component cilium-resources of the package network-cilium has the policy
 		// and the address pools.
@@ -138,6 +153,7 @@ package cilium
 		tunnelPort:     [if _config.values.tunnelPort != _|_ {_config.values.tunnelPort}, 8472][0]
 	}
 	_options: {
+		clusterPool:     [if _config.options.clusterPool != _|_ {true}, false][0]
 		l2Announcements: [if _config.options.l2Announcements != _|_ {_config.options.l2Announcements}, false][0]
 		talos:           [if _config.options.talos != _|_ {_config.options.talos}, false][0]
 	}
@@ -1924,28 +1940,34 @@ package cilium
 			"kube-system/cilium-config": {
 				apiVersion: "v1"
 				data: {
-					"agent-not-ready-taint-key":                      "node.cilium.io/agent-not-ready"
-					"auto-direct-node-routes":                        "false"
-					"bpf-distributed-lru":                            "false"
-					"bpf-events-drop-enabled":                        "true"
-					"bpf-events-policy-verdict-enabled":              "true"
-					"bpf-events-trace-enabled":                       "true"
-					"bpf-lb-acceleration":                            "disabled"
-					"bpf-lb-algorithm-annotation":                    "false"
-					"bpf-lb-external-clusterip":                      "false"
-					"bpf-lb-map-max":                                 "65536"
-					"bpf-lb-mode-annotation":                         "false"
-					"bpf-lb-sock":                                    "false"
-					"bpf-lb-sock-hostns-only":                        "true"
-					"bpf-lb-source-range-all-types":                  "false"
-					"bpf-map-dynamic-size-ratio":                     "0.0025"
-					"bpf-policy-map-max":                             "16384"
-					"bpf-policy-stats-map-max":                       "65536"
-					"bpf-root":                                       "/sys/fs/bpf"
-					"cgroup-root":                                    [if _options.talos {"/sys/fs/cgroup"}, "/run/cilium/cgroupv2"][0]
-					"cilium-endpoint-gc-interval":                    "5m0s"
-					"cluster-id":                                     "0"
-					"cluster-name":                                   _values.cluster.name
+					"agent-not-ready-taint-key":         "node.cilium.io/agent-not-ready"
+					"auto-direct-node-routes":           "false"
+					"bpf-distributed-lru":               "false"
+					"bpf-events-drop-enabled":           "true"
+					"bpf-events-policy-verdict-enabled": "true"
+					"bpf-events-trace-enabled":          "true"
+					"bpf-lb-acceleration":               "disabled"
+					"bpf-lb-algorithm-annotation":       "false"
+					"bpf-lb-external-clusterip":         "false"
+					"bpf-lb-map-max":                    "65536"
+					"bpf-lb-mode-annotation":            "false"
+					"bpf-lb-sock":                       "false"
+					"bpf-lb-sock-hostns-only":           "true"
+					"bpf-lb-source-range-all-types":     "false"
+					"bpf-map-dynamic-size-ratio":        "0.0025"
+					"bpf-policy-map-max":                "16384"
+					"bpf-policy-stats-map-max":          "65536"
+					"bpf-root":                          "/sys/fs/bpf"
+					"cgroup-root":                       [if _options.talos {"/sys/fs/cgroup"}, "/run/cilium/cgroupv2"][0]
+					"cilium-endpoint-gc-interval":       "5m0s"
+					"cluster-id":                        "0"
+					"cluster-name":                      _values.cluster.name
+					if _options.clusterPool {
+						"cluster-pool-ipv4-cidr": _config.options.clusterPool.ipam.operator.clusterPoolIPv4PodCIDRList
+					}
+					if _options.clusterPool {
+						"cluster-pool-ipv4-mask-size": "\(_config.options.clusterPool.ipam.operator.clusterPoolIPv4MaskSize)"
+					}
 					"clustermesh-cache-ttl":                          "0s"
 					"clustermesh-default-global-namespace":           "true"
 					"clustermesh-enable-endpoint-sync":               "false"
@@ -2025,7 +2047,7 @@ package cilium
 					"identity-heartbeat-timeout":                "30m0s"
 					"identity-management-mode":                  "agent"
 					"install-no-conntrack-iptables-rules":       "false"
-					ipam:                                        "kubernetes"
+					ipam:                                        [if _options.clusterPool {"cluster-pool"}, "kubernetes"][0]
 					"ipam-cilium-node-update-rate":              "15s"
 					"iptables-random-fully":                     "false"
 					if _options.l2Announcements {
