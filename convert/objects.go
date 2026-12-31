@@ -207,13 +207,9 @@ func (s Spec) customize(objs objects) error {
 			if err != nil {
 				return err
 			}
-			if err := remove(o, p); err != nil {
+			if err := applyPatch(o, p); err != nil {
 				return fmt.Errorf("patches: %s %s: %w", kind, name, err)
 			}
-			if hasDirective(p) {
-				return fmt.Errorf("patches: %s %s: a $patch is where it does nothing: only an item of a list that upstream has can be deleted", kind, name)
-			}
-			merge(o, p)
 		}
 	}
 	for _, x := range s.Extra {
@@ -240,43 +236,70 @@ func normalize(o map[string]any) (map[string]any, error) {
 	return parseObject(b)
 }
 
-// remove takes out of the lists in o what the patch deletes, and takes that out of the
-// patch. As in a strategic merge patch, a list has {name: <name>, $patch: delete}, such as
-// for a container that no chart value turns off.
-func remove(o, patch map[string]any) error {
+// applyPatch merges the patch into o. It changes the patch.
+func applyPatch(o, patch map[string]any) error {
+	if err := patchItems(o, patch); err != nil {
+		return err
+	}
+	if hasDirective(patch) {
+		return errors.New("a $patch is where it does nothing: only an item of a list that upstream has can be deleted or merged")
+	}
+	merge(o, patch)
+	return nil
+}
+
+// patchItems changes single items of the lists in o, and takes that out of the patch. As in
+// a strategic merge patch, a list has {name: <name>, $patch: delete}, such as for a
+// container that no chart value turns off, or {name: <name>, $patch: merge, ...} for one
+// that gets other fields.
+func patchItems(o, patch map[string]any) error {
 	for _, k := range slices.Sorted(maps.Keys(patch)) {
 		switch v := patch[k].(type) {
 		case map[string]any:
 			if next, ok := o[k].(map[string]any); ok {
-				if err := remove(next, v); err != nil {
+				if err := patchItems(next, v); err != nil {
 					return err
 				}
 			}
 		case []any:
-			names := map[string]bool{}
+			items := map[string]map[string]any{}
 			for _, x := range v {
-				if m, _ := x.(map[string]any); m["$patch"] == "delete" {
+				if m, _ := x.(map[string]any); m["$patch"] == "delete" || m["$patch"] == "merge" {
 					name, _ := m["name"].(string)
 					if name == "" {
-						return fmt.Errorf("%s: $patch: delete needs the name of the item", k)
+						return fmt.Errorf("%s: $patch: %s needs the name of the item", k, m["$patch"])
 					}
-					names[name] = true
+					items[name] = m
 				}
 			}
-			if len(names) == 0 {
+			if len(items) == 0 {
 				continue
 			}
-			if len(names) != len(v) {
-				return fmt.Errorf("%s: a list with $patch: delete has nothing else, and each name once", k)
+			if len(items) != len(v) {
+				return fmt.Errorf("%s: a list with $patch has it in every item, and each name once", k)
 			}
 			list, _ := o[k].([]any)
-			kept := slices.DeleteFunc(slices.Clone(list), func(x any) bool {
+			kept := []any{}
+			found := 0
+			for _, x := range list {
 				m, _ := x.(map[string]any)
 				name, _ := m["name"].(string)
-				return names[name]
-			})
-			if len(list)-len(kept) != len(names) {
-				return fmt.Errorf("%s: upstream does not have every item that $patch: delete names", k)
+				item := items[name]
+				if item != nil {
+					found++
+					if item["$patch"] == "delete" {
+						continue
+					}
+					item = maps.Clone(item)
+					delete(item, "$patch")
+					if err := applyPatch(m, item); err != nil {
+						return fmt.Errorf("%s: %s: %w", k, name, err)
+					}
+				}
+				kept = append(kept, x)
+			}
+			if found != len(items) {
+				return fmt.Errorf("%s: upstream does not have every item that $patch names", k)
 			}
 			o[k] = kept
 			delete(patch, k)

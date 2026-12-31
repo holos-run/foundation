@@ -20,6 +20,7 @@ proxy=$cluster-proxy
 haproxy=docker.io/library/haproxy:3.2-alpine@sha256:8599e41b8a250dbec0e12c70f3a824cd3e447354aacc0083c27cfbec8cd0bcf5
 # The API server looks these names up in Docker's DNS, which has them while the proxy runs.
 domain=webhooks.example.com
+vpc=vpc-00000000000000000
 
 step() {
 	printf '%4ds  %s\n' "$SECONDS" "$*"
@@ -61,8 +62,19 @@ webhooks() {
 	for p in cert-manager external-secrets trust-manager istio-base istiod; do
 		render "$p" "webhooks: ${1//URL/\"https://${p/istio-base/istiod}.$domain:9443\"}" >"$tmp/$p.json" &
 	done
+	p=aws-load-balancer-controller
+	# None of this exists in AWS. The controller starts without asking.
+	render "$p" "{
+		webhooks: ${1//URL/\"https://$p.$domain:9443\"}
+		values: {
+			clusterName: \"example\"
+			region:      \"us-east-1\"
+			vpcId:       \"$vpc\"
+			roleARN:     \"arn:aws:iam::111122223333:role/example\"
+		}
+	}" >"$tmp/$p.json" &
 	wait
-	apply cert-manager external-secrets trust-manager istio-base istiod
+	apply cert-manager external-secrets trust-manager istio-base istiod aws-load-balancer-controller
 }
 
 # apply <name>... applies the rendered components until there is no error, since an object
@@ -77,6 +89,13 @@ apply() {
 # try <name> [<namespace>] sends a bad object, as a dry run. Only a webhook refuses it.
 try() {
 	kubectl create --dry-run=server --namespace "${2:-default}" --filename - <<<"${bad[$1]}" 2>&1
+}
+
+# exempt succeeds when the AWS Load Balancer Controller itself gets a bad TargetGroupBinding past
+# its webhook, which can be behind a load balancer that waits for such an object.
+exempt() {
+	kubectl create --dry-run=server --namespace default --filename - \
+		--as system:serviceaccount:kube-system:aws-load-balancer-controller <<<"${bad[TargetGroupBinding]}"
 }
 
 # refused <name> succeeds when the webhook itself refuses the bad object.
@@ -107,7 +126,8 @@ injected() {
 rolled_out() {
 	local d
 	for d in cert-manager/cert-manager cert-manager/cert-manager-cainjector cert-manager/cert-manager-webhook \
-		cert-manager/trust-manager external-secrets/external-secrets external-secrets/external-secrets-webhook istio-system/istiod; do
+		cert-manager/trust-manager external-secrets/external-secrets external-secrets/external-secrets-webhook istio-system/istiod \
+		kube-system/aws-load-balancer-controller; do
 		kubectl rollout status "deployment/${d#*/}" --namespace "${d%/*}" --timeout=3m >/dev/null || return 1
 	done
 }
@@ -133,6 +153,14 @@ hook[VirtualService]=validation.istio.io
 # server names the one that answers first, so this one can need a few tries.
 bad[Revision]='{apiVersion: networking.istio.io/v1, kind: VirtualService, metadata: {name: bad, labels: {istio.io/rev: default}}, spec: {hosts: []}}'
 hook[Revision]=rev.validation.istio.io
+bad[TargetGroupBinding]='{apiVersion: elbv2.k8s.aws/v1beta1, kind: TargetGroupBinding, metadata: {name: bad},
+  spec: {serviceRef: {name: a, port: 80}}}'
+hook[TargetGroupBinding]=mtargetgroupbinding.elbv2.k8s.aws
+# Every field that the mutating webhook would ask AWS for is there, so the other one refuses it.
+bad[NodeSelector]="{apiVersion: elbv2.k8s.aws/v1beta1, kind: TargetGroupBinding, metadata: {name: bad},
+  spec: {serviceRef: {name: a, port: 80}, targetGroupARN: a, targetGroupProtocol: TCP, targetType: ip,
+    ipAddressType: ipv4, vpcID: $vpc, nodeSelector: {matchLabels: {a: b}}}}"
+hook[NodeSelector]=vtargetgroupbinding.elbv2.k8s.aws
 
 # says <text> succeeds when the API server refuses the bad Certificate with this text. A
 # change of a webhook reaches the API server a moment later.
@@ -183,11 +211,11 @@ kind create cluster --name "$cluster" \
 	--image kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5
 step "made the cluster"
 
-for p in cert-manager/crds external-secrets/crds trust-manager/crds cluster-ca; do
+for p in cert-manager/crds external-secrets/crds trust-manager/crds aws-load-balancer-controller/crds cluster-ca; do
 	render "$p" >"$tmp/${p//\//-}.json" &
 done
 wait
-apply cert-manager-crds external-secrets-crds trust-manager-crds
+apply cert-manager-crds external-secrets-crds trust-manager-crds aws-load-balancer-controller-crds
 
 # 1. No proxy runs, so no webhook answers. A new cluster starts all the same.
 webhooks '{url: URL, optional: true}'
@@ -241,6 +269,13 @@ items:
       selector: {app: istiod}
       ports: [{port: 15017, nodePort: 30004}]
   - apiVersion: v1
+    kind: Service
+    metadata: {name: test-aws-load-balancer-controller, namespace: kube-system}
+    spec:
+      type: NodePort
+      selector: {app.kubernetes.io/name: aws-load-balancer-controller}
+      ports: [{port: 9443, nodePort: 30005}]
+  - apiVersion: v1
     kind: Namespace
     metadata: {name: injected, labels: {istio-injection: enabled}}
 EOF
@@ -263,6 +298,7 @@ frontend webhooks
   use_backend trust-manager if { req.ssl_sni trust-manager.$domain }
   use_backend external-secrets if { req.ssl_sni external-secrets.$domain }
   use_backend istiod if { req.ssl_sni istiod.$domain }
+  use_backend aws-load-balancer-controller if { req.ssl_sni aws-load-balancer-controller.$domain }
 backend cert-manager
   server node $cluster-control-plane:30001
 backend trust-manager
@@ -271,9 +307,11 @@ backend external-secrets
   server node $cluster-control-plane:30003
 backend istiod
   server node $cluster-control-plane:30004
+backend aws-load-balancer-controller
+  server node $cluster-control-plane:30005
 EOF
 aliases=()
-for name in cert-manager external-secrets trust-manager istiod wrong; do aliases+=(--network-alias "$name.$domain"); done
+for name in cert-manager external-secrets trust-manager istiod aws-load-balancer-controller wrong; do aliases+=(--network-alias "$name.$domain"); done
 docker create --name "$proxy" --network kind "${aliases[@]}" "$haproxy" >/dev/null
 docker cp --quiet "$tmp/haproxy.cfg" "$proxy:/usr/local/etc/haproxy/haproxy.cfg"
 docker start "$proxy" >/dev/null
@@ -282,7 +320,7 @@ step "started the proxy"
 retry 120 all_refused || fail "a webhook does not refuse a bad object"
 retry 60 injected || fail "istiod does not inject a sidecar"
 step "every webhook answers through the proxy"
-for name in cert-manager external-secrets trust-manager istiod; do
+for name in cert-manager external-secrets trust-manager istiod aws-load-balancer-controller; do
 	retry 60 seen "$name" || fail "the proxy saw no call for $name"
 done
 docker logs "$proxy" 2>&1 | cut -d ' ' -f 1,2 | sort | uniq -c
@@ -311,6 +349,7 @@ retry 60 kubectl apply --filename "$tmp/good.yaml" || fail "a good Certificate d
 kubectl wait --for=condition=Ready certificate/good --timeout=1m >/dev/null || fail "cert-manager does not issue a certificate"
 user=$(kubectl get certificaterequests --output jsonpath='{.items[0].spec.username}')
 [[ $user == system:serviceaccount:cert-manager:cert-manager ]] || fail "the mutating webhook did not write the user: $user"
+retry 60 exempt || fail "the AWS Load Balancer Controller asks its own webhook"
 step "every webhook is required and answers"
 
 # 4. The certificate does not have this name, although the same server answers.

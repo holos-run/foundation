@@ -1,0 +1,107 @@
+# The AWS Load Balancer Controller, which makes a Network Load Balancer for each Service
+# that names its class. Istio is the way in for HTTP, so Ingress and Gateway API are off.
+module: packages.holos.run/aws-load-balancer-controller@v0
+shape: v0.4.0
+upstream:
+  url: https://aws.github.io/eks-charts/aws-load-balancer-controller-{version}.tgz
+  version: 3.8.0
+  sha256: a221ea52eecf64f9a9006b608c029fc8c263c2a289af035d267a9c57a116aa79
+  license:
+    url: https://raw.githubusercontent.com/kubernetes-sigs/aws-load-balancer-controller/v{version}/LICENSE
+    sha256: cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
+helm:
+  release: aws-load-balancer-controller
+  # The namespace of upstream's instructions, which the trust policy of the role names.
+  namespace: kube-system
+  kubeVersion: v1.37.0
+  values:
+    # With all three, the controller does not ask the metadata service of the node.
+    clusterName: example
+    region: us-east-1
+    vpcId: vpc-00000000000000000
+    # Not a value of the chart. The annotation below uses it.
+    roleARN: arn:aws:iam::111122223333:role/example
+    serviceAccount:
+      annotations:
+        eks.amazonaws.com/role-arn: "{{ .Values.roleARN }}"
+    # A Service names the class service.k8s.aws/nlb itself. The webhook would write it into
+    # each new one, and a fault of the controller would block every new Service.
+    enableServiceMutatorWebhook: false
+    # The controller has no switch for Ingress. So there is no IngressClass, and no Ingress
+    # that names the class alb in its annotation is taken.
+    ingressClass: disabled
+    createIngressClassResource: false
+    ingressClassParams:
+      create: false
+    webhookConfig:
+      disableIngressValidation: true
+    controllerConfig:
+      featureGates:
+        # Istio is the only controller of Gateway API.
+        ALBGatewayAPI: false
+        NLBGatewayAPI: false
+        GatewayListenerSet: false
+        # A pod of Cilium's overlay has no address in the VPC, so a target is a node.
+        EnableIPTargetType: false
+    # The chart would make a new key each time it renders.
+    enableCertManager: true
+    certManager:
+      # The issuer of the package cluster-ca.
+      issuerRef:
+        group: cert-manager.io
+        kind: ClusterIssuer
+        name: cluster-ca
+      privateKey:
+        algorithm: ECDSA
+        size: 384
+        rotationPolicy: Always
+  parameters:
+    # The name of the EKS cluster, which the tags of its load balancers have.
+    clusterName:
+      required: true
+      pattern: ^[0-9A-Za-z][-_0-9A-Za-z]{0,99}$
+    region:
+      required: true
+      probe: xx-probe-9
+      pattern: ^[a-z]+(-[a-z]+)+-[0-9]+$
+    vpcId:
+      required: true
+      probe: vpc-0123456789abcdef0
+      pattern: ^vpc-([0-9a-f]{8}|[0-9a-f]{17})$
+    # The role in AWS that the service account kube-system/aws-load-balancer-controller takes.
+    roleARN:
+      required: true
+      probe: arn:aws:iam::123456789012:role/probe
+      pattern: ^arn:aws[-a-z]*:iam::[0-9]{12}:role/[^\s]+$
+separateCRDs: true
+patches:
+  admissionregistration.k8s.io/v1/MutatingWebhookConfiguration:
+    aws-load-balancer-webhook:
+      webhooks:
+        # These five change pods, for targets by IP, for QUIC and for an agent of the
+        # Application Load Balancer. The chart has no value that leaves them out.
+        - {name: mpod.elbv2.k8s.aws, $patch: delete}
+        - {name: quicid.elbv2.k8s.aws, $patch: delete}
+        - {name: quiccidmount.elbv2.k8s.aws, $patch: delete}
+        - {name: alb-target-control.namespace.elbv2.k8s.aws, $patch: delete}
+        - {name: alb-target-control.object.elbv2.k8s.aws, $patch: delete}
+        - name: mtargetgroupbinding.elbv2.k8s.aws
+          $patch: merge
+          # The way to this webhook can be a load balancer of the controller itself. Then it
+          # could not register a new node, since it changes the TargetGroupBinding first.
+          matchConditions: &notTheController
+            - name: not-the-controller
+              expression: request.userInfo.username != "system:serviceaccount:kube-system:aws-load-balancer-controller"
+  admissionregistration.k8s.io/v1/ValidatingWebhookConfiguration:
+    aws-load-balancer-webhook:
+      webhooks:
+        - {name: vingressclassparams.elbv2.k8s.aws, $patch: delete}
+        - name: vtargetgroupbinding.elbv2.k8s.aws
+          $patch: merge
+          matchConditions: *notTheController
+webhooks:
+  certificate:
+    kind: cert-manager.io/v1/Certificate
+    name: kube-system/aws-load-balancer-serving-cert
+    list: spec.dnsNames
+    item: "{host}"

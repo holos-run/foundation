@@ -33,12 +33,25 @@ func TestWebhooks(t *testing.T) {
 		{"istiod", 5, []string{"apps/v1/Deployment", "istio-system/istiod", ".env"},
 			map[string]any{"name": "ISTIOD_CUSTOM_HOST", "value": host}, "istio-validator-istio-system"},
 		{"istio-base", 1, nil, nil, "istiod-default-validator"},
+		{"aws-load-balancer-controller", 2, []string{"cert-manager.io/v1/Certificate", "kube-system/aws-load-balancer-serving-cert", ".dnsNames"}, host, ""},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			dir := shaped(t, test.name)
+			spec, err := loadSpec(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			examples, err := json.Marshal(spec.examples())
+			if err != nil {
+				t.Fatal(err)
+			}
+			config := "config: webhooks: "
+			if spec.examples() != nil {
+				config = "config: " + string(examples) + "\n" + config
+			}
 			render := func(webhooks string) objects {
 				t.Helper()
-				objs, err := renderPackage(t, dir, "config: webhooks: "+webhooks)
+				objs, err := renderPackage(t, dir, config+webhooks)
 				if err != nil {
 					t.Fatalf("%s: %v", webhooks, err)
 				}
@@ -108,7 +121,7 @@ func TestWebhooks(t *testing.T) {
 				}
 			}
 
-			for config, want := range map[string]string{
+			for webhooks, want := range map[string]string{
 				`url: "http://webhook.example.com"`:               "webhooks.url",
 				`url: "https://webhook.example.com/"`:             "webhooks.url",
 				`url: "https://webhook.example.com:9443/path"`:    "webhooks.url",
@@ -119,7 +132,7 @@ func TestWebhooks(t *testing.T) {
 				`required: false`:                                 "not allowed",
 				`{url: "https://webhook.example.com", port: 443}`: "not allowed",
 			} {
-				_, err := renderPackage(t, dir, "config: webhooks: "+config)
+				_, err := renderPackage(t, dir, config+webhooks)
 				wantError(t, err, want)
 			}
 

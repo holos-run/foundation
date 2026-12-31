@@ -38,7 +38,8 @@ type Spec struct {
 	// v1/Service, and then by name, or by namespace/name for an object that has a
 	// namespace. A map is merged, and
 	// any other value replaces upstream's. A list of {name: <name>, $patch: delete}
-	// takes those items out of upstream's list, such as a container.
+	// takes those items out of upstream's list, such as a container, and
+	// {name: <name>, $patch: merge, ...} merges fields into one.
 	Patches map[string]map[string]map[string]any `json:"patches"`
 	// Extra has objects that upstream leaves to the user, such as a Namespace.
 	Extra []map[string]any `json:"extra"`
