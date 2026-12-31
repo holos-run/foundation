@@ -31,6 +31,9 @@ type Spec struct {
 	// Helm says how to render the upstream file. Without it, the upstream file
 	// is a plain manifest.
 	Helm *Helm `json:"helm"`
+	// Namespace is the namespace for the objects of a plain manifest that name none, and for
+	// the service accounts in the subjects of their bindings.
+	Namespace string `json:"namespace"`
 	// Patches change what upstream renders, by kind, such as apps/v1/Deployment or
 	// v1/Service, and then by name, or by namespace/name for an object that has a
 	// namespace. A map is merged, and
@@ -51,6 +54,9 @@ type Upstream struct {
 	URL     string `json:"url"`
 	Version string `json:"version"`
 	SHA256  string `json:"sha256"`
+	// Files are more files of a plain manifest that has several, such as its CRDs. As with
+	// a license, a person writes the digests of a new version.
+	Files []File `json:"files"`
 	// License is the license of the upstream project, and Notice is its NOTICE
 	// file when it has one. They have digests of their own, since many charts do
 	// not ship them. A new version whose license changed stops the conversion.
@@ -175,6 +181,9 @@ func loadSpec(dir string) (Spec, error) {
 	}
 	if s.Upstream.License.URL == "" {
 		return s, fmt.Errorf("%s: upstream needs a license with a url, since a package has its upstream's license", name)
+	}
+	if s.Helm != nil && (len(s.Upstream.Files) > 0 || s.Namespace != "") {
+		return s, fmt.Errorf("%s: upstream.files and namespace are for a plain manifest, and not for a chart", name)
 	}
 	if s.Helm != nil {
 		if s.Helm.Values, err = normalize(s.Helm.Values); err != nil {

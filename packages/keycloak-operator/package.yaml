@@ -1,0 +1,41 @@
+# The operator of Keycloak, which runs the server that a Keycloak object asks for. It works in
+# its own namespace alone, and runs no server itself: the package keycloak has one.
+module: packages.holos.run/keycloak-operator@v0
+shape: v0.3.0
+upstream:
+  url: https://raw.githubusercontent.com/keycloak/keycloak-k8s-resources/{version}/kubernetes/kubernetes.yml
+  version: 26.8.4
+  sha256: bea1daa1392945c3218e45e7d3fb1cd7f9f86f5dbacd0c27efe8a9d10411b01a
+  # The operator does not start without all four types.
+  files:
+    - url: https://raw.githubusercontent.com/keycloak/keycloak-k8s-resources/{version}/kubernetes/keycloaks.k8s.keycloak.org-v1.yml
+      sha256: 20c51247cb6cbc6158098caabeaf6b429dc8c016e35829f5ddd9c468b7582667
+    - url: https://raw.githubusercontent.com/keycloak/keycloak-k8s-resources/{version}/kubernetes/keycloakrealmimports.k8s.keycloak.org-v1.yml
+      sha256: 8d552e1864d78117a07e535479ddb36e16a42b2695726c875f44828e1323edd4
+    - url: https://raw.githubusercontent.com/keycloak/keycloak-k8s-resources/{version}/kubernetes/keycloakoidcclients.k8s.keycloak.org-v1.yml
+      sha256: 15d9199822d1918438bd1d093eee3ec8406e7f9d0837c4527fd6da99c63b058a
+    - url: https://raw.githubusercontent.com/keycloak/keycloak-k8s-resources/{version}/kubernetes/keycloaksamlclients.k8s.keycloak.org-v1.yml
+      sha256: 7c69d146f610f3c40acf4466518e89615b6fce7ee2a03d75cd93b7a9a7bf259e
+  license:
+    url: https://raw.githubusercontent.com/keycloak/keycloak-k8s-resources/{version}/LICENSE.txt
+    sha256: cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
+namespace: keycloak
+separateCRDs: true
+patches:
+  apps/v1/Deployment:
+    keycloak/keycloak-operator:
+      spec:
+        template:
+          spec:
+            securityContext:
+              runAsNonRoot: true
+              seccompProfile:
+                type: RuntimeDefault
+extra:
+  # In the mesh, so that a gateway reaches the server encrypted.
+  - apiVersion: v1
+    kind: Namespace
+    metadata:
+      name: keycloak
+      labels:
+        istio.io/dataplane-mode: ambient
