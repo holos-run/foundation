@@ -611,7 +611,9 @@ config: {
   `external-secrets-webhook` in `external-secrets`, and `trust-manager` in `cert-manager`.
 - **Only the namespaces in `servers` can attach a `TLSRoute`.** The gateway goes by their names and not by
   a label that someone can set.
-- **Limit who reaches port 9443,** with the firewall of the network. A webhook doesn't ask who calls it.
+- **Limit who reaches port 9443.** A webhook doesn't ask who calls it. The default load balancer of a cloud
+  can be on the internet, so the render stops until `webhooks: service` has a `class`, `annotations` or an
+  `address`. Whether they keep it inside is for you to check. Also limit the port in the firewall.
   The `NetworkPolicy` that comes with `proxyProtocol` leaves this port open too.
 - **Each load balancer has settings of its own:** `class`, `annotations`, `address`, `nodePort` and
   `externalTrafficPolicy`. The first `service` also has them without `webhooks`. Some clouds, such as
@@ -621,7 +623,13 @@ config: {
   writes who asked into each `CertificateRequest`, so a new certificate still waits for it when it is
   required. istiod checks the objects of Istio there too.
 - **An existing load balancer gets another address.** It belongs to `ingress-istio`, which becomes a
-  `ClusterIP`, and `ingress-public` asks for a new one.
+  `ClusterIP`, and `ingress-public` asks for a new one. A fixed `nodePort` is in use until istiod has
+  changed its own Service. So an apply of `ingress-public` fails until then: apply again, or give it
+  another port.
+- **The status of the `Gateway` has no public address,** only the name of `ingress-istio`. Take the address
+  from `ingress-public`, also for a program that makes DNS records.
+- **`restricted` closes port 9443 to its `addresses`,** since a path means nothing there. Leave the control
+  plane out of them.
 
 ### Certificate authorities for every namespace
 
@@ -1071,6 +1079,10 @@ control plane gives no Node a range. Two pods on two nodes ask each other.
 [`test/webhooks.sh`](test/webhooks.sh) does it for the [webhooks behind a URL](#webhooks-behind-a-url). The
 cluster starts while no webhook answers. Then the API server calls each one through a proxy outside the
 cluster, and refuses a server whose certificate lacks the name.
+
+[`test/gateway-webhooks.sh`](test/gateway-webhooks.sh) does it for the setting `webhooks` of
+`ingress-gateway`. The API server calls each webhook through the gateway, and a site answers at the other
+load balancer. Then the gateway and istiod start again while the way is broken.
 
 ### On GitHub
 

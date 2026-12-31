@@ -61,7 +61,8 @@ import (
 			port?: int & >0 & <65536
 		}
 		// service is the Service ingress-webhooks. Give it an address that only the control plane
-		// reaches, since a webhook does not ask who calls it.
+		// reaches, since a webhook does not ask who calls it. The default load balancer of a cloud
+		// can be on the internet, so set a class, annotations or an address.
 		service: _#LoadBalancer
 	}
 
@@ -228,6 +229,15 @@ _#Path: =~"^/[^*]*\\*?$" | =~"^\\*[^*]+$"
 					},
 					if Webhooks != _|_ {
 						if _config.listeners.webhooks != _|_ {error("config: the listener webhooks is that of the setting webhooks: give yours another name")}
+						if len(Webhooks.servers) == 0 {error("config: webhooks.servers is empty")}
+
+						// Istio would send both names to one of them.
+						if !list.UniqueItems([for S in Webhooks.servers {S.hostname}]) {error("config: two of webhooks.servers have one hostname")}
+
+						// The default load balancer of a cloud can be on the internet.
+						if len([for K, _ in Webhooks.service if list.Contains(["address", "annotations", "class"], K) {K}]) == 0 {
+							error("config: webhooks.service needs a class, annotations or an address that keeps it inside")
+						}
 						if ServiceType != "LoadBalancer" if len([for K, _ in Service if K != "type" {K}]) > 0 {error("config: with webhooks, the settings of service need the type LoadBalancer")}
 						if Proxy != _|_ if ProxyPort == 9443 {error("config: port 9443 is for webhooks: give proxyProtocol another port")}
 						name:     "webhooks"

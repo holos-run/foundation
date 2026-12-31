@@ -97,11 +97,21 @@ spec:
 	}
 	is(objs["networking.k8s.io/v1/NetworkPolicy"]["istio-ingress/ingress"], "spec.ingress[0].ports[1].port", 9443)
 
+	const one = `config: webhooks: servers: hook: {hostname: "hook.webhooks.example.com", namespace: "one", service: "hook"}` + "\n"
 	for config, want := range map[string]string{
-		`listeners: webhooks: hostname: "a.example.com"`:       "give yours another name",
-		`proxyProtocol: {from: ["192.0.2.10/32"], port: 9443}`: "give proxyProtocol another port",
-		`service: nodePort: 30443`:                             "need the type LoadBalancer",
-		`webhooks: servers: hook: hostname: "192.0.2.1"`:       "hostname",
+		one: "keeps it inside",
+		one + `config: webhooks: service: nodePort: 30943`:     "keeps it inside",
+		`config: webhooks: {servers: {}, service: class: "a"}`: "servers is empty",
+	} {
+		_, err := renderPackage(t, dir, base+config)
+		wantError(t, err, want)
+	}
+	for config, want := range map[string]string{
+		`listeners: webhooks: hostname: "a.example.com"`:                                                      "give yours another name",
+		`proxyProtocol: {from: ["192.0.2.10/32"], port: 9443}`:                                                "give proxyProtocol another port",
+		`service: nodePort: 30443`:                                                                            "need the type LoadBalancer",
+		`webhooks: servers: hook: hostname: "192.0.2.1"`:                                                      "hostname",
+		`webhooks: servers: twin: {hostname: "hook.webhooks.example.com", namespace: "two", service: "twin"}`: "have one hostname",
 	} {
 		_, err := renderPackage(t, dir, base+webhooks+"config: "+config)
 		wantError(t, err, want)

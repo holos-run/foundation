@@ -272,7 +272,7 @@ retry 30 ask "$internal:9443" "cert-manager.$domain" --insecure || fail "no webh
 closed "$public:9443" || fail "the port of the webhooks is open at the public address"
 closed "$internal:443" || fail "the port of the site is open at the internal address"
 # *.example.com is for this name too. The gateway ends TLS with its own certificate, and has no route.
-is 404 ask "$public:443" "cert-manager.$domain" || fail "the public address knows the name of a webhook"
+is 404 ask "$public:443" "cert-manager.$domain" --insecure || fail "the public address knows the name of a webhook"
 step "port 443 is open at the public address alone, and port 9443 at the internal one"
 
 # 4. A namespace without a webhook gets no route. The label of the other listeners does not help.
