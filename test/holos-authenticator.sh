@@ -249,6 +249,15 @@ install holos-authenticator "{
 	groups: {\"/platform/owners\": \"cluster-admin\", \"/platform/viewers\": \"view\"}
 	gateway: {name: \"ingress\", namespace: \"istio-ingress\"}
 	trustBundle: configMap: \"cluster-ca\"
+	backends: robot: {
+		port: 8444
+		issuer: \"$issuer\"
+		audience: \"kubectl\"
+		callers: [{namespace: \"test\", podLabels: app: \"robot\"}]
+		groups: [\"/platform/viewers\"]
+		claims: typ: [\"ID\"]
+		extra: \"example.com/client\": \"azp\"
+	}
 	replicas: 2
 }"
 realm_follows 5m
@@ -270,7 +279,7 @@ done
 # The authenticator started before the realm was there, and asks for its keys less and less often.
 kubectl rollout restart deployment/holos-authenticator --namespace holos-authenticator
 kubectl rollout status deployment/holos-authenticator --namespace holos-authenticator --timeout=2m || fail "the authenticator does not start again"
-kubectl wait --for=condition=Ready backend/kubernetes --namespace holos-authenticator --timeout=1m || fail "the authenticator does not get the keys of the realm"
+kubectl wait --for=condition=Ready backend/kubernetes backend/robot --namespace holos-authenticator --timeout=1m || fail "the authenticator does not get the keys of the realm"
 login
 for name in ada bob eve; do
 	kcadm set-password -r default --username "$name" --new-password "$password"
@@ -349,6 +358,38 @@ if got=$(asks test stranger); then
 	fail "another pod reaches the authenticator, which answers $got"
 fi
 step "only the gateway reaches the authenticator"
+
+# calls <deployment> <username> <url> [<curl option>]... asks the API server with the token of a person.
+calls() {
+	kubectl exec --stdin --namespace test "deployment/$1" -- sh -c '
+		read -r token; exec curl --silent --max-time 10 --cacert /ca/ca.crt --write-out "\n%{http_code}" --header "Authorization: Bearer $token" "$@"
+	' sh "$3" "${@:4}" <<<"${token[$2]}"
+}
+says() {
+	local out
+	out=$(calls "${@:2}" || true)
+	[[ $(tail -n 1 <<<"$out") == "$1" ]] || { printf '%s\n' "$out" | tail -c 600 && return 1; }
+}
+robot=https://k8s-robot.holos-authenticator.svc
+retry 60 says 200 robot bob $robot/api/v1/pods || fail "the robot does not reach the API server"
+who=$(calls robot bob $robot/apis/authentication.k8s.io/v1/selfsubjectreviews --header "Content-Type: application/json" \
+	--data '{"apiVersion":"authentication.k8s.io/v1","kind":"SelfSubjectReview"}' | sed '$d' |
+	jq --compact-output '.status.userInfo | [.username, (.groups | sort), .extra["example.com/client"]]')
+[[ $who == '["oidc:bob@example.com",["oidc:/platform/viewers","system:authenticated"],["kubectl"]]' ]] || fail "the API server sees the robot as $who"
+as bob get services >/dev/null || fail "Bob can not read the Services"
+says 403 robot bob $robot/api/v1/services || fail "the robot can do what only Bob can"
+says 403 robot ada $robot/api/v1/pods || fail "the robot can act as an owner"
+says 401 robot bob $robot/api/v1/pods --header "Authorization: Bearer $(kubectl create token default)" || fail "the robot gets in with another token"
+# Each host has its own port, and only the caller reaches the port of the robot.
+gateway=k8s-istio.holos-authenticator.svc
+says 403 robot bob https://k8s.example.com/api/v1/pods --connect-to "::$gateway:443" --header "Host: k8s-robot.holos-authenticator.svc" ||
+	fail "the port for everybody serves the host of the robot"
+says 403 robot bob $robot/api/v1/pods --header "Host: k8s.example.com" || fail "the port of the robot serves another host"
+kubectl exec --namespace test deployment/robot -- curl --silent --insecure --max-time 5 --output /dev/null $robot || fail "the robot does not reach its port"
+if kubectl exec --namespace test deployment/stranger -- curl --silent --insecure --max-time 5 --output /dev/null $robot; then
+	fail "another pod reaches the port of the robot"
+fi
+step "a server in the cluster acts as a person, for what its account may do as one"
 
 for selector in app.kubernetes.io/name=holos-authenticator gateway.networking.k8s.io/gateway-name=k8s; do
 	kubectl delete "$(kubectl get pods --namespace holos-authenticator --selector "$selector" --output name | head -n 1)" --namespace holos-authenticator --wait=false

@@ -1,5 +1,5 @@
-# The database of Keycloak, the certificate authority as a Bundle, and two clients in the mesh that ask
-# the authenticator.
+# The database of Keycloak, the certificate authority as a Bundle, and three clients in the mesh. Two ask
+# the authenticator, and one is the caller of a backend of its own.
 apiVersion: postgresql.cnpg.io/v1
 kind: Cluster
 metadata:
@@ -49,6 +49,67 @@ spec:
         - name: curl
           image: docker.io/curlimages/curl:8.11.1@sha256:c1fe1679c34d9784c1b0d1e5f62ac0a79fca01fb6377cdd33e90473c6f9f9a69
           command: [sleep, infinity]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: robot
+  namespace: test
+spec:
+  selector:
+    matchLabels:
+      app: robot
+  template:
+    metadata:
+      labels:
+        app: robot
+    spec:
+      terminationGracePeriodSeconds: 0
+      containers:
+        - name: curl
+          image: docker.io/curlimages/curl:8.11.1@sha256:c1fe1679c34d9784c1b0d1e5f62ac0a79fca01fb6377cdd33e90473c6f9f9a69
+          command: [sleep, infinity]
+          volumeMounts: [{name: ca, mountPath: /ca}]
+      volumes:
+        - name: ca
+          configMap: {name: cluster-ca}
+---
+# Whom the account of the backend robot may become, and for what: constrained impersonation. It is
+# less than the group viewers may do.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: robot
+rules:
+  - apiGroups: [authentication.k8s.io]
+    resources: [users]
+    verbs: ["impersonate:user-info"]
+  - apiGroups: [authentication.k8s.io]
+    resources: [groups]
+    resourceNames: ["oidc:/platform/viewers"]
+    verbs: ["impersonate:user-info"]
+  - apiGroups: [authentication.k8s.io]
+    resources: [userextras/example.com/client]
+    verbs: ["impersonate:user-info"]
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: ["impersonate-on:user-info:list"]
+  - apiGroups: [authentication.k8s.io]
+    resources: [selfsubjectreviews]
+    verbs: ["impersonate-on:user-info:create"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: robot
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: robot
+subjects:
+  - kind: ServiceAccount
+    name: robot
+    namespace: holos-authenticator
 ---
 # The namespace comes with the package too, which adds the label for the gateway.
 apiVersion: v1
