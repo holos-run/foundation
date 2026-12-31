@@ -1085,15 +1085,15 @@ extra:
 	}
 }
 
-// TestPatchDeletes takes a container out of a Deployment.
-func TestPatchDeletes(t *testing.T) {
-	const sidecar = "{name: sidecar, $patch: delete}"
+// TestPatchItems takes a container out of a Deployment, and adds a field to the other one.
+func TestPatchItems(t *testing.T) {
+	const items = "{name: sidecar, $patch: delete}, {name: demo, $patch: merge, workingDir: /srv}"
 	dir := demo(t, nil)
 	f, err := os.OpenFile(filepath.Join(dir, specFile), os.O_APPEND|os.O_WRONLY, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	fmt.Fprintf(f, "\npatches:\n  apps/v1/Deployment:\n    demo/demo: {spec: {template: {spec: {containers: [%s]}}}}\n", sidecar)
+	fmt.Fprintf(f, "\npatches:\n  apps/v1/Deployment:\n    demo/demo: {spec: {template: {spec: {containers: [%s]}}}}\n", items)
 	if err := f.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -1103,17 +1103,23 @@ func TestPatchDeletes(t *testing.T) {
 		t.Fatal(err)
 	}
 	containers := get(t, objs["apps/v1/Deployment"]["demo/demo"], "spec.template.spec.containers").([]any)
-	if len(containers) != 1 || containers[0].(map[string]any)["name"] != "demo" {
-		t.Errorf("got the containers %v, want demo alone", containers)
+	if len(containers) != 1 {
+		t.Fatalf("got the containers %v, want demo alone", containers)
+	}
+	if c := containers[0].(map[string]any); c["name"] != "demo" || c["workingDir"] != "/srv" || c["image"] == nil || c["$patch"] != nil {
+		t.Errorf("got the container %v, want demo with its image and a workingDir", c)
 	}
 
-	old := sidecar
+	old := items
 	for _, test := range []struct{ list, want string }{
 		{"{name: gone, $patch: delete}", "upstream does not have every item"},
-		{sidecar + ", {name: demo}", "has nothing else"},
+		{"{name: gone, $patch: merge}", "upstream does not have every item"},
+		{"{name: sidecar, $patch: delete}, {name: demo}", "in every item"},
+		{"{name: demo, $patch: delete}, {name: demo, $patch: merge}", "each name once"},
 		{"{image: a, $patch: delete}", "needs the name"},
 		{"{name: [a], $patch: delete}", "needs the name"},
 		{"{name: demo, env: [{name: A, $patch: delete}]}", "does nothing"},
+		{"{name: demo, $patch: merge, env: [{name: A, $patch: replace}]}", "does nothing"},
 	} {
 		edit(t, dir, "["+old+"]", "["+test.list+"]")
 		old = test.list
@@ -1128,5 +1134,17 @@ func TestPatchDeletes(t *testing.T) {
 		kind = other
 		_, err := Run(context.Background(), Options{Dir: dir, ResolveImage: testDigest})
 		wantError(t, err, "patches: upstream has no "+other+" demo/demo: it has apps/v1/Deployment")
+	}
+}
+
+// TestPatchDeletesAll leaves an empty list, and not null.
+func TestPatchDeletesAll(t *testing.T) {
+	o := map[string]any{"list": []any{map[string]any{"name": "a"}}}
+	patch := map[string]any{"list": []any{map[string]any{"name": "a", "$patch": "delete"}}}
+	if err := applyPatch(o, patch); err != nil {
+		t.Fatal(err)
+	}
+	if list, _ := o["list"].([]any); list == nil || len(list) != 0 {
+		t.Errorf("got %#v, want an empty list", o["list"])
 	}
 }

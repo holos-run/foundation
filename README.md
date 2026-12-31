@@ -47,7 +47,7 @@ A required parameter has no default, since only the site knows the value. Withou
 it, the render stops and names it. Cilium's `k8sServiceHost` is one.
 
 A package has one component, except `cert-manager`, `trust-manager`, `external-secrets`,
-`argo-cd`, `cloudnative-pg` and `keycloak-operator`. Their CRDs are a component of their own, so that a site can deploy them first. All have the same
+`argo-cd`, `cloudnative-pg`, `keycloak-operator` and `aws-load-balancer-controller`. Their CRDs are a component of their own, so that a site can deploy them first. All have the same
 fields:
 
 ```cue
@@ -352,8 +352,8 @@ components: "cilium": cilium.#Component & {
 
 The API server asks a webhook before it writes some objects. It calls the webhook's Service, so it has to
 reach the pods. A managed control plane can't always do that, such as the one of Amazon EKS with Cilium's
-overlay. `cert-manager`, `external-secrets`, `trust-manager`, `istiod` and `istio-base` have two settings
-for such a cluster:
+overlay. `cert-manager`, `external-secrets`, `trust-manager`, `istiod`, `istio-base` and
+`aws-load-balancer-controller` have two settings for such a cluster:
 
 ```cue
 _optional: true
@@ -608,7 +608,8 @@ config: {
 
 - **TLS passes through to the webhook,** which the gateway finds by the name in TLS. Each server gets a
   `TLSRoute` in its namespace, so that namespace has to exist. The other packages have
-  `external-secrets-webhook` in `external-secrets`, and `trust-manager` in `cert-manager`.
+  `external-secrets-webhook` in `external-secrets`, `trust-manager` in `cert-manager`, and
+  `aws-load-balancer-webhook-service` in `kube-system`.
 - **Only the namespaces in `servers` can attach a `TLSRoute`.** The gateway goes by their names and not by
   a label that someone can set.
 - **Limit who reaches port 9443.** A webhook doesn't ask who calls it. The default load balancer of a cloud
@@ -630,6 +631,55 @@ config: {
   from `ingress-public`, also for a program that makes DNS records.
 - **`restricted` closes port 9443 to its `addresses`,** since a path means nothing there. Leave the control
   plane out of them.
+
+### Load balancers on AWS
+
+`aws-load-balancer-controller` has the
+[AWS Load Balancer Controller](https://kubernetes-sigs.github.io/aws-load-balancer-controller/), which makes
+a Network Load Balancer for a `Service`. It needs the packages `cert-manager` and `cluster-ca`, which issue
+the certificate of its webhook. Its CRDs are a component of their own:
+
+```cue
+import (
+	aws_lb_crds "packages.holos.run/aws-load-balancer-controller/crds"
+	"packages.holos.run/aws-load-balancer-controller:aws_load_balancer_controller"
+)
+
+components: "aws-load-balancer-controller-crds": aws_lb_crds.#Component
+components: "aws-load-balancer-controller": aws_load_balancer_controller.#Component & {
+	config: values: {
+		clusterName: "example"
+		region:      "us-east-1"
+		vpcId:       "vpc-00000000000000000"
+		roleARN:     "arn:aws:iam::111122223333:role/example-load-balancers"
+	}
+}
+```
+
+- **A `Service` has to name the class** `service.k8s.aws/nlb` in `loadBalancerClass`. No webhook writes it, so
+  a fault of the controller stops no other `Service`. Without a class, Amazon EKS makes an old load balancer
+  of its own.
+- **A load balancer is internal,** unless the `Service` has the annotation
+  `service.beta.kubernetes.io/aws-load-balancer-scheme: internet-facing`.
+  [Upstream's list](https://github.com/kubernetes-sigs/aws-load-balancer-controller/blob/v3.8.0/docs/guide/service/annotations.md)
+  has the other annotations, such as those for the subnets, the security groups and a fixed address.
+- **The targets are nodes,** by the node port of the `Service`. A pod of Cilium's overlay has no address in
+  the VPC, so the controller refuses a `Service` that asks for targets by IP.
+- **The site makes the role in AWS,** and the package holds no key. The trust policy of the role names the
+  OIDC issuer of the cluster, the audience `sts.amazonaws.com` and the subject
+  `system:serviceaccount:kube-system:aws-load-balancer-controller`. EKS gives a pod its token when the pod
+  starts, so restart the `Deployment` after a change of `roleARN`.
+- **The permissions are in
+  [upstream's policy](https://github.com/kubernetes-sigs/aws-load-balancer-controller/blob/v3.8.0/docs/install/iam_policy.json)
+  for this version.** It lets the controller change what has the tag `elbv2.k8s.aws/cluster` with any value.
+  The value is `clusterName`, so ask for that one when an account has more than one cluster.
+- **Istio is the way in for HTTP.** The controller takes no `Gateway`, and there is no `IngressClass` for it. Whoever
+  makes one with the controller `ingress.k8s.aws/alb` turns that part on.
+- **Its webhook checks each `TargetGroupBinding`,** but not those of the controller itself. The way to a
+  [webhook behind a URL](#webhooks-behind-a-url) can be a load balancer that the controller has yet to give its
+  nodes, and it could not do that otherwise.
+- **Delete each such `Service` before the controller or the cluster.** Otherwise its load balancer stays in AWS,
+  and costs money.
 
 ### Certificate authorities for every namespace
 
@@ -1006,7 +1056,10 @@ webhooks of the package have to name one Service, since a site gives one URL.
 
 Neither an option nor a parameter can remove a container that the chart always has. For that, `patches` in
 `package.yaml` takes a list of `{name: <name>, $patch: delete}`, as
-[`packages/ceph-csi-rbd/package.yaml`](packages/ceph-csi-rbd/package.yaml) does. These `patches` take
+[`packages/ceph-csi-rbd/package.yaml`](packages/ceph-csi-rbd/package.yaml) does. To add fields to one
+item of a list, it takes `{name: <name>, $patch: merge, ...}`, as
+[`packages/aws-load-balancer-controller/package.yaml`](packages/aws-load-balancer-controller/package.yaml)
+does. These `patches` take
 the [full keys](#select-an-object) alone, and no pattern. When upstream moves an object to a new API
 version, the conversion stops and names the new key.
 
