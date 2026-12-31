@@ -130,11 +130,12 @@ extra:
         - expression: "!variables.crd || (request.operation == 'DELETE' || variables.is == 'true') && (request.operation == 'CREATE' || variables.was == 'true')"
           message: KRO writes only the CustomResourceDefinitions that it made, which have the label kro.run/owned.
           reason: Forbidden
-        # An instance has no such label. KRO writes its own labels and finalizer on it, and never makes or deletes one.
+        # An instance has no such label. KRO writes its own labels and finalizer on
+        # it, and never makes or deletes one. A ConfigMap has no spec, so its content can't change that way.
         - expression: >-
             variables.lease || variables.crd || (request.operation == 'CREATE' ? variables.is != '' :
             request.operation == 'DELETE' ? variables.was != '' :
-            variables.is != '' || variables.was != '' || (has(object.spec) == has(oldObject.spec) && (!has(object.spec) || object.spec == oldObject.spec)))
+            variables.is != '' || variables.was != '' || (has(object.spec) && has(oldObject.spec) && object.spec == oldObject.spec))
           message: KRO makes and deletes only the objects of an instance, which have the label applyset.kubernetes.io/part-of.
           reason: Forbidden
   - apiVersion: admissionregistration.k8s.io/v1

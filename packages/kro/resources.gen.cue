@@ -105,7 +105,7 @@ package kro
 						message:    "KRO writes only the CustomResourceDefinitions that it made, which have the label kro.run/owned."
 						reason:     "Forbidden"
 					}, {
-						expression: "variables.lease || variables.crd || (request.operation == 'CREATE' ? variables.is != '' : request.operation == 'DELETE' ? variables.was != '' : variables.is != '' || variables.was != '' || (has(object.spec) == has(oldObject.spec) && (!has(object.spec) || object.spec == oldObject.spec)))"
+						expression: "variables.lease || variables.crd || (request.operation == 'CREATE' ? variables.is != '' : request.operation == 'DELETE' ? variables.was != '' : variables.is != '' || variables.was != '' || (has(object.spec) && has(oldObject.spec) && object.spec == oldObject.spec))"
 						message:    "KRO makes and deletes only the objects of an instance, which have the label applyset.kubernetes.io/part-of."
 						reason:     "Forbidden"
 					}]
