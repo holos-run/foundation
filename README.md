@@ -953,6 +953,37 @@ asks the authenticator, which checks the token. Then the API server gets the req
 - **With a private issuer, set `trustBundle`** to a `ConfigMap` with its authority, or the authenticator
   does not reach the realm. The pods read it when they start.
 
+#### A server that acts as a person
+
+A server in the cluster can also send the signed token of a person with a request, and the API server sees the
+person. Each such server has a backend of its own, with the settings of its tokens:
+
+```cue
+components: "holos-authenticator": config: backends: robot: {
+	port:     8444
+	issuer:   "https://login.example.com/realms/default"
+	audience: "robot"
+	callers: [{namespace: "robot", podLabels: app: "robot"}]
+	groups: ["/platform/viewers"]
+}
+```
+
+- **The server calls `https://k8s-robot.holos-authenticator.svc`,** which has a certificate of `issuerRef`. Only the pods of
+  `callers` reach it. That needs a network that enforces a `NetworkPolicy`.
+- **`groups` says which groups of the token the API server sees.** `"all"` is every one, and `refusedGroups` takes some out.
+- **`claims` has the claims that a token needs,** and `extra` copies claims into the audit log.
+- **The account `robot` in the namespace `holos-authenticator` has no rights until you bind a role.** Use
+  [constrained impersonation](https://kubernetes.io/docs/reference/access-authn-authz/user-impersonation/#constrained-impersonation),
+  which Kubernetes 1.36 and later has on by default. Then the server can do as a person only what the role says, and only
+  when the person can do it too:
+
+  ```yaml
+  rules:
+    - {apiGroups: [authentication.k8s.io], resources: [users], verbs: ["impersonate:user-info"]}
+    - {apiGroups: [authentication.k8s.io], resources: [groups], resourceNames: ["oidc:/platform/viewers"], verbs: ["impersonate:user-info"]}
+    - {apiGroups: [""], resources: [pods], verbs: ["impersonate-on:user-info:list"]}
+  ```
+
 A person installs [kubelogin](https://github.com/int128/kubelogin), and has this in the kubeconfig. The
 file has no secret, so everybody can have the same one:
 
@@ -1324,7 +1355,7 @@ header, in about three minutes.
 
 [`test/holos-authenticator.sh`](test/holos-authenticator.sh) does it for `holos-controller`,
 `holos-authenticator` and the options of `istiod`. People sign in as in a browser and use `kubectl`, with the
-role of their group. Then it tries to get in without one, loses a replica of each part, and moves people to other groups in Git.
+role of their group. Then it tries to get in without one, lets a server act as a person, loses a replica of each part, and moves people to other groups in Git.
 
 [`test/cilium.sh`](test/cilium.sh) does it for the option `clusterPool` of `cilium`, on a cluster whose
 control plane gives no Node a range. Two pods on two nodes ask each other.

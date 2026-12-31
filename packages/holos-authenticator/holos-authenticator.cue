@@ -74,10 +74,54 @@ import (
 		namespace?: string
 	}
 
+	// backends are more ways to the API server, by name: each for one server in the cluster, which sends the
+	// signed token of a person or of a request with what it asks. Each has a host of its own,
+	// k8s-<name>.holos-authenticator.svc, which only its callers reach, and a ServiceAccount of its own,
+	// <name>, which becomes the person. That account has no rights here, so another component binds the
+	// roles that say whom it may become, and with constrained impersonation also for what.
+	// Default: none
+	backends?: {[=~"^[a-z]([-a-z0-9]{0,38}[a-z0-9])?$"]: #Backend}
+
 	// replicas is the number of pods of the authenticator, and also that of its gateway. With more than
 	// one, each is on a node of its own, and a PodDisruptionBudget lets one go at a time.
 	// Default: 1
 	replicas?: int & >=1
+}
+
+// #Backend is a way to the API server for one server in the cluster. The API server names the person
+// oidc:<email>, from a verified email, and a group oidc:<group>, both in lower case.
+#Backend: {
+	// port is the port of its listener on the gateway, one that no other backend has.
+	port!: int & >=1024 & <=14999
+
+	// issuer signs the tokens, such as "https://login.example.com/realms/default".
+	issuer!: =~"^https://"
+
+	// audience is the one that a token has to name.
+	audience!: string & !=""
+
+	// callers are the pods that reach the backend, by the namespace and their labels.
+	callers!: [_#Caller, ..._#Caller]
+
+	// groups are the groups of a token that the API server sees, such as "/platform/owners". A GroupGrant
+	// for the backend adds more, and the empty list lets none through but those. "all" is every group of
+	// the token.
+	groups!: "all" | [...string]
+
+	// refusedGroups are groups that the API server never sees, whatever adds them. Default: none
+	refusedGroups?: [...string]
+
+	// claims are the claims that a token has to have, each with one of these values. Default: none
+	claims?: {[string]: [string, ...string]}
+
+	// extra gives the user of the API server an extra from a claim, by the key of the extra, such as
+	// "example.com/request": "request_id". The audit log has it. Default: none
+	extra?: {[=~"^[a-z0-9./_-]+$"]: string}
+}
+
+_#Caller: {
+	namespace!: string
+	podLabels!: {[string]: string}
 }
 
 // The API server compares names character by character, and the authenticator writes them in lower case.
@@ -115,6 +159,17 @@ _lua: """
 	}
 	let Replicas = [if _config.replicas != _|_ {_config.replicas}, 1][0]
 	let Groups = list.SortStrings([for G, _ in _config.groups {"oidc:\(G)"}])
+	let Backends = [if _config.backends != _|_ {_config.backends}, {}][0]
+	let BackendHost = {name: string, out: "k8s-\(name).\(NS).svc"}
+
+	// Reserved are the names of the other objects of this package.
+	let Reserved = ["holos-authenticator", Impersonator, "https", "k8s", "k8s-gateway", "kubernetes", "default"]
+	let Ports = {for N, B in Backends {"\(B.port)": (N): true}}
+	let IssuerRef = {
+		group: [if Issuer.group != _|_ {Issuer.group}, "cert-manager.io"][0]
+		kind: Issuer.kind
+		name: Issuer.name
+	}
 	let Issuer = [if _config.issuerRef != _|_ {_config.issuerRef}, {kind: "ClusterIssuer", name: "cluster-ca"}][0]
 	let Instance = {
 		name: [if _config.keycloak.instance != _|_ {_config.keycloak.instance}, "default"][0]
@@ -136,6 +191,8 @@ _lua: """
 
 	_resources: {
 		if len(_config.groups) == 0 {error("config: groups is empty, so nobody could do anything")}
+		for N, _ in Backends if list.Contains(Reserved, N) {error("config: backends: \(N) is a name of the package itself")}
+		for P, Ns in Ports if len(Ns) > 1 {error("config: backends: more than one has the port \(P)")}
 
 		// In the mesh, so that a policy can say who calls the authenticator.
 		"v1/Namespace": (NS): {
@@ -151,7 +208,7 @@ _lua: """
 		}
 
 		"v1/ServiceAccount": {
-			for Name in ["holos-authenticator", Impersonator] {
+			for Name in list.Concat([["holos-authenticator", Impersonator], [for N, _ in Backends {N}]]) {
 				"\(NS)/\(Name)": {
 					apiVersion: "v1"
 					kind:       "ServiceAccount"
@@ -159,8 +216,8 @@ _lua: """
 						name:      Name
 						namespace: NS
 					}
-					// The authenticator asks for the token of the other one, and no pod uses that.
-					if Name == Impersonator {automountServiceAccountToken: false}
+					// The authenticator asks for the tokens of the others, and no pod uses those.
+					if Name != "holos-authenticator" {automountServiceAccountToken: false}
 				}
 			}
 		}
@@ -196,7 +253,7 @@ _lua: """
 			}, {
 				apiGroups: [""]
 				resources: ["serviceaccounts/token"]
-				resourceNames: [Impersonator]
+				resourceNames: list.Concat([[Impersonator], [for N, _ in Backends {N}]])
 				verbs: ["create"]
 			}]
 		}
@@ -377,6 +434,50 @@ _lua: """
 			}
 		}
 
+		// One for each of the other backends, whose host it is.
+		"v1/Service": {
+			for N, B in Backends {
+				"\(NS)/k8s-\(N)": {
+					apiVersion: "v1"
+					kind:       "Service"
+					metadata: {
+						name:      "k8s-\(N)"
+						namespace: NS
+					}
+					spec: {
+						selector: GatewayPods
+						ports: [{name: "https", port: 443, targetPort: B.port}]
+					}
+				}
+			}
+		}
+		// A pod that a policy selects refuses what no rule allows, so the first rule has the ports for all.
+		if len(Backends) > 0 {
+			"networking.k8s.io/v1/NetworkPolicy": "\(NS)/k8s-gateway": {
+				apiVersion: "networking.k8s.io/v1"
+				kind:       "NetworkPolicy"
+				metadata: {
+					name:      "k8s-gateway"
+					namespace: NS
+				}
+				spec: {
+					podSelector: matchLabels: GatewayPods
+					policyTypes: ["Ingress"]
+					ingress: [
+						// kubectl, the metrics and the health of the proxy.
+						{ports: [for P in [443, 15020, 15021, 15090] {protocol: "TCP", port: P}]},
+						for _, B in Backends {
+							from: [for C in B.callers {
+								namespaceSelector: matchLabels: "kubernetes.io/metadata.name": C.namespace
+								podSelector: matchLabels: C.podLabels
+							}]
+							ports: [{protocol: "TCP", port: B.port}]
+						},
+					]
+				}
+			}
+		}
+
 		// Its answer has the token of the impersonator, so it answers the gateway of this package alone.
 		"security.istio.io/v1/AuthorizationPolicy": "\(NS)/holos-authenticator": {
 			apiVersion: "security.istio.io/v1"
@@ -427,6 +528,44 @@ _lua: """
 				groupMapping: anyOf: Groups
 				groupsHeaderSeparator: "|"
 				serviceAccountRef: name: Impersonator
+			}
+		}
+
+		"authenticator.holos.run/v1alpha1/Backend": {
+			for N, B in Backends {
+				"\(NS)/\(N)": {
+					apiVersion: "authenticator.holos.run/v1alpha1"
+					kind:       "Backend"
+					metadata: {
+						name:      N
+						namespace: NS
+					}
+					spec: {
+						host: (BackendHost & {name: N}).out
+						server: url: "https://kubernetes.default.svc"
+						oidc: {
+							issuerURL:            B.issuer
+							clientID:             B.audience
+							usernameClaim:        "email"
+							usernamePrefix:       "oidc:"
+							requireEmailVerified: true
+							lowercaseUsername:    true
+							groupsClaim:          "groups"
+							groupsPrefix:         "oidc:"
+							lowercaseGroups:      true
+							if B.claims != _|_ {requiredClaims: [for C, Vs in B.claims {claim: C, values: Vs}]}
+							if B.extra != _|_ {extra: [for K, C in B.extra {key: K, valueClaim: C}]}
+						}
+						requirePrefix: true
+						if B.groups != "all" {
+							// An empty list would let every group through, and no token has a group without a name.
+							groupMapping: anyOf: [if len(B.groups) == 0 {"oidc:"}, for G in B.groups {"oidc:\(G)"}]
+						}
+						if B.refusedGroups != _|_ {groupMapping: noneOf: [for G in B.refusedGroups {"oidc:\(G)"}]}
+						groupsHeaderSeparator: "|"
+						serviceAccountRef: name: N
+					}
+				}
 			}
 		}
 
@@ -497,6 +636,19 @@ _lua: """
 						kinds: [{group: "gateway.networking.k8s.io", kind: "HTTPRoute"}]
 						namespaces: from: "Same"
 					}
+				}, for N, B in Backends {
+					name: N
+					hostname: (BackendHost & {name: N}).out
+					port:     B.port
+					protocol: "HTTPS"
+					tls: {
+						mode: "Terminate"
+						certificateRefs: [{kind: "Secret", name: "k8s-\(N)-tls"}]
+					}
+					allowedRoutes: {
+						kinds: [{group: "gateway.networking.k8s.io", kind: "HTTPRoute"}]
+						namespaces: from: "Same"
+					}
 				}]
 			}
 		}
@@ -534,10 +686,28 @@ _lua: """
 					size:           384
 					rotationPolicy: "Always"
 				}
-				issuerRef: {
-					group: [if Issuer.group != _|_ {Issuer.group}, "cert-manager.io"][0]
-					kind: Issuer.kind
-					name: Issuer.name
+				issuerRef: IssuerRef
+			}
+		}
+		"cert-manager.io/v1/Certificate": {
+			for N, _ in Backends {
+				"\(NS)/k8s-\(N)": {
+					apiVersion: "cert-manager.io/v1"
+					kind:       "Certificate"
+					metadata: {
+						name:      "k8s-\(N)"
+						namespace: NS
+					}
+					spec: {
+						secretName: "k8s-\(N)-tls"
+						dnsNames: [(BackendHost & {name: N}).out]
+						privateKey: {
+							algorithm:      "ECDSA"
+							size:           384
+							rotationPolicy: "Always"
+						}
+						issuerRef: IssuerRef
+					}
 				}
 			}
 		}
@@ -570,7 +740,7 @@ _lua: """
 			}
 			spec: {
 				parentRefs: [{name: "k8s"}]
-				hostnames: [_config.hostname]
+				hostnames: [_config.hostname, for N, _ in Backends {(BackendHost & {name: N}).out}]
 				rules: [{
 					filters: [{
 						type: "RequestHeaderModifier"
@@ -626,6 +796,28 @@ _lua: """
 				rules: [{}]
 			}
 		}
+		// The host chooses the backend, and the port says who can call it. So refuse one without the other.
+		"security.istio.io/v1/AuthorizationPolicy": {
+			for N, B in Backends {
+				let Hosts = [(BackendHost & {name: N}).out, "\((BackendHost & {name: N}).out):*"]
+				"\(NS)/k8s-\(N)": {
+					apiVersion: "security.istio.io/v1"
+					kind:       "AuthorizationPolicy"
+					metadata: {
+						name:      "k8s-\(N)"
+						namespace: NS
+					}
+					spec: {
+						targetRefs: [Target]
+						action: "DENY"
+						rules: [
+							{to: [{operation: {hosts: Hosts, notPorts: ["\(B.port)"]}}]},
+							{to: [{operation: {notHosts: Hosts, ports: ["\(B.port)"]}}]},
+						]
+					}
+				}
+			}
+		}
 		// Without a phase it runs after that policy.
 		"extensions.istio.io/v1alpha1/TrafficExtension": "\(NS)/impersonate-groups": {
 			apiVersion: "extensions.istio.io/v1alpha1"
@@ -652,5 +844,15 @@ _lua: """
 		"/platform/viewers": "view"
 	}
 	gateway: {name: "ingress", namespace: "istio-ingress"}
+	backends: robot: {
+		port:     8444
+		issuer:   "https://login.example.com/realms/default"
+		audience: "robot"
+		callers: [{namespace: "robot", podLabels: app: "robot"}]
+		groups: ["/platform/viewers"]
+		refusedGroups: ["/platform/owners"]
+		claims: purpose: ["read"]
+		extra: "example.com/request": "request_id"
+	}
 	replicas: 2
 }
