@@ -236,13 +236,11 @@ install ingress-gateway '{
 	listeners: k8s: {hostname: "k8s.example.com", passthrough: true}
 }'
 
-# In the cluster, both names have the address of the gateway. The controller trusts the certificate
-# authority of the cluster, as README.md says.
+# In the cluster, both names have the address of the gateway.
 kubectl get configmap coredns --namespace kube-system --output json |
 	jq '.data.Corefile |= sub("ready\n"; "ready\n    rewrite name regex (login|k8s)[.]example[.]com ingress-istio.istio-ingress.svc.cluster.local answer auto\n")' |
 	kubectl replace --filename -
 kubectl rollout restart deployment/coredns --namespace kube-system
-kubectl patch deployment holos-controller-manager --namespace holos-controller --patch-file test/holos-controller-ca.yaml
 
 install holos-authenticator "{
 	hostname: \"k8s.example.com\"
@@ -254,6 +252,9 @@ install holos-authenticator "{
 	replicas: 2
 }"
 realm_follows 5m
+# The controller trusts the certificate authority of the cluster, as README.md says. It starts again
+# with this, so it asks for the realm at once.
+kubectl patch deployment holos-controller-manager --namespace holos-controller --patch-file test/holos-controller-ca.yaml
 kubectl wait --for=condition=Ready instances.keycloak.holos.run,groups.keycloak.holos.run,groupmemberships --all --namespace keycloak --timeout=2m ||
 	fail "the controller does not fill the groups"
 kubectl wait --for=condition=Ready clients.keycloak.holos.run/kubectl --namespace holos-authenticator --timeout=1m || fail "there is no client for kubectl"
@@ -321,10 +322,21 @@ for header in "Impersonate-User: oidc:ada@example.com" "Impersonate-User: system
 	got=$(status --header "$bearer" --header "$header")
 	[[ $got == 40[13] ]] || fail "Bob gets $got with the header $header"
 done
-# These are not limits of the gateway but of the account behind it.
-impersonator=system:serviceaccount:holos-authenticator:holos-authenticator-impersonator
-[[ $(kubectl auth can-i impersonate groups/system:masters --as "$impersonator" 2>/dev/null) == no ]] || fail "the impersonator can become system:masters"
-[[ $(kubectl auth can-i impersonate users/oidc:eve@example.com --as "$impersonator" 2>/dev/null) == no ]] || fail "the impersonator can become anybody"
+# These are not limits of the gateway but of the account behind it. kubectl auth can-i can't ask for
+# them, since the API has no resource users.
+may_become() {
+	kubectl create --output json --filename - <<-END | jq .status.allowed
+		apiVersion: authorization.k8s.io/v1
+		kind: SubjectAccessReview
+		spec:
+		  user: system:serviceaccount:holos-authenticator:holos-authenticator-impersonator
+		  resourceAttributes: {verb: impersonate, resource: $1, name: "$2"}
+	END
+}
+is true may_become users oidc:ada@example.com || fail "the impersonator can not become Ada"
+is true may_become groups oidc:/platform/owners || fail "the impersonator can not become an owner"
+is false may_become users oidc:eve@example.com || fail "the impersonator can become anybody"
+is false may_become groups system:masters || fail "the impersonator can become system:masters"
 step "nobody gets more by a header, or in without a token of the people"
 
 # The answer of the authenticator has the token of that account.
