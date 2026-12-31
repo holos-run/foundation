@@ -66,7 +66,7 @@ install() {
 	step "applied ${names[*]}"
 }
 
-# keycloak <people> [<seconds>] installs the package with these people, as a sync of Argo CD does.
+# keycloak <people> installs the package with these people, as a sync of Argo CD does.
 keycloak() {
 	kubectl delete job keycloak-realm --namespace keycloak --ignore-not-found >/dev/null
 	install keycloak "{
@@ -85,7 +85,11 @@ keycloak() {
 		groups: [\"platform/owners\", \"platform/viewers\", \"platform/others\"]
 		people: $1
 	}"
-	kubectl wait --for=condition=Complete job/keycloak-realm --namespace keycloak --timeout="$2" || fail "the realm is not as Git says"
+}
+
+# realm_follows <time> waits until the realm is as Git says.
+realm_follows() {
+	kubectl wait --for=condition=Complete job/keycloak-realm --namespace keycloak --timeout="$1" || fail "the realm is not as Git says"
 	step "the realm is as Git says"
 }
 
@@ -128,7 +132,6 @@ login_as() {
 # signs_in <username> puts the ID token of a person in token[<username>].
 declare -A token
 signs_in() {
-	local answer
 	answer=$(login_as "$1") || return 1
 	token[$1]=$(jq --exit-status --raw-output .id_token <<<"$answer")
 }
@@ -166,9 +169,15 @@ is() {
 	[[ $("${@:2}") == "$1" ]] || { "${@:2}" && return 1; }
 }
 
-# in_group <username> <groups> signs a person in until the token has these groups.
+# in_group <username> <groups> signs a person in, and compares the groups in the token.
 in_group() {
 	signs_in "$1" && [[ $(claims "$1" | jq --compact-output '.groups // [] | sort') == "$2" ]] || { claims "$1" && return 1; }
+}
+
+# joins <username> <groups> does so until they are the same. retry runs in a shell of its own, so the
+# token is not here before the person signs in once more.
+joins() {
+	joins "$@" && in_group "$@"
 }
 
 if grep -qx "$cluster" <<<"$(kind get clusters 2>&1)"; then
@@ -212,15 +221,20 @@ install cert-manager _ cluster-ca _ trust-manager _ external-secrets _ cloudnati
 	istiod "{options: {authenticator: true, clusterCA: true}}" istio-cni _ ztunnel _ holos-controller _
 # istiod waits for the Bundle.
 retry 120 kubectl apply --filename test/holos-authenticator.yaml || fail "a webhook does not answer"
+ada='ada: {email: "ada@example.com", givenName: "Ada", familyName: "Lovelace", groups: ["platform/owners", "platform/others"]}'
+bob='bob: {email: "bob@example.com", givenName: "Bob", familyName: "Example", groups: ["platform/viewers"]}'
+eve='eve: {email: "eve@example.com", givenName: "Eve", familyName: "Example", groups: ["platform/owners"]}'
+# The server takes the longest to start, so the rest comes meanwhile.
+kubectl label namespace keycloak holos.run/ingress=platform
+secret=$(openssl rand -hex 24)
+password=$(openssl rand -hex 24)
+kubectl create secret generic keycloak-admin --namespace keycloak --from-literal client-id=admin --from-file client-secret=<(printf %s "$secret")
+keycloak "{$ada, $bob, $eve}"
 install ingress-gateway '{
 	issuerRef: {kind: "ClusterIssuer", name: "cluster-ca"}
 	listeners: https: hostname: "*.example.com"
 	listeners: k8s: {hostname: "k8s.example.com", passthrough: true}
 }'
-kubectl label namespace keycloak holos.run/ingress=platform
-secret=$(openssl rand -hex 24)
-password=$(openssl rand -hex 24)
-kubectl create secret generic keycloak-admin --namespace keycloak --from-literal client-id=admin --from-file client-secret=<(printf %s "$secret")
 
 # In the cluster, both names have the address of the gateway. The controller trusts the certificate
 # authority of the cluster, as README.md says.
@@ -230,9 +244,6 @@ kubectl get configmap coredns --namespace kube-system --output json |
 kubectl rollout restart deployment/coredns --namespace kube-system
 kubectl patch deployment holos-controller-manager --namespace holos-controller --patch-file test/holos-controller-ca.yaml
 
-ada='ada: {email: "ada@example.com", givenName: "Ada", familyName: "Lovelace", groups: ["platform/owners", "platform/others"]}'
-bob='bob: {email: "bob@example.com", givenName: "Bob", familyName: "Example", groups: ["platform/viewers"]}'
-eve='eve: {email: "eve@example.com", givenName: "Eve", familyName: "Example", groups: ["platform/owners"]}'
 install holos-authenticator "{
 	hostname: \"k8s.example.com\"
 	issuer: \"$issuer\"
@@ -242,7 +253,7 @@ install holos-authenticator "{
 	trustBundle: configMap: \"cluster-ca\"
 	replicas: 2
 }"
-keycloak "{$ada, $bob, $eve}" 6m
+realm_follows 5m
 kubectl wait --for=condition=Ready instances.keycloak.holos.run,groups.keycloak.holos.run,groupmemberships --all --namespace keycloak --timeout=2m ||
 	fail "the controller does not fill the groups"
 kubectl wait --for=condition=Ready clients.keycloak.holos.run/kubectl --namespace holos-authenticator --timeout=1m || fail "there is no client for kubectl"
@@ -255,6 +266,10 @@ done
 [[ $(kubectl get pods --namespace holos-authenticator --output json |
 	jq '[.items[] | select(.metadata.labels.app == null) | [.metadata.labels["app.kubernetes.io/name"], .metadata.labels["gateway.networking.k8s.io/gateway-name"], .spec.nodeName]] | unique | length') == 4 ]] ||
 	fail "two replicas are on one node"
+# The authenticator started before the realm was there, and asks for its keys less and less often.
+kubectl rollout restart deployment/holos-authenticator --namespace holos-authenticator
+kubectl rollout status deployment/holos-authenticator --namespace holos-authenticator --timeout=2m || fail "the authenticator does not start again"
+kubectl wait --for=condition=Ready backend/kubernetes --namespace holos-authenticator --timeout=1m || fail "the authenticator does not get the keys of the realm"
 login
 for name in ada bob eve; do
 	kcadm set-password -r default --username "$name" --new-password "$password"
@@ -264,9 +279,12 @@ docker exec "$node" sh -c "echo '$address login.example.com k8s.example.com' >>/
 kubectl get configmap cluster-ca --namespace default --output jsonpath='{.data.ca\.crt}' | docker exec --interactive "$node" tee /ca.crt >/dev/null
 docker exec --interactive "$node" tee /password <<<"$password" >/dev/null
 
-retry 60 in_group ada '["/platform/others","/platform/owners"]' || fail "Ada does not sign in with their groups"
+joins ada '["/platform/others","/platform/owners"]' || fail "Ada does not sign in with their groups"
 in_group bob '["/platform/viewers"]' || fail "Bob does not sign in with their group"
 in_group eve '["/platform/owners"]' || fail "Eve does not sign in with their group"
+# The access token of an owner. Another client could have one with the audience kubectl.
+signs_in ada
+access=$(jq --raw-output .access_token <<<"$answer")
 step "people sign in, and their token has the groups that Git gives them"
 
 retry 60 as ada create namespace made-by-ada || fail "an owner can not change the cluster"
@@ -286,6 +304,7 @@ declare -A bad=(
 	["no token"]=""
 	["a token that was changed"]="${bearer%????????}AAAAAAAA"
 	["somebody who is not in the list of users"]="Authorization: Bearer ${token[eve]}"
+	["an access token"]="Authorization: Bearer $access"
 	["a token of the cluster"]="Authorization: Bearer $(kubectl create token default)"
 )
 for name in "${!bad[@]}"; do
@@ -340,9 +359,10 @@ step "istiod trusts the certificate authority of the cluster"
 # Bob leaves the last group with a member, and Ada becomes a viewer.
 ada='ada: {email: "ada@example.com", givenName: "Ada", familyName: "Lovelace", groups: ["platform/viewers"]}'
 bob='bob: {email: "bob@example.com", givenName: "Bob", familyName: "Example"}'
-keycloak "{$ada, $bob, $eve}" 2m
-retry 60 in_group bob '[]' || fail "Bob is still in the group"
-retry 60 in_group ada '["/platform/viewers"]' || fail "Ada is not in the new group"
+keycloak "{$ada, $bob, $eve}"
+realm_follows 2m
+joins bob '[]' || fail "Bob is still in the group"
+joins ada '["/platform/viewers"]' || fail "Ada is not in the new group"
 refused forbidden as bob get pods || fail "Bob still has a role on the cluster"
 as ada get pods >/dev/null || fail "Ada has no role on the cluster"
 refused forbidden as ada delete namespace made-by-ada || fail "Ada still is an owner"

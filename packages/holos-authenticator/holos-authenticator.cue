@@ -121,7 +121,8 @@ _lua: """
 		namespace: [if _config.keycloak.namespace != _|_ {_config.keycloak.namespace}, "keycloak"][0]
 	}
 
-	// Each on a node of its own.
+	// Each on a node of its own. The pods of an older revision don't count, or a rollout could wait for
+	// one more node.
 	let Spread = {
 		labels: {[string]: string}
 		out: [{
@@ -129,6 +130,7 @@ _lua: """
 			topologyKey:       "kubernetes.io/hostname"
 			whenUnsatisfiable: "DoNotSchedule"
 			labelSelector: matchLabels: labels
+			matchLabelKeys: ["pod-template-hash"]
 		}]
 	}
 
@@ -414,6 +416,12 @@ _lua: """
 					groupsClaim:          "groups"
 					groupsPrefix:         "oidc:"
 					lowercaseGroups:      true
+					// The access token of another client can have kubectl in its audience, and the server of
+					// that client holds it. So take only what kubectl itself got for the person.
+					requiredClaims: [
+						{claim: "azp", values: ["kubectl"]},
+						{claim: "typ", values: ["ID"]},
+					]
 				}
 				requirePrefix: true
 				groupMapping: anyOf: Groups
@@ -437,8 +445,10 @@ _lua: """
 				instanceRef: Instance
 				// The plugin kubelogin listens on one of these ports.
 				redirectUris: ["http://localhost:8000", "http://localhost:18000"]
-				// The realm is in a database, which can be older than the cluster.
-				adopt: true
+				// The realm is in a database, which can be older than the cluster. The client stays there
+				// when this object goes, since a delete would wait for the Instance.
+				adopt:          true
+				deletionPolicy: "Orphan"
 			}
 		}
 		"security.holos.run/v1alpha1/ReferenceGrant": "\(Instance.namespace)/holos-authenticator": {

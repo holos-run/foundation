@@ -96,14 +96,14 @@ import (
 	// controller, which adds the people that name a group and takes them out again when they do not. It
 	// leaves alone somebody whom an administrator of the realm put in by hand.
 	//
-	// Leave a group here when its last member goes, since nothing empties a group that Git no longer has.
-	// Default: none
+	// A group that Git no longer has stays in the realm, without the people of Git. Default: none
 	groups?: [..._#GroupPath]
 
 	// controller lets the package holos-controller manage the groups, the clients and the people of the
 	// realm from objects in the cluster. The realm gets the client holos-controller, whose
 	// secret External Secrets makes, and the namespace keycloak the Instance default. Whoever reads
-	// that secret can take over every account of the realm. Default: false
+	// that secret can take over every account of the realm, an administrator's too. Take the groups
+	// away in a sync of its own before you turn this off. Default: false
 	controller?: bool
 }
 
@@ -420,8 +420,8 @@ _image: "quay.io/keycloak/keycloak:26.8.4@sha256:d6fa62cdbf02f731d58ecc23d26dc90
 				}
 			}
 
-			// The controller reads Secrets of its own namespace alone, so External Secrets copies this one,
-			// with an account that can read no other.
+			// The controller looks for its login in its own namespace alone, so External Secrets copies this
+			// one, with an account that can read no other.
 			"external-secrets.io/v1/ExternalSecret": "\(_controller.namespace)/\(_controller.secret)": {
 				apiVersion: "external-secrets.io/v1"
 				kind:       "ExternalSecret"

@@ -106,6 +106,7 @@ package holos_controller
 						}
 						topologySpreadConstraints: [{
 							labelSelector: matchLabels: "control-plane": "controller-manager"
+							matchLabelKeys:    ["pod-template-hash"]
 							maxSkew:           1
 							topologyKey:       "kubernetes.io/hostname"
 							whenUnsatisfiable: "DoNotSchedule"

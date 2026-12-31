@@ -36,7 +36,10 @@ scope() {
 if [[ -z $(scope groups) ]]; then
 	kcadm create client-scopes -r "$REALM" -f groups-scope.json
 fi
-kcadm update "default-default-client-scopes/$(scope groups)" -r "$REALM" -b '{}'
+# The server refuses to add a default a second time.
+if ! kcadm get default-default-client-scopes -r "$REALM" --fields name --format csv --noquotes | grep -qx groups; then
+	kcadm update "default-default-client-scopes/$(scope groups)" -r "$REALM" -b '{}'
+fi
 
 kcadm update users/profile -r "$REALM" -f user-profile.json
 

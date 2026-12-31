@@ -857,7 +857,10 @@ config: {
   or without.
 - **Take a person out of a group in `people`.** The controller takes out only the people that it put in, so
   it leaves alone somebody that an administrator put in by hand.
-- **Leave a group in `groups` when its last member goes.** Nothing empties a group that Git no longer has.
+- **A group that Git no longer has stays in the realm,** without the people that Git had in it. To turn
+  `controller` off, take the groups away first, in a sync of its own: the controller needs its login to empty them.
+- **The controller remembers its members in the cluster.** When a new cluster gets an old database, somebody who left
+  Git in between stays in the group. Look at the members once after such a move.
 - **The change is in the next token of the person.** A token that they have stays good until it expires,
   five minutes by default.
 
@@ -882,10 +885,13 @@ With `controller: true`, the package `keycloak` makes the `Instance` `default` i
 `keycloak`, which the other objects name, and the login of the controller. This needs the package
 `external-secrets`, which makes the secret and copies it into the namespace `holos-controller`.
 
-- **Whoever reads that secret can take over every account of the realm,** since the controller sets who
-  is in a group. It is in the two namespaces alone.
+- **Whoever reads that secret can take over every account of the realm.** It can give each one a new
+  password, an administrator's too. It is in the two namespaces alone.
+- **The controller itself can read and write every Secret of the cluster,** since it puts the secret of a
+  client next to the application. So whoever makes pods in `holos-controller` is an administrator of the cluster.
 - **An object in another namespace needs a `ReferenceGrant`** of `security.holos.run` in the namespace
-  `keycloak`.
+  `keycloak`. Give one for a `Client` only to a namespace that you trust with the realm, since `adopt` can
+  also take a client of somebody else.
 - **`adopt: true` lets an object take a client or a group that is there already.** The database can be older
   than the cluster, and then the objects of a new cluster need it.
 - **It talks to Keycloak over HTTPS alone,** at the address of the gateway. A cluster whose issuer is private,
@@ -940,6 +946,10 @@ asks the authenticator, which checks the token. Then the API server gets the req
   become each owner, so whoever reads Secrets or makes pods in the namespace `holos-authenticator` is an owner too.
 - **A request that brings an impersonation of its own is refused,** so `kubectl --as` does not work here.
 - **Keep another way into the cluster,** such as the account of the cloud, for when Keycloak or a gateway is away.
+- **It takes only the ID token that `kubectl` got,** and no token of another client of the realm.
+- **On a new cluster, the authenticator can answer 403 for some minutes after Keycloak starts.** It asks for the keys
+  of the realm less and less often until it gets them, at most every 17 minutes. `kubectl get backends -n
+  holos-authenticator` says whether it has them. To ask at once, restart its `Deployment`.
 - **With a private issuer, set `trustBundle`** to a `ConfigMap` with its authority, or the authenticator
   does not reach the realm. The pods read it when they start.
 

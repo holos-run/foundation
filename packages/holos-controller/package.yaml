@@ -64,7 +64,8 @@ patches:
       spec:
         template:
           spec:
-            # With more than one replica, each is on a node of its own.
+            # With more than one replica, each is on a node of its own. The pods of an older revision
+            # don't count, or a rollout could wait for one more node.
             topologySpreadConstraints:
               - maxSkew: 1
                 topologyKey: kubernetes.io/hostname
@@ -72,6 +73,7 @@ patches:
                 labelSelector:
                   matchLabels:
                     control-plane: controller-manager
+                matchLabelKeys: [pod-template-hash]
             containers:
               - name: manager
                 $patch: merge
