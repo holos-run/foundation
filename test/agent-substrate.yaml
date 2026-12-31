@@ -1,0 +1,51 @@
+# What the package agent-substrate needs on a test cluster. The database takes TLS alone, and the user
+# substrate owns one database, with as few connections as a small server gives.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: db
+  namespace: test
+data:
+  init.sh: |
+    psql --set=ON_ERROR_STOP=1 --set=password="$SUBSTRATE_PASSWORD" <<'END'
+    CREATE ROLE substrate LOGIN PASSWORD :'password' CONNECTION LIMIT 15;
+    CREATE DATABASE substrate OWNER substrate;
+    END
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: db
+  namespace: test
+spec:
+  selector: {app: db}
+  ports: [{port: 5432}]
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: db
+  namespace: test
+  labels: {app: db}
+spec:
+  securityContext: {fsGroup: 999}
+  containers:
+    - name: postgres
+      image: public.ecr.aws/docker/library/postgres:18@sha256:6ffe8a1f493d046f17c6ba72238347d9b9c63bf90d1dd385ecee394942eaf8bc
+      args: ["-c", "ssl=on", "-c", "ssl_cert_file=/tls/tls.crt", "-c", "ssl_key_file=/tls/tls.key"]
+      env:
+        - name: POSTGRES_PASSWORD
+          valueFrom: {secretKeyRef: {name: db, key: admin}}
+        - name: SUBSTRATE_PASSWORD
+          valueFrom: {secretKeyRef: {name: db, key: password}}
+      readinessProbe:
+        exec: {command: ["psql", "--host=127.0.0.1", "--username=postgres", "--command=SELECT 1", "substrate"]}
+        periodSeconds: 2
+      volumeMounts:
+        - {name: tls, mountPath: /tls}
+        - {name: init, mountPath: /docker-entrypoint-initdb.d}
+  volumes:
+    - name: tls
+      secret: {secretName: db, defaultMode: 0440}
+    - name: init
+      configMap: {name: db}

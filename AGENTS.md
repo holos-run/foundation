@@ -18,6 +18,8 @@ package is and how a release is signed.
   wrote. A release in `v0` may break a site: see the rule below.
 - `packages/cluster-ca/`, `packages/argo-cd-apps/`, `packages/ingress-gateway/`, `packages/keycloak/`: packages that a person wrote. Each imports
   the shared module in its `component.cue`.
+- `packages/agent-substrate/`: a person wrote it too. `upstream.sh` in it takes the manifests of upstream from
+  our fork. Don't edit the files in its `upstream/` and `crds/`.
 - `packages/network-cilium/resources/`: the component `cilium-resources`, which a
   person wrote. It is a part of the module `network-cilium`, and imports the shared module too.
 - `packages/network-cilium/`, `network-istio/`, `foundation-shoal/`: the

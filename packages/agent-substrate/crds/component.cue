@@ -1,0 +1,13 @@
+package crds
+
+import "packages.holos.run/shape"
+
+#Component: {
+	shape.#Component
+	config: #Config
+	parts: {name: _name, #Schema: #Config, resources: _resources}
+
+	_config: config
+	_name:   string
+	_resources: [string]: [string]: {...}
+}
