@@ -1,0 +1,6 @@
+The Holos foundation
+Copyright 2026 Holos Distributes, Inc.
+
+Holos made this package from oci://registry.k8s.io/kro/charts/kro:0.10.0
+and changed it. The license of that file is in upstream/LICENSE.
+Its notice is in upstream/NOTICE.

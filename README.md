@@ -47,7 +47,7 @@ A required parameter has no default, since only the site knows the value. Withou
 it, the render stops and names it. Cilium's `k8sServiceHost` is one.
 
 A package has one component, except `cert-manager`, `trust-manager`, `external-secrets`,
-`argo-cd`, `cloudnative-pg`, `keycloak-operator`, `holos-controller`, `holos-authenticator` and
+`argo-cd`, `cloudnative-pg`, `keycloak-operator`, `holos-controller`, `holos-authenticator`, `kro` and
 `aws-load-balancer-controller`. Their CRDs are a component of their own, so that a site can deploy them first. All have the same
 fields:
 
@@ -1050,6 +1050,36 @@ components: "rustfs": rustfs.#Component & {
 - The web console is off. `config: values: config: rustfs: console_enable: "true"` turns it on, on
   port 9001.
 
+### Kinds of your own
+
+`kro` has [KRO](https://kro.run), the Kube Resource Orchestrator. A `ResourceGraphDefinition` names a kind and
+the objects that KRO makes for each instance of it. Its CRDs are a component of their own:
+
+```cue
+import (
+	"packages.holos.run/kro"
+	"packages.holos.run/kro/crds"
+)
+
+components: "kro-crds": crds.#Component & {
+	annotations: "argocd.argoproj.io/sync-options": "Prune=false,Delete=false"
+}
+components: "kro": kro.#Component
+```
+
+- **KRO starts with no right to make your objects.** Upstream's default lets it do everything on the cluster. Here
+  it can write a `ConfigMap`, a `CustomResourceDefinition` and its own kinds. For anything else, a
+  definition needs a `ClusterRole` with the label `rbac.kro.run/aggregate-to-controller: "true"`. It gives
+  `get`, `list`, `watch`, `create`, `update`, `patch` and `delete` on each kind that the definition makes, and
+  `get`, `list`, `watch`, `update` and `patch` on the new kind and its `status`. These rights hold in every
+  namespace, and for reading `Secrets` too.
+- **Only Argo CD writes a definition,** since KRO makes what it says with rights that a person does not have. The
+  policy `kro-definition-guard` names the account of the package `argo-cd`, and refuses an administrator too.
+- **KRO makes, changes and deletes only the objects of an instance,** and only the CRDs that it made. The policy
+  `kro-write-guard` goes by the label that KRO gives them. It lets a definition take over an object that exists,
+  so a definition with more rights needs a narrower policy of its own.
+- **KRO keeps the CRD of a definition that goes away,** and so the instances of the kind.
+
 ### A cluster that follows a Git repository
 
 `argo-cd` has [Argo CD](https://argo-cd.readthedocs.io), and `argo-cd-apps` tells it what to apply:
@@ -1211,6 +1241,9 @@ don't ship it. [`convert/spec.go`](convert/spec.go) describes every field, and
 go run ./cmd/holospkg convert -package packages/coredns -version 1.48.2 -sha256 7543caa3d30ef91660bf4373384ef657e09fdb42133d4163b0792613c808a464
 ```
 
+For a chart in a registry, the URL is `oci://<registry>/<repository>:{version}` and the digest is that of the
+chart's archive, as in [`packages/kro/package.yaml`](packages/kro/package.yaml).
+
 A manifest that upstream publishes in several files has the others in `upstream: files`, each with its
 own digest. One for `kubectl apply -n` names no namespace, so `namespace` says where its objects go.
 [`packages/keycloak-operator/package.yaml`](packages/keycloak-operator/package.yaml) has both.
@@ -1326,6 +1359,9 @@ role of their group. Then it tries to get in without one, lets a server act as a
 
 [`test/cilium.sh`](test/cilium.sh) does it for the option `clusterPool` of `cilium`, on a cluster whose
 control plane gives no Node a range. Two pods on two nodes ask each other.
+
+[`test/kro.sh`](test/kro.sh) does it for `kro`. A definition makes a kind and an instance makes its objects.
+Then it tries to write as KRO what KRO may not write.
 
 [`test/webhooks.sh`](test/webhooks.sh) does it for the [webhooks behind a URL](#webhooks-behind-a-url). The
 cluster starts while no webhook answers. Then the API server calls each one through a proxy outside the

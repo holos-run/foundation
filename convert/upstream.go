@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -13,6 +14,10 @@ import (
 	"strings"
 	"time"
 
+	"cuelabs.dev/go/oci/ociregistry"
+	"cuelabs.dev/go/oci/ociregistry/ociauth"
+	"cuelabs.dev/go/oci/ociregistry/ociclient"
+	"cuelabs.dev/go/oci/ociregistry/ociref"
 	"helm.sh/helm/v4/pkg/action"
 	"helm.sh/helm/v4/pkg/chart/common"
 	"helm.sh/helm/v4/pkg/chart/v2/loader"
@@ -24,23 +29,21 @@ import (
 const maxUpstream = 64 << 20
 
 // fetch downloads an upstream file and refuses one that does not have the
-// digest that the package names.
+// digest that the package names. The URL starts with https://, or with oci:// for a
+// chart in a registry.
 func fetch(ctx context.Context, url, digest string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	open := openURL
+	if strings.HasPrefix(url, "oci://") {
+		open = openChart
+	}
+	r, err := open(ctx, url)
 	if err != nil {
 		return nil, err
 	}
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("get %s: %s", url, resp.Status)
-	}
-	b, err := io.ReadAll(io.LimitReader(resp.Body, maxUpstream+1))
+	defer r.Close()
+	b, err := io.ReadAll(io.LimitReader(r, maxUpstream+1))
 	if err != nil {
 		return nil, fmt.Errorf("get %s: %w", url, err)
 	}
@@ -55,6 +58,56 @@ func fetch(ctx context.Context, url, digest string) ([]byte, error) {
 		return nil, fmt.Errorf("%s has SHA-256 %s, want %s", url, got, digest)
 	}
 	return b, nil
+}
+
+func openURL(ctx context.Context, url string) (io.ReadCloser, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode != http.StatusOK {
+		resp.Body.Close()
+		return nil, fmt.Errorf("get %s: %s", url, resp.Status)
+	}
+	return resp.Body, nil
+}
+
+// openChart opens the archive of a Helm chart, oci://<registry>/<repository>:<version>.
+func openChart(ctx context.Context, url string) (io.ReadCloser, error) {
+	ref, err := parseImage(strings.TrimPrefix(url, "oci://"))
+	if err != nil {
+		return nil, err
+	}
+	registry, err := ociclient.New(ref.Host, &ociclient.Options{Transport: ociauth.NewStdTransport(ociauth.StdTransportParams{})})
+	if err != nil {
+		return nil, err
+	}
+	return chartArchive(ctx, registry, url, ref)
+}
+
+func chartArchive(ctx context.Context, registry ociregistry.Interface, url string, ref ociref.Reference) (io.ReadCloser, error) {
+	r, err := registry.GetTag(ctx, ref.Repository, ref.Tag)
+	if err != nil {
+		return nil, fmt.Errorf("get %s: %w", url, err)
+	}
+	defer r.Close()
+	var manifest struct {
+		Layers []ociregistry.Descriptor `json:"layers"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r, maxUpstream)).Decode(&manifest); err != nil {
+		return nil, fmt.Errorf("get %s: %w", url, err)
+	}
+	for _, l := range manifest.Layers {
+		// A chart can have a second layer, with its signature.
+		if l.MediaType == "application/vnd.cncf.helm.chart.content.v1.tar+gzip" {
+			return registry.GetBlob(ctx, ref.Repository, l.Digest)
+		}
+	}
+	return nil, fmt.Errorf("%s is no Helm chart", url)
 }
 
 // fetch downloads the upstream file, with the other files of a plain manifest behind it.
