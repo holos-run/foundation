@@ -1,0 +1,81 @@
+# The database of Keycloak, the certificate authority as a Bundle, and two clients in the mesh that ask
+# the authenticator.
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: keycloak-db
+  namespace: keycloak
+spec:
+  instances: 1
+  storage:
+    size: 1Gi
+---
+apiVersion: trust.cert-manager.io/v1alpha1
+kind: Bundle
+metadata:
+  name: cluster-ca
+spec:
+  sources:
+    - secret:
+        name: cluster-ca
+        key: ca.crt
+  target:
+    configMap:
+      key: ca.crt
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: test
+  labels:
+    istio.io/dataplane-mode: ambient
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: stranger
+  namespace: test
+spec:
+  selector:
+    matchLabels:
+      app: stranger
+  template:
+    metadata:
+      labels:
+        app: stranger
+    spec:
+      terminationGracePeriodSeconds: 0
+      containers:
+        - name: curl
+          image: docker.io/curlimages/curl:8.11.1@sha256:c1fe1679c34d9784c1b0d1e5f62ac0a79fca01fb6377cdd33e90473c6f9f9a69
+          command: [sleep, infinity]
+---
+# The namespace comes with the package too, which adds the label for the gateway.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: holos-authenticator
+  labels:
+    istio.io/dataplane-mode: ambient
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: gateway
+  namespace: holos-authenticator
+spec:
+  selector:
+    matchLabels:
+      app: gateway
+  template:
+    metadata:
+      labels:
+        app: gateway
+    spec:
+      # The account of the gateway, which only the gateway has otherwise.
+      serviceAccountName: k8s-gateway
+      terminationGracePeriodSeconds: 0
+      containers:
+        - name: curl
+          image: docker.io/curlimages/curl:8.11.1@sha256:c1fe1679c34d9784c1b0d1e5f62ac0a79fca01fb6377cdd33e90473c6f9f9a69
+          command: [sleep, infinity]

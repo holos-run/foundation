@@ -47,7 +47,8 @@ A required parameter has no default, since only the site knows the value. Withou
 it, the render stops and names it. Cilium's `k8sServiceHost` is one.
 
 A package has one component, except `cert-manager`, `trust-manager`, `external-secrets`,
-`argo-cd`, `cloudnative-pg`, `keycloak-operator` and `aws-load-balancer-controller`. Their CRDs are a component of their own, so that a site can deploy them first. All have the same
+`argo-cd`, `cloudnative-pg`, `keycloak-operator`, `holos-controller`, `holos-authenticator` and
+`aws-load-balancer-controller`. Their CRDs are a component of their own, so that a site can deploy them first. All have the same
 fields:
 
 ```cue
@@ -325,7 +326,7 @@ image, name the whole of it in the annotation `sidecar.istio.io/proxyImage`.
 
 Some packages have options, which a site turns on with a bool, or with the values that only the
 site knows. An option sets several chart values that belong together, and it can change what no
-parameter can, such as the containers of a pod. All are off by default. Cilium has three, and `istio-cni` and `cert-manager` have one:
+parameter can, such as the containers of a pod. All are off by default. Cilium has three, `istiod` has two, and `istio-cni` and `cert-manager` have one:
 
 | Package | Option | What it is for |
 | --- | --- | --- |
@@ -334,6 +335,8 @@ parameter can, such as the containers of a pod. All are off by default. Cilium h
 | `cilium` | `l2Announcements` | a network that takes no routes from the cluster: Cilium answers ARP for the addresses of `LoadBalancer` Services |
 | `cert-manager` | `publicNameservers` | a cluster whose DNS answers names of a public zone itself, and issues certificates for them with a DNS challenge |
 | `istio-cni` | `gke` | Google Kubernetes Engine, which keeps CNI plugins in another directory, and needs a `ResourceQuota` in the namespace of `istio-cni` and `ztunnel` |
+| `istiod` | `authenticator` | [`kubectl` with a person's account](#kubectl-with-a-persons-account), and each other `AuthorizationPolicy` with the provider `holos-authenticator` |
+| `istiod` | `clusterCA` | a `RequestAuthentication` whose issuer has a certificate of the package `cluster-ca`. istiod does not start before the `ConfigMap` `cluster-ca` is in `istio-system`, so make the [`Bundle`](#certificate-authorities-for-every-namespace) first |
 
 ```cue
 import "packages.holos.run/cilium"
@@ -576,6 +579,15 @@ config: restricted: connectors: {
 It needs the address of the client, so the render stops without `proxyProtocol`, unless the `service`
 has the type `LoadBalancer` and `externalTrafficPolicy: "Local"`. With that policy the network has to
 send connections only to nodes that have a pod.
+
+**`passthrough` leaves the TLS to a Service behind the gateway,** which then has the certificate. A
+`TLSRoute` names that Service:
+
+```cue
+config: listeners: k8s: {hostname: "k8s.example.com", passthrough: true}
+```
+
+The gateway sees nothing of such a request, so `restricted` closes the listener to its `addresses`.
 
 **`webhooks` is for a control plane that can't reach the pods,** such as the one of Amazon EKS with
 Cilium's overlay. The gateway is then the way to the [webhooks behind a URL](#webhooks-behind-a-url). It
@@ -830,6 +842,143 @@ It asks first for the secret of the client `admin`, which is `client-id` in `key
 administrator does the same for others at `https://login.example.com/admin/default/console/`, under
 Users, Credentials.
 
+**Groups come from Git too,** through the [Holos controller](#groups-and-clients-of-the-realm):
+
+```cue
+config: {
+	controller: true
+	groups: ["platform/owners", "platform/viewers"]
+	people: ada: groups: ["platform/owners"]
+}
+```
+
+- **A token has the groups of a person** in the claim `groups`, each with its full path, such as
+  `/platform/owners`. The realm has that claim for every client that is made after it, with `controller`
+  or without.
+- **Take a person out of a group in `people`.** The controller takes out only the people that it put in, so
+  it leaves alone somebody that an administrator put in by hand.
+- **Leave a group in `groups` when its last member goes.** Nothing empties a group that Git no longer has.
+- **The change is in the next token of the person.** A token that they have stays good until it expires,
+  five minutes by default.
+
+### Groups and clients of the realm
+
+`holos-controller` has the [Holos controller](https://github.com/holos-run/controller), which keeps the
+groups, clients and accounts of a Keycloak realm as objects in the cluster say. Its CRDs are a component of their own:
+
+```cue
+import (
+	controller_crds "packages.holos.run/holos-controller/crds"
+	"packages.holos.run/holos-controller:holos_controller"
+)
+
+components: "holos-controller-crds": controller_crds.#Component & {
+	annotations: "argocd.argoproj.io/sync-options": "Prune=false,Delete=false"
+}
+components: "holos-controller": holos_controller.#Component
+```
+
+With `controller: true`, the package `keycloak` makes the `Instance` `default` in the namespace
+`keycloak`, which the other objects name, and the login of the controller. This needs the package
+`external-secrets`, which makes the secret and copies it into the namespace `holos-controller`.
+
+- **Whoever reads that secret can take over every account of the realm,** since the controller sets who
+  is in a group. It is in the two namespaces alone.
+- **An object in another namespace needs a `ReferenceGrant`** of `security.holos.run` in the namespace
+  `keycloak`.
+- **`adopt: true` lets an object take a client or a group that is there already.** The database can be older
+  than the cluster, and then the objects of a new cluster need it.
+- **It talks to Keycloak over HTTPS alone,** at the address of the gateway. A cluster whose issuer is private,
+  such as `cluster-ca`, needs the authority in the pod. This patch is in
+  [`test/holos-controller-ca.yaml`](test/holos-controller-ca.yaml).
+
+### `kubectl` with a person's account
+
+`holos-authenticator` lets people use `kubectl` with their account in Keycloak, and gives each group a
+role. It is for a cluster whose API server takes no OpenID Connect settings, such as one of Google
+Kubernetes Engine. It needs `gateway-api`, `cert-manager`, `keycloak` with `controller: true`,
+`istiod` with the option `authenticator`, `istio-cni` and `ztunnel`, and a listener of
+`ingress-gateway` with `passthrough`:
+
+```cue
+import (
+	authenticator_crds "packages.holos.run/holos-authenticator/crds"
+	"packages.holos.run/holos-authenticator:holos_authenticator"
+)
+
+components: "holos-authenticator-crds": authenticator_crds.#Component & {
+	annotations: "argocd.argoproj.io/sync-options": "Prune=false,Delete=false"
+}
+components: "holos-authenticator": holos_authenticator.#Component & {
+	config: {
+		hostname: "k8s.example.com"
+		issuer:   "https://login.example.com/realms/default"
+		users: ["ada@example.com"]
+		groups: {
+			"/platform/owners":  "cluster-admin"
+			"/platform/viewers": "view"
+		}
+		gateway: {name: "ingress", namespace: "istio-ingress"}
+		replicas: 2
+	}
+}
+```
+
+A request goes through the ingress gateway, which sees only the name in TLS, to a gateway of this package. That one
+asks the authenticator, which checks the token. Then the API server gets the request as an impersonation:
+
+| The token says | The API server sees |
+| --- | --- |
+| the email `ada@example.com` | the user `oidc:ada@example.com` |
+| the group `/platform/owners` | the group `oidc:/platform/owners` |
+
+- **`groups` binds each group to a `ClusterRole`** on the whole cluster. The API server sees no other group
+  of a person, unless a `GroupGrant` of `authenticator.holos.run` adds it. The impersonation of
+  that group also needs a rule for the `ServiceAccount` `holos-authenticator-impersonator`.
+- **Nobody becomes a user or a group that the config does not name.** The account behind the gateway has a
+  rule with the names alone, so not even its token gives somebody `system:masters`. But it can
+  become each owner, so whoever reads Secrets or makes pods in the namespace `holos-authenticator` is an owner too.
+- **A request that brings an impersonation of its own is refused,** so `kubectl --as` does not work here.
+- **Keep another way into the cluster,** such as the account of the cloud, for when Keycloak or a gateway is away.
+- **With a private issuer, set `trustBundle`** to a `ConfigMap` with its authority, or the authenticator
+  does not reach the realm. The pods read it when they start.
+
+A person installs [kubelogin](https://github.com/int128/kubelogin), and has this in the kubeconfig. The
+file has no secret, so everybody can have the same one:
+
+```yaml
+apiVersion: v1
+kind: Config
+clusters:
+  - name: example
+    cluster:
+      server: https://k8s.example.com
+      certificate-authority-data: <the certificate authority of issuerRef, in base64>
+users:
+  - name: example
+    user:
+      exec:
+        apiVersion: client.authentication.k8s.io/v1
+        interactiveMode: IfAvailable
+        command: kubectl
+        args:
+          - oidc-login
+          - get-token
+          - --oidc-issuer-url=https://login.example.com/realms/default
+          - --oidc-client-id=kubectl
+          - --oidc-extra-scope=email
+contexts:
+  - name: example
+    context:
+      cluster: example
+      user: example
+current-context: example
+```
+
+`kubectl auth whoami` then opens the browser, and prints the user and the groups. The browser has to
+reach `localhost:8000` or `localhost:18000` where `kubectl` runs. On another machine, `ssh -L
+8000:localhost:8000` does that.
+
 ### Object storage
 
 `rustfs` has [RustFS](https://rustfs.com), which keeps objects in buckets behind the S3 API. It
@@ -1062,7 +1211,7 @@ Neither an option nor a parameter can remove a container that the chart always h
 [`packages/ceph-csi-rbd/package.yaml`](packages/ceph-csi-rbd/package.yaml) does. To add fields to one
 item of a list, it takes `{name: <name>, $patch: merge, ...}`, as
 [`packages/aws-load-balancer-controller/package.yaml`](packages/aws-load-balancer-controller/package.yaml)
-does. These `patches` take
+does. `{version}` stands for the upstream version, such as in the tag of an image. These `patches` take
 the [full keys](#select-an-object) alone, and no pattern. When upstream moves an object to a new API
 version, the conversion stops and names the new key.
 
@@ -1102,7 +1251,8 @@ between them.
 
 `packages/cluster-ca` has no upstream, and a person wrote it. `check` only renders
 it. The same holds for `packages/network-cilium/resources`, which is a part of
-`network-cilium` and has no module of its own. Such a package that has a required parameter also needs an `#Example`, a config
+`network-cilium` and has no module of its own. `ingress-gateway`, `keycloak` and
+`holos-authenticator` are also by hand. Such a package that has a required parameter also needs an `#Example`, a config
 that renders.
 
 `check` also refuses any package, a meta-package included, that does not write
@@ -1128,6 +1278,10 @@ header, in about three minutes.
 
 [`test/keycloak.sh`](test/keycloak.sh) does it for `keycloak-operator` and `keycloak`, with a database of
 `cloudnative-pg`. It signs a person in, loses a server, and changes the list of people.
+
+[`test/holos-authenticator.sh`](test/holos-authenticator.sh) does it for `holos-controller`,
+`holos-authenticator` and the options of `istiod`. People sign in as in a browser and use `kubectl`, with the
+role of their group. Then it tries to get in without one, loses a replica of each part, and moves people to other groups in Git.
 
 [`test/cilium.sh`](test/cilium.sh) does it for the option `clusterPool` of `cilium`, on a cluster whose
 control plane gives no Node a range. Two pods on two nodes ask each other.
