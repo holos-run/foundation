@@ -1143,6 +1143,17 @@ components: "agent-substrate": agent_substrate.#Component & {
   identity of every pod. Let nobody else make a pod or read a Secret there.
 - **After you change a password or a key in a Secret, restart the pods of `ate-system`.** They read it at
   their start.
+- **Put every actor to sleep before you turn off the cluster or its nodes.** Set `suspender: true`, which adds a
+  Deployment without a pod. Argo CD may not put the replicas back meanwhile, so stop it first. The first command stops
+  the way in, so that no request wakes an actor again. The third returns when the bucket has each actor:
+
+  ```shell
+  kubectl -n ate-system scale deployment atenet-router --replicas=0
+  kubectl -n ate-system scale deployment ate-suspender --replicas=1
+  kubectl -n ate-system rollout status deployment ate-suspender --timeout=10m
+  ```
+
+  When it does not become ready, its log names what is still awake. An actor that crashed does not hold it up.
 - **It leaves out** the sandboxes with a virtual machine, and the provider that gives an actor the Secrets of
   Kubernetes.
 

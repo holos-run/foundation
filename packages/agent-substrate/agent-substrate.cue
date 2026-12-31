@@ -108,6 +108,12 @@ import (
 	// So whoever can make a token or a pod in ate-system is an owner too.
 	owners?: [_#Owner, ..._#Owner]
 
+	// suspender adds the Deployment ate-system/ate-suspender with no pod. Scale it to one before you turn off
+	// the cluster or its nodes: it puts each actor to sleep that is awake, and is ready when the bucket has
+	// them all. Stop the router first, so that no request wakes one again. It is one more owner, and Argo CD
+	// or somebody else has to take its pod away again. Default: false
+	suspender?: bool
+
 	// imageCredentials is the credential provider of the kubelet, with which the nodes also pull the
 	// images of the actors. It opens the registry of the cloud, as the ServiceAccount ate-system/atelet
 	// and not as the node. Both are paths on the node. On GKE, config is
@@ -196,7 +202,11 @@ _workersNamespace: "ate-workers"
 	let Connection = "postgresql://\(DB.host):\([if DB.port != _|_ {DB.port}, 5432][0])/\([if DB.name != _|_ {DB.name}, "substrate"][0])?sslmode=verify-full&sslrootcert=/run/postgres-server-ca/server-ca.pem"
 	let User = {valueFrom: secretKeyRef: {name: DB.secret, key: "username"}}
 
-	let Owners = [if _config.owners != _|_ {_config.owners}, ["system:serviceaccount:ate-system:ate-client"]][0]
+	let Suspender = [if _config.suspender != _|_ {_config.suspender}, false][0]
+	let Owners = list.Concat([
+		[if _config.owners != _|_ {_config.owners}, ["system:serviceaccount:ate-system:ate-client"]][0],
+		[if Suspender {_suspenderOwner}],
+	])
 	let Callers = list.Concat([
 		// The identity that kubectl ate proxy gives itself. That takes the right to make a
 		// PodCertificateRequest in ate-system, which is worth as much as the right to all of Substrate.
@@ -320,6 +330,8 @@ _workersNamespace: "ate-workers"
 				data: Data
 			}
 		}
+
+		if Suspender {_suspender}
 
 		if len(_config.workerPools) > 0 {
 			"v1/Namespace": (_workersNamespace): {
@@ -464,4 +476,5 @@ _#Pods: {
 		limits: memory:             "4Gi"
 	}
 	callers: ["spiffe://cluster.local/ns/actors/sa/actors-server"]
+	suspender: true
 }
