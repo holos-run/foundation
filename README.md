@@ -1108,8 +1108,9 @@ components: "agent-substrate": agent_substrate.#Component & {
   go run ./cmd/ate-setup create egress-mitm-ca-pool
   ```
 
-  The certificates in them are good for one year. Argo CD does not know the Secrets, and deletes neither
-  of their namespaces.
+  Argo CD does not know the Secrets, and deletes neither of their namespaces. **The certificates in them
+  are good for one year,** and then the parts of Substrate trust each other no more. Nothing renews them:
+  upstream has no command for it yet, and we have not tried a way.
 - **The database has the list of the actors, and the bucket has what is in them.** Each is worth nothing
   without the other, so keep both, and clean up neither by age. The user of the database has to own it.
   Substrate makes the schema `substrate` in it.
@@ -1119,20 +1120,29 @@ components: "agent-substrate": agent_substrate.#Component & {
   the Google service account. Its name in IAM is
   `principal://iam.googleapis.com/projects/<number>/locations/global/workloadIdentityPools/<project>.svc.id.goog/subject/ns/ate-system/sa/ate-api-server`.
   A node gets a token for one actor at a time, and has no right to the bucket itself.
+- **With `imageCredentials`, the nodes pull the images of the actors as `ate-system/atelet`,** and not with
+  the rights of the node. On Google Cloud, give that ServiceAccount the role Artifact Registry Reader on each
+  repository with such images. Nobody needs it for an image that is public.
 - **With `s3`, the bucket is in a store such as `rustfs`:** `storage: s3: {bucket: "substrate", endpoint:
   "http://rustfs-svc.rustfs.svc:9000", secret: "rustfs-substrate"}`. Every node has the keys of the
   Secret, so make a user that can open this bucket alone. The site makes the bucket too.
-- **An actor that is awake is on its node alone.** When the node is lost, it crashes. It can go back to what
-  the bucket has, with `kubectl ate revert actor`, and loses what came after. When a node is drained, whoever
-  runs the actors has 30 minutes to put them to sleep. So nodes that can go at any time, such as Spot, are for actors that sleep
-  soon after each use.
+- **An actor that is awake is on its node alone.** When the node is lost, the actor crashes. It stays so until
+  `kubectl ate revert actor <name> -a <atespace>` takes it back to what the bucket has. What came after is
+  lost. When a node is drained, the main process of the actor gets a SIGTERM. If it goes on, whoever runs the
+  actors has 30 minutes to put it to sleep with `--mode=sync`. So nodes that can go at any time, such as Spot,
+  are for actors that sleep soon after each use.
+- **A node that vanishes without a word is in the list for about a minute more.** An actor that somebody wakes
+  in that time can get a worker there, and crashes. `revert` helps here too, and nothing is lost.
 - **An actor that just fell asleep is on its node alone too,** until `uploadDelay` is over and the bucket
   has it. `kubectl ate suspend actor <name> -a <atespace> --mode=sync` waits for the bucket.
 - **Substrate has rights of its own.** Who may do what is in its database and not in Kubernetes. The `owners` may do
-  everything. `callers` are the only programs that reach an actor. A pod reaches the API only from a
+  everything. `callers` are the only programs that reach an actor, apart from `kubectl ate proxy`. A pod reaches the API only from a
   namespace with the label `ate.dev/api-access: "true"`.
-- **The namespaces `ate-system` and `ate-workers` are privileged,** since the workers make the sandboxes. Let
-  nobody else make a pod there.
+- **Its three namespaces are for administrators alone.** The pods of `ate-system` and `ate-workers` are
+  privileged, since they make the sandboxes. `podcertificate-controller-system` has the keys that sign the
+  identity of every pod. Let nobody else make a pod or read a Secret there.
+- **After you change a password or a key in a Secret, restart the pods of `ate-system`.** They read it at
+  their start.
 - **It leaves out** the sandboxes with a virtual machine, and the provider that gives an actor the Secrets of
   Kubernetes.
 

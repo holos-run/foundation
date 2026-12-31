@@ -17,7 +17,7 @@ import (
 	"encoding/yaml"
 	"list"
 	"strings"
-	"time"
+	"struct"
 
 	"packages.holos.run/shape"
 )
@@ -38,7 +38,7 @@ import (
 	}
 
 	// storage is the bucket that keeps the actors that sleep. Set gcs or s3.
-	storage!: matchN(1, [{gcs!: _}, {s3!: _}])
+	storage!: struct.MinFields(1) & struct.MaxFields(1)
 	storage!: {
 		// gcs is a bucket of Cloud Storage. There is no key: the ServiceAccount
 		// ate-system/ate-api-server acts as the Google service account by Workload Identity, and gives
@@ -65,8 +65,8 @@ import (
 
 	// uploadDelay is how long the state of an actor that fell asleep is on its node alone. Whoever loses
 	// the node in that time loses the state. A short delay saves an actor that wakes and sleeps often
-	// each time. Default: "5m"
-	uploadDelay?: time.Duration
+	// each time. It is a number of seconds or minutes, from "1s" to "30m". Default: "5m"
+	uploadDelay?: =~"^([1-9]|[1-9][0-9]{1,2}|1[0-7][0-9]{2}|1800)s$" | =~"^([1-9]|[12][0-9]|30)m$"
 
 	// database is a PostgreSQL database that the user of the secret owns. The connection is always TLS.
 	database!: {
@@ -100,17 +100,18 @@ import (
 
 	// callers are the programs that may reach an actor, by the SPIFFE ID of their pod, such as
 	// "spiffe://cluster.local/ns/actors/sa/actors-server". `kubectl ate proxy` always can. Default: none
-	callers?: [...=~"^spiffe://"]
+	callers?: [...=~"^spiffe://cluster\\.local/ns/[-a-z0-9]+/sa/[-a-z0-9.]+$"]
 
 	// owners may do everything in Substrate. An owner is a ServiceAccount, such as
 	// "system:serviceaccount:actors:actors-server", or the SPIFFE ID of a pod.
 	// Default: ["system:serviceaccount:ate-system:ate-client"], for which `kubectl ate` makes a token.
 	// So whoever can make a token or a pod in ate-system is an owner too.
-	owners?: [string, ...string]
+	owners?: [_#Owner, ..._#Owner]
 
 	// imageCredentials is the credential provider of the kubelet, with which the nodes also pull the
-	// images of the actors. It opens the registry of the cloud. Both are paths on the node. On GKE,
-	// config is "/etc/srv/kubernetes/cri_auth_config.yaml" and binaries is "/home/kubernetes/bin".
+	// images of the actors. It opens the registry of the cloud, as the ServiceAccount ate-system/atelet
+	// and not as the node. Both are paths on the node. On GKE, config is
+	// "/etc/srv/kubernetes/cri_auth_config.yaml" and binaries is "/home/kubernetes/bin".
 	// Default: none, for images that everybody can pull
 	imageCredentials?: {config!: =~"^/", binaries!: =~"^/"}
 
@@ -136,6 +137,8 @@ import (
 		replicas?:   _|_
 	}
 }
+
+_#Owner: =~"^(system:serviceaccount:[-a-z0-9]+:[-a-z0-9.]+|spiffe://cluster\\.local/ns/[-a-z0-9]+/sa/[-a-z0-9.]+)$"
 
 _#Bucket: =~"^[a-z0-9][-a-z0-9._]*[a-z0-9]$"
 

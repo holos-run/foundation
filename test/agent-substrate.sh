@@ -183,6 +183,9 @@ for storage in "{}" "{$gcs, $s3}"; do
 	fi
 	[[ $out == storage:* ]] || fail "not the storage stopped the render: $out"
 done
+if render agent-substrate "$(config "{$s3, s3: regoin: \"eu\"}")" >/dev/null 2>&1; then
+	fail "the package renders with a storage option that does not exist"
+fi
 render agent-substrate/crds | apply agent-substrate/crds
 render agent-substrate "$(config "{$s3}")" | apply agent-substrate
 kubectl create secret generic substrate-db --namespace ate-system --from-literal username=substrate \
@@ -235,11 +238,27 @@ node=$(kubectl ate get actor word --atespace test --output json | jq --raw-outpu
 [[ -n $node ]] || fail "nobody knows on which node the actor slept"
 docker rm --force "$node" >/dev/null
 kubectl delete node "$node"
+# Until Substrate knows that the worker there is gone, it can give it the actor.
+worker_is_gone() {
+	kubectl ate get workers --output json | tee "$tmp/workers.log" | jq --exit-status --arg node "$node" '
+		[.workers[]? | select(.nodeName == $node)] | length == 0'
+}
+retry 150 worker_is_gone || fail "Substrate keeps the worker of the lost node"
 step "the node $node is gone"
 retry 120 word || fail "the actor does not wake without its node"
 after=$(word)
 [[ $after == "$before" ]] || fail "the actor has '$after', and had '$before'"
 [[ $(actor) != *" $node "* ]] || fail "the actor is on the node that is gone"
 step "the actor woke on another node, with its word and its memory"
+
+# An actor that is awake when its worker goes away crashes, and goes back to what the bucket has.
+word lost >/dev/null
+kubectl delete pod --namespace ate-workers --all --force --grace-period 0
+retry 90 actor_is "ACTOR_STATE_CRASHED *" || fail "the actor without a worker did not crash"
+kubectl ate revert actor word --atespace test
+retry 120 word || fail "the actor does not wake after its revert"
+after=$(word)
+[[ $after == "$before" ]] || fail "the actor has '$after' after its revert, and had '$before'"
+step "an actor crashed with its worker, and went back to what the bucket has"
 
 step "PASS"
