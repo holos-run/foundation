@@ -74,15 +74,15 @@ import (
 	}
 
 	// people have an account in the realm, by username. The package sets no password. To take a person
-	// away, set enabled to false: an account that Git no longer has stays as it is.
+	// away, set disabled to true: an account that Git no longer has stays as it is.
 	people: [=~"^[a-z0-9][a-z0-9._-]{2,62}$"]: {
 		// The email counts as verified, and only an administrator can change it.
 		email!: =~"^[^@\\s]+@[^@\\s]+$"
 		// Keycloak asks for a name that is not here when the person first signs in, and keeps it.
-		firstName?: string
-		lastName?:  string
-		// Default: true
-		enabled?: bool
+		givenName?:  string
+		familyName?: string
+		// disabled stops the person from signing in. Default: false
+		disabled?: bool
 		// admin lets the person administer the realm, all accounts included. Default: false
 		admin?: bool
 	}
@@ -260,9 +260,9 @@ _image: "quay.io/keycloak/keycloak:26.8.4@sha256:d6fa62cdbf02f731d58ecc23d26dc90
 						username:      Name
 						email:         P.email
 						emailVerified: true
-						if P.firstName != _|_ {firstName: P.firstName}
-						if P.lastName != _|_ {lastName: P.lastName}
-						enabled: [if P.enabled != _|_ {P.enabled}, true][0]
+						if P.givenName != _|_ {firstName: P.givenName}
+						if P.familyName != _|_ {lastName: P.familyName}
+						enabled: [if P.disabled != _|_ {!P.disabled}, true][0]
 					})
 				}
 			}
@@ -344,9 +344,9 @@ _image: "quay.io/keycloak/keycloak:26.8.4@sha256:d6fa62cdbf02f731d58ecc23d26dc90
 	adminSecret: "keycloak-admin"
 	realm: settings: displayName: "Example"
 	people: ada: {
-		email:     "ada@example.com"
-		firstName: "Ada"
-		lastName:  "Lovelace"
-		admin:     true
+		email:      "ada@example.com"
+		givenName:  "Ada"
+		familyName: "Lovelace"
+		admin:      true
 	}
 }
