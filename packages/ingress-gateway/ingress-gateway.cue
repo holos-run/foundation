@@ -2,11 +2,13 @@
 // istio-ingress, with the certificates of its names, and rules for what some clients reach.
 // istiod makes the Deployment, the Service ingress-istio and the ServiceAccount ingress-gateway.
 //
-// It needs the packages gateway-api, istiod and cert-manager.
+// It needs the packages gateway-api, istiod and cert-manager. With webhooks, it also has a way
+// for the calls of the API server to the webhooks of the cluster.
 package ingress_gateway
 
 import (
 	"encoding/yaml"
+	"list"
 	"net"
 	"strings"
 )
@@ -31,15 +33,37 @@ import (
 	// replicas is the number of pods. Default: 1
 	replicas?: int & >=0
 
-	// service is the Service ingress-istio, which has port 443.
+	// service is the Service ingress-istio, which has port 443. With webhooks, a LoadBalancer is
+	// the Service ingress-public.
 	service: {
-		// With LoadBalancer, the cluster gives it an address outside. Default: "ClusterIP"
+		// With LoadBalancer, the cluster gives it an address outside. The other fields are for
+		// that type. Default: "ClusterIP"
 		type?: "ClusterIP" | "LoadBalancer"
-		// address is the one that a LoadBalancer asks for.
-		address?: net.IP & string
-		// Local keeps the address of the client, and needs a network that sends connections only
-		// to nodes with a pod.
-		externalTrafficPolicy?: "Cluster" | "Local"
+		_#LoadBalancer
+	}
+
+	// webhooks lets the gateway take the calls of a control plane that can't reach the pods, such
+	// as that of Amazon EKS. It opens port 9443, which sends each connection to a webhook by the
+	// name in TLS. TLS ends at the webhook. Without it, there is no such port.
+	//
+	// The gateway then has a Service of type LoadBalancer for each port, so that nobody reaches a
+	// webhook at the address for port 443: ingress-public, when service has that type, and
+	// ingress-webhooks. ingress-istio is a ClusterIP with both ports.
+	webhooks?: {
+		// servers has the Services of the webhooks. Each gets a TLSRoute of the same name in its
+		// namespace, and no other namespace can attach one.
+		servers!: [=~"^[a-z0-9]([-a-z0-9]*[a-z0-9])?$" & strings.MaxRunes(63)]: {
+			// hostname is the host in the URL of the webhook.
+			hostname!:  net.FQDN & !~"^[0-9.]+$"
+			namespace!: string
+			service!:   string
+			// Default: 443
+			port?: int & >0 & <65536
+		}
+		// service is the Service ingress-webhooks. Give it an address that only the control plane
+		// reaches, since a webhook does not ask who calls it. The default load balancer of a cloud
+		// can be on the internet, so set a class, annotations or an address.
+		service: _#LoadBalancer
 	}
 
 	// proxyProtocol opens a second port for a load balancer in front of the gateway, such as haproxy,
@@ -94,6 +118,20 @@ import (
 	}
 }
 
+// _#LoadBalancer has the settings of one load balancer.
+_#LoadBalancer: {
+	// address is the one that it asks for. Some clouds take it from an annotation alone.
+	address?: net.IP & string
+	// class names the controller that makes it. Default: the one of the cluster
+	class?: string & !=""
+	annotations?: {[string]: string}
+	// nodePort is the port on each node. Default: the cluster picks one
+	nodePort?: int & >0 & <65536
+	// Local keeps the address of the client, and needs a network that sends connections only
+	// to nodes with a pod.
+	externalTrafficPolicy?: "Cluster" | "Local"
+}
+
 _#CIDR: net.IPCIDR & string
 _#Path: =~"^/[^*]*\\*?$" | =~"^\\*[^*]+$"
 
@@ -104,6 +142,10 @@ _#Path: =~"^/[^*]*\\*?$" | =~"^\\*[^*]+$"
 	let Service = _config.service
 	let ServiceType = [if Service.type != _|_ {Service.type}, "ClusterIP"][0]
 	let Proxy = _config.proxyProtocol
+	let Webhooks = _config.webhooks
+
+	// With webhooks, ingress-istio has their port too, so it is not the way in from outside.
+	let IstioType = [if Webhooks != _|_ {"ClusterIP"}, ServiceType][0]
 	let ProxyPort = [if Proxy.port != _|_ {Proxy.port}, 8443][0]
 	let Issuer = [
 		if _config.issuerRef != _|_ && _config.letsEncrypt != _|_ {error("config: set issuerRef or letsEncrypt, and not both")},
@@ -122,6 +164,14 @@ _#Path: =~"^/[^*]*\\*?$" | =~"^\\*[^*]+$"
 		kind:  "Gateway"
 		name:  "ingress"
 	}
+
+	// What istiod's own Service takes from the settings, besides its type and its address.
+	let IstioService = {
+		if Service.annotations != _|_ {metadata: annotations: Service.annotations}
+		if Service.class != _|_ {spec: loadBalancerClass: Service.class}
+		if Service.externalTrafficPolicy != _|_ {spec: externalTrafficPolicy: Service.externalTrafficPolicy}
+		if Service.nodePort != _|_ {spec: ports: [{port: 443, nodePort: Service.nodePort}]}
+	}
 	let Pods = {"gateway.networking.k8s.io/gateway-name": "ingress"}
 
 	_resources: {
@@ -130,6 +180,11 @@ _#Path: =~"^/[^*]*\\*?$" | =~"^\\*[^*]+$"
 			apiVersion: "v1"
 			kind:       "Namespace"
 			metadata: name: "istio-ingress"
+			if Webhooks != _|_ {
+				// The way to cert-manager's webhook is this gateway. So a change of its certificates
+				// can't wait for that webhook.
+				metadata: labels: "cert-manager.io/disable-validation": "true"
+			}
 		}
 
 		"gateway.networking.k8s.io/v1/Gateway": "istio-ingress/ingress": {
@@ -140,12 +195,12 @@ _#Path: =~"^/[^*]*\\*?$" | =~"^\\*[^*]+$"
 				namespace: "istio-ingress"
 				annotations: {
 					"gateway.istio.io/service-account": "ingress-gateway"
-					"networking.istio.io/service-type": ServiceType
+					"networking.istio.io/service-type": IstioType
 				}
 			}
 			spec: {
 				gatewayClassName: "istio"
-				if Service.address != _|_ {
+				if Webhooks == _|_ if Service.address != _|_ {
 					addresses: [{type: "IPAddress", value: Service.address}]
 				}
 				infrastructure: parametersRef: {
@@ -172,6 +227,36 @@ _#Path: =~"^/[^*]*\\*?$" | =~"^\\*[^*]+$"
 							selector: matchLabels: [if L.namespaceLabels != _|_ {L.namespaceLabels}, {"holos.run/ingress": "platform"}][0]
 						}
 					},
+					if Webhooks != _|_ {
+						if _config.listeners.webhooks != _|_ {error("config: the listener webhooks is that of the setting webhooks: give yours another name")}
+						if len(Webhooks.servers) == 0 {error("config: webhooks.servers is empty")}
+
+						// Istio would send both names to one of them.
+						if !list.UniqueItems([for S in Webhooks.servers {S.hostname}]) {error("config: two of webhooks.servers have one hostname")}
+
+						// The default load balancer of a cloud can be on the internet.
+						if len([for K, _ in Webhooks.service if list.Contains(["address", "annotations", "class"], K) {K}]) == 0 {
+							error("config: webhooks.service needs a class, annotations or an address that keeps it inside")
+						}
+						if ServiceType != "LoadBalancer" if len([for K, _ in Service if K != "type" {K}]) > 0 {error("config: with webhooks, the settings of service need the type LoadBalancer")}
+						if Proxy != _|_ if ProxyPort == 9443 {error("config: port 9443 is for webhooks: give proxyProtocol another port")}
+						name:     "webhooks"
+						port:     9443
+						protocol: "TLS"
+						tls: mode: "Passthrough"
+						allowedRoutes: {
+							kinds: [{group: "gateway.networking.k8s.io", kind: "TLSRoute"}]
+							namespaces: {
+								from: "Selector"
+								// The API server sets this label, so nobody can take the name of another one.
+								selector: matchExpressions: [{
+									key:      "kubernetes.io/metadata.name"
+									operator: "In"
+									values: list.SortStrings([for N, _ in {for S in Webhooks.servers {(S.namespace): _}} {N}])
+								}]
+							}
+						}
+					},
 				]
 			}
 		}
@@ -193,8 +278,8 @@ _#Path: =~"^/[^*]*\\*?$" | =~"^\\*[^*]+$"
 					template: metadata: annotations: "proxy.istio.io/config": yaml.Marshal({terminationDrainDuration: "20s"})
 				}
 			})
-			if Service.externalTrafficPolicy != _|_ {
-				data: service: yaml.Marshal({spec: externalTrafficPolicy: Service.externalTrafficPolicy})
+			if Webhooks == _|_ if len(IstioService) > 0 {
+				data: service: yaml.Marshal(IstioService)
 			}
 		}
 
@@ -283,6 +368,61 @@ _#Path: =~"^/[^*]*\\*?$" | =~"^\\*[^*]+$"
 			}
 		}
 
+		if Webhooks != _|_ {
+			"v1/Service": {
+				for Name, B in {
+					if ServiceType == "LoadBalancer" {"ingress-public": {settings: Service, port: {name: "https", port: 443}}}
+					"ingress-webhooks": {settings: Webhooks.service, port: {name: "webhooks", port: 9443}}
+				} {
+					"istio-ingress/\(Name)": {
+						apiVersion: "v1"
+						kind:       "Service"
+						metadata: {
+							name:      Name
+							namespace: "istio-ingress"
+							if B.settings.annotations != _|_ {annotations: B.settings.annotations}
+						}
+						spec: {
+							type:     "LoadBalancer"
+							selector: Pods
+							ports: [{
+								B.port
+								if B.settings.nodePort != _|_ {nodePort: B.settings.nodePort}
+							}]
+							if B.settings.address != _|_ {loadBalancerIP: B.settings.address}
+							if B.settings.class != _|_ {loadBalancerClass: B.settings.class}
+							if B.settings.externalTrafficPolicy != _|_ {externalTrafficPolicy: B.settings.externalTrafficPolicy}
+						}
+					}
+				}
+			}
+
+			"gateway.networking.k8s.io/v1/TLSRoute": {
+				for Name, S in Webhooks.servers {
+					"\(S.namespace)/\(Name)": {
+						apiVersion: "gateway.networking.k8s.io/v1"
+						kind:       "TLSRoute"
+						metadata: {
+							name:      Name
+							namespace: S.namespace
+						}
+						spec: {
+							parentRefs: [{
+								name:        "ingress"
+								namespace:   "istio-ingress"
+								sectionName: "webhooks"
+							}]
+							hostnames: [S.hostname]
+							rules: [{backendRefs: [{
+								name: S.service
+								port: [if S.port != _|_ {S.port}, 443][0]
+							}]}]
+						}
+					}
+				}
+			}
+		}
+
 		if Proxy != _|_ {
 			"v1/Service": "istio-ingress/gateway-pods": {
 				apiVersion: "v1"
@@ -338,7 +478,7 @@ _#Path: =~"^/[^*]*\\*?$" | =~"^\\*[^*]+$"
 					policyTypes: ["Ingress"]
 					ingress: [{
 						// 15020 has the metrics and 15021 the health check.
-						ports: [for P in [443, 15020, 15021] {port: P}]
+						ports: [for P in [443, if Webhooks != _|_ {9443}, 15020, 15021] {port: P}]
 					}, {
 						from: [for A in Proxy.from {ipBlock: cidr: A}]
 						ports: [{port: ProxyPort}]
