@@ -46,6 +46,8 @@ type Spec struct {
 	// own, the CUE package crds of the module, so that a site can deploy them
 	// before the rest. Its name is <package>-crds.
 	SeparateCRDs bool `json:"separateCRDs"`
+	// Webhooks lets a site set how the API server calls the admission webhooks.
+	Webhooks *Webhooks `json:"webhooks"`
 }
 
 // Upstream is the file that a package is made from.

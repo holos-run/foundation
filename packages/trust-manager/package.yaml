@@ -22,3 +22,9 @@ patches:
         privateKey:
           algorithm: ECDSA
           size: 384
+webhooks:
+  certificate:
+    kind: cert-manager.io/v1/Certificate
+    name: cert-manager/trust-manager
+    list: spec.dnsNames
+    item: "{host}"

@@ -2,6 +2,8 @@
 
 package cert_manager
 
+import "strings"
+
 // #Config has the parameters of the package. An upstream value that a comment
 // names applies when nothing sets the parameter.
 #Config: {
@@ -12,6 +14,16 @@ package cert_manager
 		// the issuer that a DNS challenge is ready, it looks for the record. With this, it asks the
 		// public resolvers of Cloudflare and Google, over HTTPS, and not the DNS of the cluster.
 		publicNameservers?: bool
+	}
+	webhooks: {
+		// The API server takes an object without an answer of the webhook: the failure policy is
+		// Ignore. It is for a cluster whose webhooks can't be reached yet. By default a webhook
+		// that does not answer stops the request, as upstream has it.
+		optional?: bool
+		// The API server calls this URL in place of the Service, such as
+		// https://webhook.example.com:9443, for one that can't reach the pods. It has no path,
+		// since each webhook adds its own. The certificate of the server gets the name too.
+		url?: string & =~"^https://([a-z0-9]([-a-z0-9]*[a-z0-9])?\\.)+[a-z]([-a-z0-9]*[a-z0-9])?(:[0-9]{1,5})?$"
 	}
 	workloads: "apps/v1/Deployment": {
 		"cert-manager/cert-manager": {
@@ -61,6 +73,8 @@ package cert_manager
 	_config: _
 	_values: {}
 	_options: publicNameservers: [if _config.options.publicNameservers != _|_ {_config.options.publicNameservers}, false][0]
+	_webhooksOptional: [if _config.webhooks.optional != _|_ {_config.webhooks.optional}, false][0]
+	_webhookHost:      [if _config.webhooks.url != _|_ {strings.Split(strings.TrimPrefix(_config.webhooks.url, "https://"), ":")[0]}, ""][0]
 	_resources: {
 		"admissionregistration.k8s.io/v1/MutatingWebhookConfiguration": "cert-manager-webhook": {
 			apiVersion: "admissionregistration.k8s.io/v1"
@@ -80,12 +94,19 @@ package cert_manager
 			}
 			webhooks: [{
 				admissionReviewVersions: ["v1"]
-				clientConfig: service: {
-					name:      "cert-manager-webhook"
-					namespace: "cert-manager"
-					path:      "/mutate"
+				clientConfig: {
+					if _config.webhooks.url == _|_ {
+						service: {
+							name:      "cert-manager-webhook"
+							namespace: "cert-manager"
+							path:      "/mutate"
+						}
+					}
+					if _config.webhooks.url != _|_ {
+						url: "\(_config.webhooks.url)/mutate"
+					}
 				}
-				failurePolicy: "Fail"
+				failurePolicy: [if _webhooksOptional {"Ignore"}, "Fail"][0]
 				matchPolicy:   "Equivalent"
 				name:          "webhook.cert-manager.io"
 				rules: [{
@@ -116,12 +137,19 @@ package cert_manager
 			}
 			webhooks: [{
 				admissionReviewVersions: ["v1"]
-				clientConfig: service: {
-					name:      "cert-manager-webhook"
-					namespace: "cert-manager"
-					path:      "/validate"
+				clientConfig: {
+					if _config.webhooks.url == _|_ {
+						service: {
+							name:      "cert-manager-webhook"
+							namespace: "cert-manager"
+							path:      "/validate"
+						}
+					}
+					if _config.webhooks.url != _|_ {
+						url: "\(_config.webhooks.url)/validate"
+					}
 				}
-				failurePolicy: "Fail"
+				failurePolicy: [if _webhooksOptional {"Ignore"}, "Fail"][0]
 				matchPolicy:   "Equivalent"
 				name:          "webhook.cert-manager.io"
 				namespaceSelector: matchExpressions: [{
@@ -358,7 +386,7 @@ package cert_manager
 						}
 						spec: {
 							containers: [{
-								args: ["--v=2", "--secure-port=10250", "--dynamic-serving-ca-secret-namespace=$(POD_NAMESPACE)", "--dynamic-serving-ca-secret-name=cert-manager-webhook-ca", "--dynamic-serving-dns-names=cert-manager-webhook", "--dynamic-serving-dns-names=cert-manager-webhook.$(POD_NAMESPACE)", "--dynamic-serving-dns-names=cert-manager-webhook.$(POD_NAMESPACE).svc"]
+								args: ["--v=2", "--secure-port=10250", "--dynamic-serving-ca-secret-namespace=$(POD_NAMESPACE)", "--dynamic-serving-ca-secret-name=cert-manager-webhook-ca", "--dynamic-serving-dns-names=cert-manager-webhook", "--dynamic-serving-dns-names=cert-manager-webhook.$(POD_NAMESPACE)", "--dynamic-serving-dns-names=cert-manager-webhook.$(POD_NAMESPACE).svc", if _config.webhooks.url != _|_ {"--dynamic-serving-dns-names=\(_webhookHost)"}]
 								env: [{
 									name: "POD_NAMESPACE"
 									valueFrom: fieldRef: fieldPath: "metadata.namespace"

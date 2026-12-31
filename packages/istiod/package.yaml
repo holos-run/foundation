@@ -30,3 +30,13 @@ helm:
     # As in istio-base.
     base:
       validationFailurePolicy: Fail
+webhooks:
+  # istiod makes its own certificate, and adds the names in this variable.
+  certificate:
+    kind: apps/v1/Deployment
+    name: istio-system/istiod
+    list: spec.template.spec.containers.discovery.env
+    item: {name: ISTIOD_CUSTOM_HOST, value: "{host}"}
+  # istiod sends an invalid object as a dry run. Once its webhook refuses that, it changes
+  # Ignore to Fail. It never changes Fail to Ignore.
+  setsFail: admissionregistration.k8s.io/v1/ValidatingWebhookConfiguration

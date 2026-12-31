@@ -9,6 +9,22 @@ import "packages.holos.run/package:shape"
 	config: #Config
 	parts: {name: _name, #Schema: #Config, resources: _resources}
 
+	// argoCD is what the Application of this component needs. While the webhooks are
+	// optional, their server changes the failure policy from Ignore to Fail itself, as soon
+	// as they answer.
+	argoCD: {
+		syncOptions: ["ServerSideApply=true", "RespectIgnoreDifferences=true"]
+		ignoreDifferences: [
+			if _webhooksOptional for Name in ["istiod-default-validator"] {
+				group: "admissionregistration.k8s.io"
+				kind:  "ValidatingWebhookConfiguration"
+				name:  Name
+				jqPathExpressions: [".webhooks[].failurePolicy"]
+			},
+		]
+	}
+	_webhooksOptional: bool
+
 	_config: config
 	_name:   string
 	_resources: [string]: [string]: {...}

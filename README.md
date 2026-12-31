@@ -348,6 +348,58 @@ components: "cilium": cilium.#Component & {
 }
 ```
 
+### Webhooks behind a URL
+
+The API server asks a webhook before it writes some objects. It calls the webhook's Service, so it has to
+reach the pods. A managed control plane can't always do that, such as the one of Amazon EKS with Cilium's
+overlay. `cert-manager`, `external-secrets`, `trust-manager`, `istiod` and `istio-base` have two settings
+for such a cluster:
+
+```cue
+_optional: true
+
+components: "cert-manager": cert_manager.#Component & {
+	config: webhooks: {url: "https://cert-manager.webhooks.example.com:9443", optional: _optional}
+}
+components: "istiod": istiod.#Component & {
+	config: webhooks: {url: "https://istiod.webhooks.example.com:9443", optional: _optional}
+}
+components: "istio-base": istio_base.#Component & {
+	config: webhooks: {url: "https://istiod.webhooks.example.com:9443", optional: _optional}
+}
+```
+
+- **`url` stands for the Service.** Each webhook adds its own path. The package puts the name into the
+  certificate of the server, and the authority of that certificate reaches the API server as before.
+- **The site makes the way from the URL to the pods,** such as a load balancer and a gateway. TLS has to
+  pass through to the pod. A gateway can tell the servers apart by the name, so give each package a name
+  of its own. The API server looks the name up in the DNS of the control plane, not in that of the cluster.
+- **`istio-base` has a webhook and no server.** Give it the URL of `istiod`.
+- **`optional: true` lets a new cluster start** before that way exists: the failure policy is `Ignore`. An
+  object is then written also when the webhook doesn't answer, so nothing checks it. A
+  `CertificateRequest` lacks the user who asked, and a pod gets no sidecar. Take the setting away as soon
+  as each webhook answers.
+- **A webhook that doesn't answer costs time.** When the name has no address, the API server goes on
+  at once. When packets get lost, it waits for the timeout of the webhook, which is up to 30 seconds for
+  cert-manager.
+- **istiod makes its validators required itself,** as soon as one of them refuses its test object. That
+  holds with `optional: true` too, and it never goes back. So Argo CD has to leave this field alone. The packages
+  `istiod` and `istio-base` have what the `Application` needs, and it is empty without `optional`:
+
+  ```cue
+  components: "argo-cd-apps": argo_cd_apps.#Component & {
+  	config: applications: networking: ignoreDifferences: [
+  		for C in [istiod, istio_base] for I in C.argoCD.ignoreDifferences {I}
+  	]
+  }
+  ```
+
+- **A conversion webhook of a CRD** gets neither setting. It has no failure policy, since the API server
+  can't read an object that it can't convert. None of these packages has one, and the converter refuses a
+  new version that brings one.
+
+`cloudnative-pg` has webhooks too, and not these settings.
+
 ### Addresses for pods
 
 Each node has a range of pod addresses. By default, the control plane writes it to the Node, and
@@ -886,7 +938,13 @@ an example of each. A site turns such an option on with a struct of them in plac
 package does not render without each one. [`packages/cilium/package.yaml`](packages/cilium/package.yaml)
 has one.
 
-Neither can remove a container that the chart always has. For that, `patches` in
+`webhooks` in `package.yaml` gives a package the [settings for its webhooks](#webhooks-behind-a-url). It
+says where the certificate of the server gets the name of the URL: in which list of which object, and what
+the item looks like. `setsFail` names the kind of webhook configuration that the software changes from
+`Ignore` to `Fail` itself. [`packages/istiod/package.yaml`](packages/istiod/package.yaml) has both. All
+webhooks of the package have to name one Service, since a site gives one URL.
+
+Neither an option nor a parameter can remove a container that the chart always has. For that, `patches` in
 `package.yaml` takes a list of `{name: <name>, $patch: delete}`, as
 [`packages/ceph-csi-rbd/package.yaml`](packages/ceph-csi-rbd/package.yaml) does. These `patches` take
 the [full keys](#select-an-object) alone, and no pattern. When upstream moves an object to a new API
@@ -957,6 +1015,10 @@ header, in about three minutes.
 
 [`test/cilium.sh`](test/cilium.sh) does it for the option `clusterPool` of `cilium`, on a cluster whose
 control plane gives no Node a range. Two pods on two nodes ask each other.
+
+[`test/webhooks.sh`](test/webhooks.sh) does it for the [webhooks behind a URL](#webhooks-behind-a-url). The
+cluster starts while no webhook answers. Then the API server calls each one through a proxy outside the
+cluster, and refuses a server whose certificate lacks the name.
 
 ### On GitHub
 

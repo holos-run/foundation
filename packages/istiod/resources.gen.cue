@@ -2,11 +2,23 @@
 
 package istiod
 
+import "strings"
+
 // #Config has the parameters of the package. An upstream value that a comment
 // names applies when nothing sets the parameter.
 #Config: {
 	// Upstream: "istiod"
 	name?: string
+	webhooks: {
+		// The API server takes an object without an answer of the webhook: the failure policy is
+		// Ignore. It is for a cluster whose webhooks can't be reached yet. By default a webhook
+		// that does not answer stops the request, as upstream has it.
+		optional?: bool
+		// The API server calls this URL in place of the Service, such as
+		// https://webhook.example.com:9443, for one that can't reach the pods. It has no path,
+		// since each webhook adds its own. The certificate of the server gets the name too.
+		url?: string & =~"^https://([a-z0-9]([-a-z0-9]*[a-z0-9])?\\.)+[a-z]([-a-z0-9]*[a-z0-9])?(:[0-9]{1,5})?$"
+	}
 	workloads: "apps/v1/Deployment": "istio-system/istiod": {
 		containers: discovery: {
 			// Upstream: "docker.io/istio/pilot:1.32.2-distroless@sha256:7cb5829019fb2deca57842492375d535e8b1167a2885e9de56c63b061f7d1e5c"
@@ -24,9 +36,11 @@ package istiod
 }
 
 #Component: {
-	_name:   [if _config.name != _|_ {_config.name}, "istiod"][0]
-	_config: _
-	_values: {}
+	_name:             [if _config.name != _|_ {_config.name}, "istiod"][0]
+	_config:           _
+	_values:           {}
+	_webhooksOptional: [if _config.webhooks.optional != _|_ {_config.webhooks.optional}, false][0]
+	_webhookHost:      [if _config.webhooks.url != _|_ {strings.Split(strings.TrimPrefix(_config.webhooks.url, "https://"), ":")[0]}, ""][0]
 	_resources: {
 		"admissionregistration.k8s.io/v1/MutatingWebhookConfiguration": "istio-sidecar-injector": {
 			apiVersion: "admissionregistration.k8s.io/v1"
@@ -49,13 +63,20 @@ package istiod
 			}
 			webhooks: [{
 				admissionReviewVersions: ["v1"]
-				clientConfig: service: {
-					name:      "istiod"
-					namespace: "istio-system"
-					path:      "/inject"
-					port:      443
+				clientConfig: {
+					if _config.webhooks.url == _|_ {
+						service: {
+							name:      "istiod"
+							namespace: "istio-system"
+							path:      "/inject"
+							port:      443
+						}
+					}
+					if _config.webhooks.url != _|_ {
+						url: "\(_config.webhooks.url)/inject"
+					}
 				}
-				failurePolicy: "Fail"
+				failurePolicy: [if _webhooksOptional {"Ignore"}, "Fail"][0]
 				name:          "rev.namespace.sidecar-injector.istio.io"
 				namespaceSelector: matchExpressions: [{
 					key:      "istio.io/rev"
@@ -80,13 +101,20 @@ package istiod
 				sideEffects: "None"
 			}, {
 				admissionReviewVersions: ["v1"]
-				clientConfig: service: {
-					name:      "istiod"
-					namespace: "istio-system"
-					path:      "/inject"
-					port:      443
+				clientConfig: {
+					if _config.webhooks.url == _|_ {
+						service: {
+							name:      "istiod"
+							namespace: "istio-system"
+							path:      "/inject"
+							port:      443
+						}
+					}
+					if _config.webhooks.url != _|_ {
+						url: "\(_config.webhooks.url)/inject"
+					}
 				}
-				failurePolicy: "Fail"
+				failurePolicy: [if _webhooksOptional {"Ignore"}, "Fail"][0]
 				name:          "rev.object.sidecar-injector.istio.io"
 				namespaceSelector: matchExpressions: [{
 					key:      "istio.io/rev"
@@ -114,13 +142,20 @@ package istiod
 				sideEffects: "None"
 			}, {
 				admissionReviewVersions: ["v1"]
-				clientConfig: service: {
-					name:      "istiod"
-					namespace: "istio-system"
-					path:      "/inject"
-					port:      443
+				clientConfig: {
+					if _config.webhooks.url == _|_ {
+						service: {
+							name:      "istiod"
+							namespace: "istio-system"
+							path:      "/inject"
+							port:      443
+						}
+					}
+					if _config.webhooks.url != _|_ {
+						url: "\(_config.webhooks.url)/inject"
+					}
 				}
-				failurePolicy: "Fail"
+				failurePolicy: [if _webhooksOptional {"Ignore"}, "Fail"][0]
 				name:          "namespace.sidecar-injector.istio.io"
 				namespaceSelector: matchExpressions: [{
 					key:      "istio-injection"
@@ -142,13 +177,20 @@ package istiod
 				sideEffects: "None"
 			}, {
 				admissionReviewVersions: ["v1"]
-				clientConfig: service: {
-					name:      "istiod"
-					namespace: "istio-system"
-					path:      "/inject"
-					port:      443
+				clientConfig: {
+					if _config.webhooks.url == _|_ {
+						service: {
+							name:      "istiod"
+							namespace: "istio-system"
+							path:      "/inject"
+							port:      443
+						}
+					}
+					if _config.webhooks.url != _|_ {
+						url: "\(_config.webhooks.url)/inject"
+					}
 				}
-				failurePolicy: "Fail"
+				failurePolicy: [if _webhooksOptional {"Ignore"}, "Fail"][0]
 				name:          "object.sidecar-injector.istio.io"
 				namespaceSelector: matchExpressions: [{
 					key:      "istio-injection"
@@ -195,12 +237,19 @@ package istiod
 			}
 			webhooks: [{
 				admissionReviewVersions: ["v1"]
-				clientConfig: service: {
-					name:      "istiod"
-					namespace: "istio-system"
-					path:      "/validate"
+				clientConfig: {
+					if _config.webhooks.url == _|_ {
+						service: {
+							name:      "istiod"
+							namespace: "istio-system"
+							path:      "/validate"
+						}
+					}
+					if _config.webhooks.url != _|_ {
+						url: "\(_config.webhooks.url)/validate"
+					}
 				}
-				failurePolicy: "Fail"
+				failurePolicy: [if _webhooksOptional {"Ignore"}, "Fail"][0]
 				name:          "rev.validation.istio.io"
 				objectSelector: matchExpressions: [{
 					key:      "istio.io/rev"
@@ -315,7 +364,10 @@ package istiod
 							}, {
 								name:  "PLATFORM"
 								value: ""
-							}]
+							}, if _config.webhooks.url != _|_ {{
+								name:  "ISTIOD_CUSTOM_HOST"
+								value: _webhookHost
+							}}]
 							image: [if _config.workloads["apps/v1/Deployment"]["istio-system/istiod"].containers["discovery"].image != _|_ {_config.workloads["apps/v1/Deployment"]["istio-system/istiod"].containers["discovery"].image}, "docker.io/istio/pilot:1.32.2-distroless@sha256:7cb5829019fb2deca57842492375d535e8b1167a2885e9de56c63b061f7d1e5c"][0]
 							name:  "discovery"
 							ports: [{
