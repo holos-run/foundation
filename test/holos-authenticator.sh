@@ -282,9 +282,14 @@ docker exec --interactive "$node" tee /password <<<"$password" >/dev/null
 joins ada '["/platform/others","/platform/owners"]' || fail "Ada does not sign in with their groups"
 in_group bob '["/platform/viewers"]' || fail "Bob does not sign in with their group"
 in_group eve '["/platform/owners"]' || fail "Eve does not sign in with their group"
-# The access token of an owner. Another client could have one with the audience kubectl.
+# An access token of Ada that has kubectl in its audience, as another client could get one.
+id=$(kcadm get clients -r default -q clientId=kubectl --fields id --format csv --noquotes)
+kcadm create "clients/$id/protocol-mappers/models" -r default -s name=test -s protocol=openid-connect \
+	-s protocolMapper=oidc-audience-mapper -s 'config."included.custom.audience"=kubectl' -s 'config."access.token.claim"=true'
 signs_in ada
 access=$(jq --raw-output .access_token <<<"$answer")
+[[ $(cut -d . -f 2 <<<"$access" | tr '_-' '/+' | base64 --decode 2>/dev/null) == *'"aud":'*'"kubectl"'*'"typ":"Bearer"'* ]] ||
+	fail "the access token does not have the audience kubectl"
 step "people sign in, and their token has the groups that Git gives them"
 
 retry 60 as ada create namespace made-by-ada || fail "an owner can not change the cluster"
