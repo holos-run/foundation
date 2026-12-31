@@ -122,16 +122,33 @@ bad[SecretStore]='{apiVersion: external-secrets.io/v1, kind: SecretStore, metada
   spec: {provider: {vault: {server: "https://vault.example.com", auth: {appRole: {path: a, roleId: b, secretRef: {name: c, namespace: other}}}}}}}'
 hook[SecretStore]=validate.secretstore.external-secrets.io
 bad[ClusterSecretStore]='{apiVersion: external-secrets.io/v1, kind: ClusterSecretStore, metadata: {name: bad},
-  spec: {provider: {vault: {server: "https://vault.example.com", auth: {appRole: {path: a, roleId: b, secretRef: {name: c}}}}}}}'
+  spec: {provider: {vault: {server: "https://vault.example.com", auth: {appRole: {path: a, secretRef: {name: c}}}}}}}'
 hook[ClusterSecretStore]=validate.clustersecretstore.external-secrets.io
 bad[Bundle]='{apiVersion: trust.cert-manager.io/v1alpha1, kind: Bundle, metadata: {name: bad},
   spec: {sources: [{useDefaultCAs: true}, {useDefaultCAs: true}], target: {configMap: {key: a}}}}'
 hook[Bundle]=trust.cert-manager.io
 bad[VirtualService]='{apiVersion: networking.istio.io/v1, kind: VirtualService, metadata: {name: bad}, spec: {hosts: []}}'
 hook[VirtualService]=validation.istio.io
-# The label takes it to the other validator of istiod too.
+# The label takes it to the other validator of istiod too. Both refuse it, and the API
+# server names the one that answers first, so this one can need a few tries.
 bad[Revision]='{apiVersion: networking.istio.io/v1, kind: VirtualService, metadata: {name: bad, labels: {istio.io/rev: default}}, spec: {hosts: []}}'
 hook[Revision]=rev.validation.istio.io
+
+# says <text> succeeds when the API server refuses the bad Certificate with this text. A
+# change of a webhook reaches the API server a moment later.
+says() {
+	local out
+	if out=$(try Certificate); then
+		echo "the API server takes the bad Certificate"
+		return 1
+	fi
+	grep "$1" <<<"$out" || { printf '%s\n' "$out" && return 1; }
+}
+
+# seen <name> succeeds when the proxy has the end of a connection to this name.
+seen() {
+	docker logs "$proxy" 2>&1 | grep -E "^$1\.$domain $1 [1-9]"
+}
 
 all_refused() {
 	local name
@@ -185,8 +202,9 @@ step "every package runs, and no webhook answers"
 # Without the flag, the same cluster is stuck.
 kubectl patch validatingwebhookconfiguration cert-manager-webhook --type json \
 	--patch '[{"op": "replace", "path": "/webhooks/0/failurePolicy", "value": "Fail"}]' >/dev/null
-out=$(try Certificate) && fail "the API server takes an object without the answer of a required webhook"
-grep -q "failed calling webhook \"webhook.cert-manager.io\".*$domain" <<<"$out" || fail "the refusal does not name the URL: $out"
+stopped="failed calling webhook \"webhook.cert-manager.io\".*$domain"
+retry 60 says "$stopped" || fail "a required webhook that does not answer does not stop the request"
+out=$(says "$stopped") || fail "the refusal does not stay: $out"
 step "a required webhook that does not answer stops the request: ${out#*: }"
 
 # 2. The proxy sends each name to the node port of its server. TLS passes through.
@@ -232,7 +250,7 @@ global
 defaults
   mode tcp
   timeout connect 5s
-  timeout client 1m
+  timeout client 10s
   timeout server 1m
 frontend webhooks
   bind :9443
@@ -265,7 +283,7 @@ retry 120 all_refused || fail "a webhook does not refuse a bad object"
 retry 60 injected || fail "istiod does not inject a sidecar"
 step "every webhook answers through the proxy"
 for name in cert-manager external-secrets trust-manager istiod; do
-	docker logs "$proxy" 2>&1 | grep -qE "^$name\.$domain $name [1-9]" || fail "the proxy saw no call for $name"
+	retry 60 seen "$name" || fail "the proxy saw no call for $name"
 done
 docker logs "$proxy" 2>&1 | cut -d ' ' -f 1,2 | sort | uniq -c
 
@@ -279,7 +297,7 @@ webhooks '{url: URL}'
 retry 60 all_refused || fail "a webhook does not refuse a bad object"
 # cert-manager issues a certificate, so it takes good objects, and the mutating webhook
 # writes who asked.
-retry 60 kubectl apply --filename - <<'EOF' || fail "a good Certificate does not apply"
+cat >"$tmp/good.yaml" <<'EOF'
 apiVersion: cert-manager.io/v1
 kind: Certificate
 metadata: {name: good, namespace: default}
@@ -289,6 +307,7 @@ spec:
   privateKey: {algorithm: ECDSA, size: 384}
   issuerRef: {group: cert-manager.io, kind: ClusterIssuer, name: cluster-ca}
 EOF
+retry 60 kubectl apply --filename "$tmp/good.yaml" || fail "a good Certificate does not apply"
 kubectl wait --for=condition=Ready certificate/good --timeout=1m >/dev/null || fail "cert-manager does not issue a certificate"
 user=$(kubectl get certificaterequests --output jsonpath='{.items[0].spec.username}')
 [[ $user == system:serviceaccount:cert-manager:cert-manager ]] || fail "the mutating webhook did not write the user: $user"
@@ -297,11 +316,14 @@ step "every webhook is required and answers"
 # 4. The certificate does not have this name, although the same server answers.
 kubectl patch validatingwebhookconfiguration cert-manager-webhook --type json \
 	--patch "[{\"op\": \"replace\", \"path\": \"/webhooks/0/clientConfig/url\", \"value\": \"https://wrong.$domain:9443/validate\"}]" >/dev/null
-out=$(try Certificate) && fail "the API server calls a server without the right name"
-grep -q "x509: certificate is valid for .*, not wrong.$domain" <<<"$out" || fail "the API server refuses for another reason: $out"
+wrong="x509: certificate is valid for .*, not wrong.$domain"
+retry 60 says "$wrong" || fail "the API server does not refuse the name of the server"
+out=$(says "$wrong") || fail "the API server calls a server without the right name: $out"
 step "the API server refuses a wrong name: ${out#*: }"
 
-# 5. Back to the Services, without the proxy.
+# 5. Back to the Services, without the proxy. The patch above owns the URL, so an apply takes
+# it back first. Without that, the next apply leaves the URL beside the Service.
+webhooks '{url: URL}'
 webhooks '{}'
 docker rm --force "$proxy" >/dev/null
 retry 60 all_refused || fail "a webhook does not answer at its Service"

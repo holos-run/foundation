@@ -389,7 +389,7 @@ components: "istio-base": istio_base.#Component & {
   ```cue
   components: "argo-cd-apps": argo_cd_apps.#Component & {
   	config: applications: networking: ignoreDifferences: [
-  		for C in [istiod, istio_base] for I in C.argoCD.ignoreDifferences {I}
+  		for C in [components.istiod, components."istio-base"] for I in C.argoCD.ignoreDifferences {I}
   	]
   }
   ```
