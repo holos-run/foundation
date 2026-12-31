@@ -24,7 +24,7 @@ const languageVersion = "v0.17.1"
 // are the ones that resources.gen.cue uses.
 const componentCUE = `package component
 
-import "packages.holos.run/package:shape"
+import "packages.holos.run/shape"
 
 #Component: {
 	shape.#Component

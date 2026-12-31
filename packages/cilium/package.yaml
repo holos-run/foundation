@@ -1,7 +1,7 @@
 # The cluster's network, as a VXLAN overlay, and its replacement of kube-proxy.
 # Pods take no addresses from the network of the nodes.
 module: packages.holos.run/cilium@v0
-shape: v0.2.0
+shape: v0.5.0
 upstream:
   url: https://helm.cilium.io/cilium-{version}.tgz
   version: 1.20.6

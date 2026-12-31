@@ -1,7 +1,7 @@
 # The operator of Keycloak, which runs the server that a Keycloak object asks for. It works in
 # its own namespace alone, and runs no server itself: the package keycloak has one.
 module: packages.holos.run/keycloak-operator@v0
-shape: v0.3.0
+shape: v0.5.0
 upstream:
   url: https://raw.githubusercontent.com/keycloak/keycloak-k8s-resources/{version}/kubernetes/kubernetes.yml
   version: 26.8.4

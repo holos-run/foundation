@@ -1,7 +1,7 @@
 # External Secrets, which makes Secrets from the stores of a site and from generators,
 # such as a new password.
 module: packages.holos.run/external-secrets@v0
-shape: v0.2.0
+shape: v0.5.0
 upstream:
   # https://charts.external-secrets.io has the same file.
   url: https://github.com/external-secrets/external-secrets/releases/download/helm-chart-{version}/external-secrets-{version}.tgz

@@ -1,7 +1,7 @@
 # The AWS Load Balancer Controller, which makes a Network Load Balancer for each Service
 # that names its class. Istio is the way in for HTTP, so Ingress and Gateway API are off.
 module: packages.holos.run/aws-load-balancer-controller@v0
-shape: v0.4.0
+shape: v0.5.0
 upstream:
   url: https://aws.github.io/eks-charts/aws-load-balancer-controller-{version}.tgz
   version: 3.8.0

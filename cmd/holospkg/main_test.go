@@ -19,7 +19,7 @@ import (
 // TestCommands takes a package through each command, from a release of the shared module
 // to a release of the package.
 func TestCommands(t *testing.T) {
-	const minShape = "v0.2.0" // the oldest that the converter takes
+	const minShape = "v0.5.0" // the oldest that the converter takes
 	const manifest = "{apiVersion: v1, kind: Namespace, metadata: {name: demo}}\n"
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		io.WriteString(w, manifest) // also as the license
@@ -41,7 +41,7 @@ func TestCommands(t *testing.T) {
 		}
 	}
 
-	mustRun("publish", "-package", "../../packages/package", "-version", minShape)
+	mustRun("publish", "-package", "../../packages/shape", "-version", minShape)
 	t.Chdir(t.TempDir())
 	dir := filepath.Join("packages", "demo")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -65,7 +65,7 @@ upstream:
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(b), "packages.holos.run/package:shape") {
+	if !strings.Contains(string(b), `"packages.holos.run/shape"`) {
 		t.Errorf("the package does not import the shared module:\n%s", b)
 	}
 	mustRun("publish", "-package", dir, "-version", "v0.1.0")

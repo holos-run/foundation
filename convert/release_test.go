@@ -32,10 +32,6 @@ import (
 	"sigs.k8s.io/yaml"
 )
 
-// nextShapeDir has the shared module under its new name. It has no release yet, so for its first
-// one the tests compare it with the newest release of shapeModule, whose place it takes.
-const nextShapeDir = "../packages/shape"
-
 // The tests TestRelease... compare the shared module of the working tree with its newest
 // release. "What may change in v0" in README.md has the rule. The jobs test and release
 // run them.
@@ -47,8 +43,8 @@ var update = flag.Bool("update", false, "write the file that records how the out
 // refused.
 func TestReleaseInterface(t *testing.T) {
 	version, released := newestRelease(t)
-	t.Logf("compare %s with %s %s", nextShapeModule, shapeModule, version)
-	changes, err := interfaceChanges(released, nextShapeDir)
+	t.Logf("compare with %s %s", shapeModule, version)
+	changes, err := interfaceChanges(released, shapeDir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,12 +78,12 @@ func TestReleaseOutput(t *testing.T) {
 	}
 	var names []string
 	for _, dir := range packages {
-		if name := filepath.Base(dir); name != filepath.Base(shapeDir) && name != filepath.Base(nextShapeDir) {
+		if name := filepath.Base(dir); name != filepath.Base(shapeDir) {
 			names = append(names, name)
 		}
 	}
-	t.Logf("compare %s with %s %s", nextShapeModule, shapeModule, version)
-	changes := outputChanges(outputs(t, released, names, true), outputs(t, nextShapeDir, names, false))
+	t.Logf("compare with %s %s", shapeModule, version)
+	changes := outputChanges(outputs(t, released, names, true), outputs(t, shapeDir, names, false))
 	record := outputRecord("testdata", version)
 	if *update {
 		if err := writeRecord(record, changes); err != nil {
@@ -463,7 +459,7 @@ deps: "`+shapeModule+`@v0": v: "`+minShape+`"
 `)
 	writeFile(t, dir, "caller.cue", `package caller
 
-import "packages.holos.run/package:shape"
+import "packages.holos.run/shape"
 
 "the default": "#KubectlSlice": (shape.#KubectlSlice & {input: "all.yaml", buildContext: tempDir: "/build"}).task
 "every field": "#KubectlSlice": (shape.#KubectlSlice & {
@@ -936,7 +932,7 @@ func TestOutputChanges(t *testing.T) {
 			[]string{"--- coredns: coredns/v1_Service_kube-system_kube-dns.yaml\n+++ coredns: coredns/x_v1_Service_kube-system_kube-dns.yaml\n(the same content)\n"}},
 		{"another intermediate directory", []string{`_intermediate: "intermediate/" + _dir`, `_intermediate: "middle/" + _dir`},
 			[]string{"+  intermediate: middle/coredns/v1_Service_kube-system_kube-dns.yaml\n"}},
-		{"another directory of a definition", []string{`*"sliced"`, `*"slices"`}, []string{"--- package: #KubectlSlice\n", "+output: slices\n"}},
+		{"another directory of a definition", []string{`*"sliced"`, `*"slices"`}, []string{"--- shape: #KubectlSlice\n", "+output: slices\n"}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			changes := outputChanges(released, outputs(t, changedShape(t, test.pairs...), packages, false))

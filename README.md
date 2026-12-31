@@ -177,7 +177,7 @@ components: "coredns": coredns.#Component & {
 A policy has the last word on every file of a component, whatever made the file. Holos unifies it with
 each final object, after the patches and after [your own steps](#add-a-step-of-your-own), and writes
 the result. When a policy refuses an object, the render stops, names the object, the field and the line
-of the policy, and writes nothing. It needs `holos` v0.110.0 or later, and v0.4.0 or later of the
+of the policy, and writes nothing. It needs `holos` v0.110.0 or later, and the
 [shared shape](#the-shared-shape).
 
 The policy belongs to the site and not to a package. Set it once, on the final `TaskSet` in the
@@ -954,7 +954,7 @@ delete the old files of your render. Then:
 - **`slice: true` is refused.** Take it out. After a patch a component writes one file for each
   object, and needs the `buildContext`. `noSlice: true` keeps one `resources.yaml` without it.
 - **`config: workloads` takes full keys only,** such as `"apps/v1/Deployment": "kube-system/coredns"`.
-- **`cue.mod/holos.keys` needs a line for `packages.holos.run/package`** when it names single
+- **`cue.mod/holos.keys` needs a line for the shared shape** when it names single
   packages. [Verify a package](#verify-a-package) has the key.
 
 v0.5.0 takes v0.3.0 of the shared shape, which [breaks some sites](#what-may-change-in-v0). Take both
@@ -964,6 +964,9 @@ the shared shape with an older meta-package does not render, since `network-cili
 
 v0.6.0 takes v0.4.0 of the shared shape, so that a site can set a [policy](#policy). Nothing else
 changes: `cue mod get packages.holos.run/foundation-shoal@v0.6.0`.
+
+v0.7.0 takes the shared shape under [its new name](#the-new-name-of-the-shared-shape),
+`packages.holos.run/shape`. Raise all packages of the site in the same change.
 
 `cilium-resources` has what a cluster needs from Cilium after Cilium runs. A person wrote
 it, in [`packages/network-cilium/resources`](packages/network-cilium/resources):
@@ -1165,31 +1168,31 @@ The converter also writes the license files of the package:
 
 ## The shared shape
 
-`packages/package` is the CUE module `packages.holos.run/package`. It has the part that every
+`packages/shape` is the CUE module `packages.holos.run/shape`. It has the part that every
 package has in common: the fields that a site sets, the tasks, the patches and the rules that
 stop a render. Its releases are signed as those of a package are.
 
 **Every package of the foundation takes its shape from there.** Such a package has
-`packages.holos.run/package` in the `deps` of its `cue.mod/module.cue`.
+`packages.holos.run/shape` in the `deps` of its `cue.mod/module.cue`.
 
 For a package that `holospkg` makes, the field `shape` in `package.yaml` has the version of the shared
-module. It has to be there, with v0.2.0 or later:
+module. It has to be there, with v0.5.0 or later:
 
 ```yaml
 module: packages.holos.run/demo@v0
-shape: v0.2.0
+shape: v0.5.0
 ```
 
 `holospkg convert` writes the import and the dependency. To take a newer version of the shared
 module, change `shape` and convert again. That changes this package alone, but
 [a site can get a newer version](#what-may-change-in-v0) than its packages ask for. A site asks for
-one itself with `cue mod get packages.holos.run/package@v0.4.0`.
+one itself with `cue mod get packages.holos.run/shape@v0.5.0`.
 
 A package that a person writes imports the module itself, with the version in the `deps` of its
 `cue.mod/module.cue`. It embeds the shape and gives it a name, a `#Config` and the objects:
 
 ```cue
-import "packages.holos.run/package:shape"
+import "packages.holos.run/shape"
 
 #Component: {
 	shape.#Component
@@ -1201,9 +1204,8 @@ import "packages.holos.run/package:shape"
 `resources` has the objects by the [two keys](#select-an-object). The render stops when a key does not
 fit its object.
 
-`package` is a keyword in CUE, so the CUE package has the name `shape`. `parts` is for the
-package alone, and a site never sets it. A package that adds fields of its own to `#Component`
-declares them in the same struct that embeds the shape. In another one, CUE refuses them.
+`parts` is for the package alone, and a site never sets it. A package that adds fields of its own to
+`#Component` declares them in the same struct that embeds the shape. In another one, CUE refuses them.
 
 `sliceArgs` are part of a command that runs on the computer that renders. Put nothing in them that
 comes from outside the site.
@@ -1327,18 +1329,18 @@ package, and we find it by trying. What you can expect:
 - **Any field, default, name or output may change,** in a new minor version, such as v0.3.0. A patch
   version, such as v0.3.1, breaks nothing.
 - **No break is silent.** The notes of the release, in the message of its tag, give the old form, the
-  new form and what a site changes: `git for-each-ref --format='%(contents)' refs/tags/package/v0.3.0`
+  new form and what a site changes: `git for-each-ref --format='%(contents)' refs/tags/shape/v0.5.0`
   prints them in a clone of this repository.
 - **A release of the shared module can reach every package.** CUE takes one `v0` of it for a whole site,
   the highest that any package asks for. So raise the packages of a site together. A
   [meta-package](#use-a-whole-layer) names versions that were tested together.
 - **A site changes only when someone raises a version.** A released version never changes.
 - **From `v1` on, a break is a new major version,** which is a module of its own. Packages move to it one
-  by one, so a site can have both. That needs `holos` v0.109.1 or later. An older
+  by one, so a site can have both. That needs a `holos` later than v0.111.0. An older
   `holos module check` refuses the site, and every version refuses two major versions of any other
   module.
 
-v0.3.0 of the shared module takes these forms away:
+v0.3.0 of the shared module took these forms away:
 
 | Before | Now |
 | --- | --- |
@@ -1382,6 +1384,23 @@ a change of a package can change the record too.
 
 Both tests fail when they find no release, so they never pass without a comparison.
 
+### The new name of the shared shape
+
+Until v0.4.0 the shared module had the name `package`. It is `packages.holos.run/shape` from v0.5.0 on, and
+`package` gets no more releases. Only the name changed: v0.5.0 is v0.4.0 of `package`, and every
+package renders the same objects with it. There is no alias, so a site changes all of these
+together:
+
+| Before | Now |
+| --- | --- |
+| `import "packages.holos.run/package:shape"` | `import "packages.holos.run/shape"` |
+| a line for `packages.holos.run/package` in `cue.mod/holos.keys` | a line for `packages.holos.run/shape`, with [the same key](#verify-a-package) |
+
+**Raise all packages of the site in one change,** those of a meta-package too. A package from before the new
+name still imports `package`. When a site keeps one, nothing asks for v0.4.0 of `package` any more, and
+CUE can fall back to an older version of it, which does not render. Then run `cue mod tidy`, which
+takes `package` out of `cue.mod/module.cue`. When it stays there, a package of the site is still too old.
+
 ## Change a meta-package
 
 A person also writes a meta-package. Its `cue.mod/module.cue` says what it supports
@@ -1393,7 +1412,7 @@ in a `custom` block, which CUE ignores and `holos module check` reads:
 - `tested` has the version and the digest that ran together. Any other version in
   the range is a warning in a site.
 
-[The shared module](#the-shared-shape), `packages.holos.run/package@v0`, is one of them, since each
+[The shared module](#the-shared-shape), `packages.holos.run/shape@v0`, is one of them, since each
 component imports it. `cue mod tidy` adds it to `deps`. Write it into `tested` too, with the version
 and the digest. Without that, `holos module check` stops its release.
 
@@ -1468,7 +1487,7 @@ so without them an old signed package could pass as a newer one.
 log. cosign warns about it. The key is the whole of the trust.
 
 **The signature covers the files of that one module.** A package made from the
-[shared shape](#the-shared-shape) imports `packages.holos.run/package`, so its signature covers the
+[shared shape](#the-shared-shape) imports `packages.holos.run/shape`, so its signature covers the
 package's own objects and parameters, and the lowest version of the shared module that it accepts.
 It does not cover the code of the shared module, which makes the tasks and applies annotations and
 patches. That module has a signature of its own, by the key on this page. So check both:
@@ -1485,7 +1504,7 @@ patches. That module has a signature of its own, by the key on this page. So che
   line as soon as it uses a package that imports the shared module:
 
   ```shell
-  echo "packages.holos.run/package $(grep -v -e '---' holos-foundation.pub | tr -d '\n')" >> cue.mod/holos.keys
+  echo "packages.holos.run/shape $(grep -v -e '---' holos-foundation.pub | tr -d '\n')" >> cue.mod/holos.keys
   ```
 
 The signature is an OCI referrer of the package, so `cue mod mirror` copies it to
