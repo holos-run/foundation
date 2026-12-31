@@ -161,6 +161,7 @@ config() {
 		issuer: {url: \"https://kubernetes.default.svc.cluster.local\", private: true}
 		storage: $1
 		uploadDelay: \"2s\"
+		suspender: true
 		database: {host: \"db.test.svc\", secret: \"substrate-db\", ca: {name: \"substrate-db\", key: \"ca\"}, poolSize: 3}
 		workerPools: actors: {
 			replicas: 2
@@ -260,5 +261,23 @@ retry 120 word || fail "the actor does not wake after its revert"
 after=$(word)
 [[ $after == "$before" ]] || fail "the actor has '$after' after its revert, and had '$before'"
 step "an actor crashed with its worker, and went back to what the bucket has"
+
+# The Deployment that puts actors to sleep, as before the cluster is turned off. Nothing is awake at first.
+suspender() {
+	kubectl scale deployment/ate-suspender --namespace ate-system --replicas "$1" &&
+		kubectl rollout status deployment/ate-suspender --namespace ate-system --timeout=2m
+}
+kept=$(word saved)
+kept=$(word)
+[[ $kept == "saved "* && $(actor) == "ACTOR_STATE_RUNNING "* ]] || fail "the actor is not awake with its new word: $kept"
+suspender 1 || fail "the suspender is not ready"
+now=$(actor)
+[[ $now == "ACTOR_STATE_SUSPENDED none "*COMPLETED ]] || fail "the suspender is ready, and the actor is $now"
+suspender 0
+kubectl delete pod --namespace ate-workers --all --force --grace-period 0
+retry 120 word || fail "the actor does not wake after the suspender"
+after=$(word)
+[[ $after == "$kept" ]] || fail "the actor has '$after' after the suspender, and had '$kept'"
+step "the suspender put an awake actor to sleep, and the actor lost nothing"
 
 step "PASS"
