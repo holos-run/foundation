@@ -54,6 +54,71 @@ spec:
         - name: echo
           port: 8080
 ---
+# A server that ends TLS itself, behind the listener with passthrough.
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: pass
+  namespace: test
+spec:
+  secretName: pass-tls
+  dnsNames: [pass.example.com]
+  privateKey: {algorithm: ECDSA, size: 384, rotationPolicy: Always}
+  issuerRef: {kind: ClusterIssuer, name: cluster-ca}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pass
+  namespace: test
+spec:
+  selector:
+    matchLabels:
+      app: pass
+  template:
+    metadata:
+      labels:
+        app: pass
+    spec:
+      containers:
+        - name: pass
+          image: registry.k8s.io/e2e-test-images/agnhost:2.53@sha256:99c6b4bb4a1e1df3f0b3752168c89358794d02258ebebc26bf21c29399011a85
+          args: [netexec, --http-port=8443, --tls-cert-file=/tls/tls.crt, --tls-private-key-file=/tls/tls.key]
+          volumeMounts:
+            - name: tls
+              mountPath: /tls
+      volumes:
+        - name: tls
+          secret:
+            secretName: pass-tls
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: pass
+  namespace: test
+spec:
+  selector:
+    app: pass
+  ports:
+    - port: 443
+      targetPort: 8443
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: TLSRoute
+metadata:
+  name: pass
+  namespace: test
+spec:
+  parentRefs:
+    - name: ingress
+      namespace: istio-ingress
+  hostnames: [pass.example.com]
+  rules:
+    - backendRefs:
+        - name: pass
+          port: 443
+---
 # A namespace without the label gets no route.
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute

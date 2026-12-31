@@ -3,11 +3,13 @@
 // Package keycloak is one Keycloak server with one realm, in the namespace keycloak. The database
 // is outside of the package, such as one of CloudNativePG or one that does not run in the cluster.
 //
-// It needs the package keycloak-operator, which runs the server and makes the namespace.
+// It needs the package keycloak-operator, which runs the server and makes the namespace. With
+// controller, it also needs the packages holos-controller and external-secrets.
 package keycloak
 
 import (
 	"encoding/json"
+	"list"
 	"net"
 	"strings"
 )
@@ -85,8 +87,27 @@ import (
 		disabled?: bool
 		// admin lets the person administer the realm, all accounts included. Default: false
 		admin?: bool
+		// groups are the groups that the person is in, each one of the setting groups. Default: none
+		groups?: [...string]
 	}
+
+	// groups are the groups of the realm that Git fills, by their path, such as "platform/owners". A
+	// token has them in the claim groups, with a slash in front: "/platform/owners". They need
+	// controller, which adds the people that name a group and takes them out again when they do not. It
+	// leaves alone somebody whom an administrator of the realm put in by hand.
+	//
+	// A group that Git no longer has stays in the realm, without the people of Git. Default: none
+	groups?: [..._#GroupPath]
+
+	// controller lets the package holos-controller manage the groups, the clients and the people of the
+	// realm from objects in the cluster. The realm gets the client holos-controller, whose
+	// secret External Secrets makes, and the namespace keycloak the Instance default. Whoever reads
+	// that secret can take over every account of the realm, an administrator's too. Take the groups
+	// away in a sync of its own before you turn this off. Default: false
+	controller?: bool
 }
+
+_#GroupPath: =~"^[a-z0-9]([-a-z0-9]*[a-z0-9])?(/[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$"
 
 // _settings are the defaults of realm: settings.
 _settings: {
@@ -95,6 +116,38 @@ _settings: {
 	failureFactor:  int | *10
 	passwordPolicy: string | *"length(12) and notUsername(undefined) and notEmail(undefined)"
 	...
+}
+
+// _groupsScope puts the groups of a person in every token of the realm.
+_groupsScope: {
+	name:        "groups"
+	description: "The groups of a person, each with its full path"
+	protocol:    "openid-connect"
+	attributes: {
+		"include.in.token.scope":    "true"
+		"display.on.consent.screen": "false"
+	}
+	protocolMappers: [{
+		name:           "groups"
+		protocol:       "openid-connect"
+		protocolMapper: "oidc-group-membership-mapper"
+		config: {
+			"claim.name":                "groups"
+			"full.path":                 "true"
+			"id.token.claim":            "true"
+			"access.token.claim":        "true"
+			"userinfo.token.claim":      "true"
+			"introspection.token.claim": "true"
+		}
+	}]
+}
+
+// _controller has the names of the package holos-controller. The controller reads its login from the
+// Secret of this name in its own namespace.
+_controller: {
+	namespace: "holos-controller"
+	secret:    "holos-controller-keycloak-creds"
+	reader:    "holos-controller-keycloak-reader"
 }
 
 // _userProfile is Keycloak's own, but only an administrator changes a username and an email. Others
@@ -112,6 +165,8 @@ _image: "quay.io/keycloak/keycloak:26.8.4@sha256:d6fa62cdbf02f731d58ecc23d26dc90
 
 	let DB = _config.database
 	let Replicas = [if _config.replicas != _|_ {_config.replicas}, 1][0]
+	let Groups = [if _config.groups != _|_ {_config.groups}, []][0]
+	let Controller = [if _config.controller != _|_ {_config.controller}, false][0]
 	let Realm = [if _config.realm.name != _|_ {_config.realm.name}, "default"][0]
 
 	// The labels that the operator gives the pods of the server.
@@ -122,6 +177,11 @@ _image: "quay.io/keycloak/keycloak:26.8.4@sha256:d6fa62cdbf02f731d58ecc23d26dc90
 	}
 
 	_resources: {
+		if len(Groups) > 0 if !Controller {error("config: groups need controller: true")}
+		for Name, P in _config.people if P.groups != _|_ for G in P.groups if !list.Contains(Groups, G) {
+			error("config: \(Name) is in \(G), which is not in groups")
+		}
+
 		"k8s.keycloak.org/v2beta1/Keycloak": "keycloak/keycloak": {
 			apiVersion: "k8s.keycloak.org/v2beta1"
 			kind:       "Keycloak"
@@ -265,6 +325,178 @@ _image: "quay.io/keycloak/keycloak:26.8.4@sha256:d6fa62cdbf02f731d58ecc23d26dc90
 						enabled: [if P.disabled != _|_ {!P.disabled}, true][0]
 					})
 				}
+				"groups-scope.json": json.Marshal(_groupsScope)
+			}
+		}
+
+		if Controller {
+			// The other objects of keycloak.holos.run name it. The controller takes HTTPS alone, so it
+			// goes through the gateway.
+			"keycloak.holos.run/v1alpha1/Instance": "keycloak/default": {
+				apiVersion: "keycloak.holos.run/v1alpha1"
+				kind:       "Instance"
+				metadata: {
+					name:      "default"
+					namespace: "keycloak"
+				}
+				spec: {
+					url:   "https://\(_config.hostname)"
+					realm: Realm
+					credentialsSecretRef: name: _controller.secret
+				}
+			}
+
+			for G in Groups {
+				let Name = strings.Replace(G, "/", ".", -1)
+				"keycloak.holos.run/v1alpha1/Group": "keycloak/\(Name)": {
+					apiVersion: "keycloak.holos.run/v1alpha1"
+					kind:       "Group"
+					metadata: {
+						name:      Name
+						namespace: "keycloak"
+					}
+					spec: {
+						path: G
+						instanceRef: name: "default"
+						// The groups are in the database, which can be older than the cluster.
+						adopt:          true
+						deletionPolicy: "Orphan"
+					}
+				}
+				"keycloak.holos.run/v1alpha1/GroupMembership": "keycloak/\(Name)": {
+					apiVersion: "keycloak.holos.run/v1alpha1"
+					kind:       "GroupMembership"
+					metadata: {
+						name:      Name
+						namespace: "keycloak"
+					}
+					spec: {
+						instanceRef: name: "default"
+						groupRef: name:    Name
+						members: [for P in _config.people if P.groups != _|_ if list.Contains(P.groups, G) {email: P.email}]
+					}
+				}
+			}
+
+			// The secret of the client. It is made once, and the Job gives it to the realm.
+			"generators.external-secrets.io/v1alpha1/Password": "keycloak/\(_controller.secret)": {
+				apiVersion: "generators.external-secrets.io/v1alpha1"
+				kind:       "Password"
+				metadata: {
+					name:      _controller.secret
+					namespace: "keycloak"
+				}
+				spec: {
+					length:      64
+					allowRepeat: true
+					noUpper:     false
+					symbols:     0
+					secretKeys: ["clientSecret"]
+				}
+			}
+			"external-secrets.io/v1/ExternalSecret": "keycloak/\(_controller.secret)": {
+				apiVersion: "external-secrets.io/v1"
+				kind:       "ExternalSecret"
+				metadata: {
+					name:      _controller.secret
+					namespace: "keycloak"
+				}
+				spec: {
+					refreshPolicy: "CreatedOnce"
+					target: {
+						name:           _controller.secret
+						creationPolicy: "Orphan"
+						template: {
+							engineVersion: "v2"
+							mergePolicy:   "Merge"
+							data: clientId: "holos-controller"
+						}
+					}
+					dataFrom: [{sourceRef: generatorRef: {
+						apiVersion: "generators.external-secrets.io/v1alpha1"
+						kind:       "Password"
+						name:       _controller.secret
+					}}]
+				}
+			}
+
+			// The controller looks for its login in its own namespace alone, so External Secrets copies this
+			// one, with an account that can read no other.
+			"external-secrets.io/v1/ExternalSecret": "\(_controller.namespace)/\(_controller.secret)": {
+				apiVersion: "external-secrets.io/v1"
+				kind:       "ExternalSecret"
+				metadata: {
+					name:      _controller.secret
+					namespace: _controller.namespace
+				}
+				spec: {
+					refreshInterval: "1h0m0s"
+					secretStoreRef: {
+						kind: "SecretStore"
+						name: "keycloak"
+					}
+					target: name: _controller.secret
+					dataFrom: [{extract: key: _controller.secret}]
+				}
+			}
+			"external-secrets.io/v1/SecretStore": "\(_controller.namespace)/keycloak": {
+				apiVersion: "external-secrets.io/v1"
+				kind:       "SecretStore"
+				metadata: {
+					name:      "keycloak"
+					namespace: _controller.namespace
+				}
+				spec: provider: kubernetes: {
+					remoteNamespace: "keycloak"
+					server: caProvider: {
+						type: "ConfigMap"
+						name: "kube-root-ca.crt"
+						key:  "ca.crt"
+					}
+					auth: serviceAccount: name: _controller.reader
+				}
+			}
+			"v1/ServiceAccount": "\(_controller.namespace)/\(_controller.reader)": {
+				apiVersion: "v1"
+				kind:       "ServiceAccount"
+				metadata: {
+					name:      _controller.reader
+					namespace: _controller.namespace
+				}
+				// No pod uses it. External Secrets asks for a token of its own.
+				automountServiceAccountToken: false
+			}
+			"rbac.authorization.k8s.io/v1/Role": "keycloak/\(_controller.reader)": {
+				apiVersion: "rbac.authorization.k8s.io/v1"
+				kind:       "Role"
+				metadata: {
+					name:      _controller.reader
+					namespace: "keycloak"
+				}
+				rules: [{
+					apiGroups: [""]
+					resources: ["secrets"]
+					resourceNames: [_controller.secret]
+					verbs: ["get"]
+				}]
+			}
+			"rbac.authorization.k8s.io/v1/RoleBinding": "keycloak/\(_controller.reader)": {
+				apiVersion: "rbac.authorization.k8s.io/v1"
+				kind:       "RoleBinding"
+				metadata: {
+					name:      _controller.reader
+					namespace: "keycloak"
+				}
+				roleRef: {
+					apiGroup: "rbac.authorization.k8s.io"
+					kind:     "Role"
+					name:     _controller.reader
+				}
+				subjects: [{
+					kind:      "ServiceAccount"
+					name:      _controller.reader
+					namespace: _controller.namespace
+				}]
 			}
 		}
 
@@ -304,6 +536,7 @@ _image: "quay.io/keycloak/keycloak:26.8.4@sha256:d6fa62cdbf02f731d58ecc23d26dc90
 								{name: "REALM", value: Realm},
 								{name: "CLIENT_ID", valueFrom: secretKeyRef: {name: _config.adminSecret, key: "client-id"}},
 								{name: "KC_CLI_CLIENT_SECRET", valueFrom: secretKeyRef: {name: _config.adminSecret, key: "client-secret"}},
+								if Controller {name: "CONTROLLER_SECRET", valueFrom: secretKeyRef: {name: _controller.secret, key: "clientSecret"}},
 							]
 							volumeMounts: [
 								{name: "realm", mountPath: "/realm", readOnly: true},
@@ -348,5 +581,8 @@ _image: "quay.io/keycloak/keycloak:26.8.4@sha256:d6fa62cdbf02f731d58ecc23d26dc90
 		givenName:  "Ada"
 		familyName: "Lovelace"
 		admin:      true
+		groups: ["platform/owners"]
 	}
+	groups: ["platform/owners", "platform/viewers"]
+	controller: true
 }

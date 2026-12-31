@@ -1,0 +1,99 @@
+# The Holos controller, which makes the groups, the clients and the members of a Keycloak realm from
+# objects in the cluster, and the organizations and repositories of a Quay registry.
+module: packages.holos.run/holos-controller@v0
+shape: v0.5.0
+upstream:
+  url: https://raw.githubusercontent.com/holos-run/controller/v{version}/config/deploy/holos-controller/manager.yaml
+  version: 0.33.5
+  sha256: 61cf7aa76b3ba6c19969ee147bdcf8acdcf29e9016c691b799e12f4ab80ba590
+  # The controller does not start without all of its types.
+  files:
+    - url: https://raw.githubusercontent.com/holos-run/controller/v{version}/config/crd/holos-controller/bases/keycloak.holos.run_clients.yaml
+      sha256: d47846f9155312fb9f40d4bde95bcb23f0b43fcb080d6eb691fa43ab3d6fa812
+    - url: https://raw.githubusercontent.com/holos-run/controller/v{version}/config/crd/holos-controller/bases/keycloak.holos.run_groupattributes.yaml
+      sha256: ee3da80ff138591e33a45af1811fee6daa275452ca1b6ac05a471b4ff37edf5d
+    - url: https://raw.githubusercontent.com/holos-run/controller/v{version}/config/crd/holos-controller/bases/keycloak.holos.run_groupmemberships.yaml
+      sha256: 10341d4bd96fbb2c62f4625b66b2d5deeacca57095ffd98b6249cd2f8bba3351
+    - url: https://raw.githubusercontent.com/holos-run/controller/v{version}/config/crd/holos-controller/bases/keycloak.holos.run_groups.yaml
+      sha256: d54d8ed349aea10b747482d72a89ebd7d0e2b511b1a035681a677857d966677e
+    - url: https://raw.githubusercontent.com/holos-run/controller/v{version}/config/crd/holos-controller/bases/keycloak.holos.run_instances.yaml
+      sha256: 696f0a74194b1298725249a5ebba8e83d83be11702ab8041db24f4458c7898cf
+    - url: https://raw.githubusercontent.com/holos-run/controller/v{version}/config/crd/holos-controller/bases/keycloak.holos.run_users.yaml
+      sha256: 87e220655b3ee0610d92b7a3c699b5b710fd75a42ac13fb97c3d6d230f0ea1d9
+    - url: https://raw.githubusercontent.com/holos-run/controller/v{version}/config/crd/holos-controller/bases/quay.holos.run_organizations.yaml
+      sha256: baaa235110131c22c2aafd09766042705894e23e1265c3afa750b4fbb5efb2d4
+    - url: https://raw.githubusercontent.com/holos-run/controller/v{version}/config/crd/holos-controller/bases/quay.holos.run_repositories.yaml
+      sha256: d0d567d2148efbc019fffa26ca6dbf69abf08a87631c43cdc5a0f98498ba1eca
+    - url: https://raw.githubusercontent.com/holos-run/controller/v{version}/config/crd/holos-controller/bases/security.holos.run_referencegrants.yaml
+      sha256: af667a412674a21ce2e2a683ea744977c0ea1e9858ecffbcdd0b211b359c8805
+    - url: https://raw.githubusercontent.com/holos-run/controller/v{version}/config/crd/holos-controller/bases/substrate.holos.run_atespaces.yaml
+      sha256: 1585040f84ec02f13f999044af994a74492ccf782fe8e5420178ae8a8659266a
+    - url: https://raw.githubusercontent.com/holos-run/controller/v{version}/config/deploy/holos-controller/rbac/groupattribute_editor_role.yaml
+      sha256: 2b941726ed5d2ed44752b35f939182c2652ab9b4c976e3912cbb7f60d8ffa95b
+    - url: https://raw.githubusercontent.com/holos-run/controller/v{version}/config/deploy/holos-controller/rbac/groupattribute_viewer_role.yaml
+      sha256: bd206530abf2efa18cae8e4a99ae424f44c176d34011682fcdb42e15f051d487
+    - url: https://raw.githubusercontent.com/holos-run/controller/v{version}/config/deploy/holos-controller/rbac/groupmembership_editor_role.yaml
+      sha256: 22cd446d829855888d7ef5282a69e0023aa366a8ccd0d5baf61021fee59ee9da
+    - url: https://raw.githubusercontent.com/holos-run/controller/v{version}/config/deploy/holos-controller/rbac/groupmembership_viewer_role.yaml
+      sha256: b29f0f94e74f5f370027304b3660b17bf6e6ca5b0569416f37d4d08c8413edde
+    - url: https://raw.githubusercontent.com/holos-run/controller/v{version}/config/deploy/holos-controller/rbac/leader_election_role.yaml
+      sha256: a84ab79997e6c6c4ee1f17ca62c70b6e11cdd11b00f25568c2e54837cb0a1e57
+    - url: https://raw.githubusercontent.com/holos-run/controller/v{version}/config/deploy/holos-controller/rbac/leader_election_role_binding.yaml
+      sha256: 5ae02945ea08e3f6db336814de02122f97d3d3d32db1220e76c4e4e3fb86a597
+    - url: https://raw.githubusercontent.com/holos-run/controller/v{version}/config/deploy/holos-controller/rbac/metrics_reader_role.yaml
+      sha256: 843f412251790c1a346b49300b5e4a9620f178036656b5d5c81c3025dae64f41
+    - url: https://raw.githubusercontent.com/holos-run/controller/v{version}/config/deploy/holos-controller/rbac/role.yaml
+      sha256: d54caefa79be2c5d2be3bb988dac19e1a05ea910652bc0684a3cb6f74ff36c33
+    - url: https://raw.githubusercontent.com/holos-run/controller/v{version}/config/deploy/holos-controller/rbac/role_binding.yaml
+      sha256: a452256b8eca3573bc013bd17632df6e98dfd76589efb521807ae73c95711bad
+    - url: https://raw.githubusercontent.com/holos-run/controller/v{version}/config/deploy/holos-controller/rbac/service_account.yaml
+      sha256: c689a096d5b87f1232b2a4a5e40c44e085570a1ba2b0c9a606cb6ef4751a1300
+    - url: https://raw.githubusercontent.com/holos-run/controller/v{version}/config/deploy/holos-controller/metrics_service.yaml
+      sha256: 4f3d5cfea1c79f680a0b47603c718d4d23bd4128d67068f2e95791987d02e3c0
+  license:
+    url: https://raw.githubusercontent.com/holos-run/controller/v{version}/LICENSE
+    sha256: cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
+  notice:
+    url: https://raw.githubusercontent.com/holos-run/controller/v{version}/NOTICE
+    sha256: 7f0a11c5a6a4225ea5ec61f1f6299631b04740a7412463e7fdb107d14344350b
+namespace: holos-controller
+separateCRDs: true
+patches:
+  apps/v1/Deployment:
+    holos-controller/holos-controller-manager:
+      spec:
+        template:
+          spec:
+            # With more than one replica, each is on a node of its own. The pods of an older revision
+            # don't count, or a rollout could wait for one more node.
+            topologySpreadConstraints:
+              - maxSkew: 1
+                topologyKey: kubernetes.io/hostname
+                whenUnsatisfiable: DoNotSchedule
+                labelSelector:
+                  matchLabels:
+                    control-plane: controller-manager
+                matchLabelKeys: [pod-template-hash]
+            containers:
+              - name: manager
+                $patch: merge
+                image: ghcr.io/holos-run/holos-controller:v{version}
+                imagePullPolicy: IfNotPresent
+extra:
+  # In the mesh, so that its connections in the cluster are encrypted.
+  - apiVersion: v1
+    kind: Namespace
+    metadata:
+      name: holos-controller
+      labels:
+        istio.io/dataplane-mode: ambient
+  - apiVersion: policy/v1
+    kind: PodDisruptionBudget
+    metadata:
+      name: holos-controller-manager
+      namespace: holos-controller
+    spec:
+      maxUnavailable: 1
+      selector:
+        matchLabels:
+          control-plane: controller-manager

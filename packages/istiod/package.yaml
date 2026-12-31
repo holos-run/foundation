@@ -30,6 +30,38 @@ helm:
     # As in istio-base.
     base:
       validationFailurePolicy: Fail
+  options:
+    authenticator:
+      description: |
+        An AuthorizationPolicy with the action CUSTOM can ask the package holos-authenticator about a
+        request. It names the provider holos-authenticator. The provider has two seconds to answer, and
+        without an answer the request is refused.
+      values:
+        meshConfig:
+          extensionProviders:
+            - name: holos-authenticator
+              envoyExtAuthzGrpc:
+                service: holos-authenticator.holos-authenticator.svc.cluster.local
+                port: 9000
+                timeout: 2s
+    clusterCA:
+      description: |
+        istiod also trusts the certificate authority of the cluster when it gets the keys of an issuer for a
+        RequestAuthentication. It reads the key ca.crt of the ConfigMap cluster-ca in the namespace
+        istio-system, which a Bundle of the package trust-manager makes. It waits for the ConfigMap before
+        it starts, and reads it only then, so restart it for another authority.
+      values:
+        # istiod knows only this path.
+        volumes:
+          - name: extra-ca
+            configMap:
+              name: cluster-ca
+              items:
+                - {key: ca.crt, path: extra.pem}
+        volumeMounts:
+          - name: extra-ca
+            mountPath: /cacerts
+            readOnly: true
 webhooks:
   # istiod makes its own certificate, and adds the names in this variable.
   certificate:

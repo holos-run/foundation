@@ -20,7 +20,7 @@ import (
 	name?: string
 
 	// listeners has the names that the Gateway answers on port 443, by the name of the listener.
-	// Each has a certificate of its own.
+	// Each has a certificate of its own, except one with passthrough.
 	listeners!: [=~"^[a-z0-9]([-a-z0-9]*[a-z0-9])?$" & strings.MaxRunes(57)]: {
 		// hostname is a DNS name, such as "*.example.com". A wildcard stands for one label in the
 		// certificate.
@@ -28,6 +28,9 @@ import (
 		// namespaceLabels select the namespaces whose routes the listener takes. Whoever can set
 		// them can answer on its names. Default: {"holos.run/ingress": "platform"}
 		namespaceLabels?: {[string]: string}
+		// passthrough leaves the TLS to the Service behind the gateway, which a TLSRoute names, so the
+		// gateway sees nothing of a request. A client in restricted does not reach it. Default: false
+		passthrough?: bool
 	}
 
 	// replicas is the number of pods. Default: 1
@@ -143,6 +146,7 @@ _#Path: =~"^/[^*]*\\*?$" | =~"^\\*[^*]+$"
 	let ServiceType = [if Service.type != _|_ {Service.type}, "ClusterIP"][0]
 	let Proxy = _config.proxyProtocol
 	let Webhooks = _config.webhooks
+	let Passthrough = {for Name, L in _config.listeners {(Name): [if L.passthrough != _|_ {L.passthrough}, false][0]}}
 
 	// With webhooks, ingress-istio has their port too, so it is not the way in from outside.
 	let IstioType = [if Webhooks != _|_ {"ClusterIP"}, ServiceType][0]
@@ -217,10 +221,17 @@ _#Path: =~"^/[^*]*\\*?$" | =~"^\\*[^*]+$"
 						name:     Name + P.suffix
 						hostname: L.hostname
 						port:     P.port
-						protocol: "HTTPS"
-						tls: {
-							mode: "Terminate"
-							certificateRefs: [{kind: "Secret", name: "ingress-\(Name)-tls"}]
+						if Passthrough[Name] {
+							protocol: "TLS"
+							tls: mode: "Passthrough"
+							allowedRoutes: kinds: [{group: "gateway.networking.k8s.io", kind: "TLSRoute"}]
+						}
+						if !Passthrough[Name] {
+							protocol: "HTTPS"
+							tls: {
+								mode: "Terminate"
+								certificateRefs: [{kind: "Secret", name: "ingress-\(Name)-tls"}]
+							}
 						}
 						allowedRoutes: namespaces: {
 							from: "Selector"
@@ -283,10 +294,10 @@ _#Path: =~"^/[^*]*\\*?$" | =~"^\\*[^*]+$"
 			}
 		}
 
-		// One for each listener. A browser uses a connection for every name of its certificate, and
+		// One for each listener that ends TLS. A browser uses a connection for every name of its certificate, and
 		// a listener answers 404 for the names of another one.
 		"cert-manager.io/v1/Certificate": {
-			for Name, L in _config.listeners {
+			for Name, L in _config.listeners if !Passthrough[Name] {
 				"istio-ingress/ingress-\(Name)": {
 					apiVersion: "cert-manager.io/v1"
 					kind:       "Certificate"
@@ -494,6 +505,7 @@ _#Path: =~"^/[^*]*\\*?$" | =~"^\\*[^*]+$"
 	listeners: {
 		https: hostname: "*.example.com"
 		sites: hostname: "*.sites.example.com"
+		k8s: {hostname: "k8s.example.com", passthrough: true}
 	}
 	proxyProtocol: from: ["192.0.2.10/32"]
 	restricted: connectors: {
