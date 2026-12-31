@@ -1,0 +1,17 @@
+# The controller trusts the certificate authority of the cluster besides the public ones.
+spec:
+  template:
+    spec:
+      containers:
+        - name: manager
+          env:
+            - name: SSL_CERT_DIR
+              value: /etc/trust-bundle
+          volumeMounts:
+            - name: trust-bundle
+              mountPath: /etc/trust-bundle
+              readOnly: true
+      volumes:
+        - name: trust-bundle
+          configMap:
+            name: cluster-ca
