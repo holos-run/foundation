@@ -47,8 +47,8 @@ A required parameter has no default, since only the site knows the value. Withou
 it, the render stops and names it. Cilium's `k8sServiceHost` is one.
 
 A package has one component, except `cert-manager`, `trust-manager`, `external-secrets`,
-`argo-cd`, `cloudnative-pg`, `keycloak-operator`, `holos-controller`, `holos-authenticator`, `kro` and
-`aws-load-balancer-controller`. Their CRDs are a component of their own, so that a site can deploy them first. All have the same
+`argo-cd`, `cloudnative-pg`, `keycloak-operator`, `holos-controller`, `holos-authenticator`, `kro`,
+`agent-substrate` and `aws-load-balancer-controller`. Their CRDs are a component of their own, so that a site can deploy them first. All have the same
 fields:
 
 ```cue
@@ -1050,6 +1050,102 @@ components: "rustfs": rustfs.#Component & {
 - The web console is off. `config: values: config: rustfs: console_enable: "true"` turns it on, on
   port 9001.
 
+### Containers that sleep
+
+`agent-substrate` has [Agent Substrate](https://github.com/agent-substrate/substrate), which runs
+containers as actors. An actor runs in a sandbox of gVisor on a shared worker. While nobody uses it, it
+sleeps in a bucket with its files and its memory, and a request wakes it on any node. The package runs
+version 1.1.0 with [the changes of our fork](https://github.com/holos-run/substrate). Its CRDs are a
+component of their own:
+
+```cue
+import (
+	substrate_crds "packages.holos.run/agent-substrate/crds"
+	"packages.holos.run/agent-substrate:agent_substrate"
+)
+
+components: "agent-substrate-crds": substrate_crds.#Component & {
+	annotations: "argocd.argoproj.io/sync-options": "Prune=false,Delete=false"
+}
+components: "agent-substrate": agent_substrate.#Component & {
+	config: {
+		issuer: url: "https://container.googleapis.com/v1/projects/example/locations/us-central1/clusters/example"
+		storage: gcs: {
+			bucket:         "example-snapshots"
+			serviceAccount: "substrate-snapshots@example.iam.gserviceaccount.com"
+		}
+		imageCredentials: {
+			config:   "/etc/srv/kubernetes/cri_auth_config.yaml"
+			binaries: "/home/kubernetes/bin"
+		}
+		database: {
+			host:   "db.example.com"
+			secret: "substrate-db"
+			ca: {name: "substrate-db", key: "ca"}
+		}
+		workerPools: default: {
+			replicas: 2
+			labels: "example.com/pool": "default"
+			requests: memory: "4Gi"
+			limits: memory:   "4Gi"
+		}
+	}
+}
+```
+
+- **It needs Kubernetes 1.37,** also on the nodes, for the certificates that the kubelet gets for each pod.
+- **No pod starts before the key pools are there.** They are Secrets that only the cluster has. Make them
+  once, after the namespaces are there, with the installer of upstream. A second run keeps each pool that
+  exists. The commit is the one in [`upstream.sh`](packages/agent-substrate/upstream.sh):
+
+  ```shell
+  git clone https://github.com/holos-run/substrate && cd substrate
+  git checkout 682b19fa0891321fce6f02d5d3761537d5cf7648
+  go run ./cmd/ate-setup create podcertificate-controller-cas
+  go run ./cmd/ate-setup create jwt-authority-pool
+  go run ./cmd/ate-setup create actor-id-ca-pool
+  go run ./cmd/ate-setup create actor-id-ca-certs
+  go run ./cmd/ate-setup create egress-mitm-ca-pool
+  ```
+
+  Argo CD does not know the Secrets, and deletes neither of their namespaces. **The certificates in them
+  are good for one year,** and then the parts of Substrate trust each other no more. Nothing renews them:
+  upstream has no command for it yet, and we have not tried a way.
+- **The database has the list of the actors, and the bucket has what is in them.** Each is worth nothing
+  without the other, so keep both, and clean up neither by age. The user of the database has to own it.
+  Substrate makes the schema `substrate` in it.
+- **With `gcs`, there is no key.** Turn on the API `iamcredentials.googleapis.com`. Give the Google service
+  account the roles Storage Object Admin and Storage Bucket Viewer on the bucket. Give the
+  ServiceAccount `ate-system/ate-api-server` the same two on the bucket, and Service Account Token Creator on
+  the Google service account. Its name in IAM is
+  `principal://iam.googleapis.com/projects/<number>/locations/global/workloadIdentityPools/<project>.svc.id.goog/subject/ns/ate-system/sa/ate-api-server`.
+  A node gets a token for one actor at a time, and has no right to the bucket itself.
+- **With `imageCredentials`, the nodes pull the images of the actors as `ate-system/atelet`,** and not with
+  the rights of the node. On Google Cloud, give that ServiceAccount the role Artifact Registry Reader on each
+  repository with such images. Nobody needs it for an image that is public.
+- **With `s3`, the bucket is in a store such as `rustfs`:** `storage: s3: {bucket: "substrate", endpoint:
+  "http://rustfs-svc.rustfs.svc:9000", secret: "rustfs-substrate"}`. Every node has the keys of the
+  Secret, so make a user that can open this bucket alone. The site makes the bucket too.
+- **An actor that is awake is on its node alone.** When the node is lost, the actor crashes. It stays so until
+  `kubectl ate revert actor <name> -a <atespace>` takes it back to what the bucket has. What came after is
+  lost. When a node is drained, the main process of the actor gets a SIGTERM. If it goes on, whoever runs the
+  actors has 30 minutes to put it to sleep with `--mode=sync`. So nodes that can go at any time, such as Spot,
+  are for actors that sleep soon after each use.
+- **A node that vanishes without a word is in the list for about a minute more.** An actor that somebody wakes
+  in that time can get a worker there, and crashes. `revert` helps here too, and nothing is lost.
+- **An actor that just fell asleep is on its node alone too,** until `uploadDelay` is over and the bucket
+  has it. `kubectl ate suspend actor <name> -a <atespace> --mode=sync` waits for the bucket.
+- **Substrate has rights of its own.** Who may do what is in its database and not in Kubernetes. The `owners` may do
+  everything. `callers` are the only programs that reach an actor, apart from `kubectl ate proxy`. A pod reaches the API only from a
+  namespace with the label `ate.dev/api-access: "true"`.
+- **Its three namespaces are for administrators alone.** The pods of `ate-system` and `ate-workers` are
+  privileged, since they make the sandboxes. `podcertificate-controller-system` has the keys that sign the
+  identity of every pod. Let nobody else make a pod or read a Secret there.
+- **After you change a password or a key in a Secret, restart the pods of `ate-system`.** They read it at
+  their start.
+- **It leaves out** the sandboxes with a virtual machine, and the provider that gives an actor the Secrets of
+  Kubernetes.
+
 ### Kinds of your own
 
 `kro` has [KRO](https://kro.run), the Kube Resource Orchestrator. A `ResourceGraphDefinition` names a kind and
@@ -1325,8 +1421,8 @@ between them.
 
 `packages/cluster-ca` has no upstream, and a person wrote it. `check` only renders
 it. The same holds for `packages/network-cilium/resources`, which is a part of
-`network-cilium` and has no module of its own. `ingress-gateway`, `keycloak` and
-`holos-authenticator` are also by hand. Such a package that has a required parameter also needs an `#Example`, a config
+`network-cilium` and has no module of its own. `ingress-gateway`, `keycloak`,
+`holos-authenticator` and `agent-substrate` are also by hand. Such a package that has a required parameter also needs an `#Example`, a config
 that renders.
 
 `check` also refuses any package, a meta-package included, that does not write
@@ -1362,6 +1458,10 @@ control plane gives no Node a range. Two pods on two nodes ask each other.
 
 [`test/kro.sh`](test/kro.sh) does it for `kro`. A definition makes a kind and an instance makes its objects.
 Then it tries to write as KRO what KRO may not write.
+
+[`test/agent-substrate.sh`](test/agent-substrate.sh) does it for `agent-substrate`, with `rustfs` and a
+PostgreSQL. An actor writes a word and sleeps, its node goes away, and it wakes on another node with its file and
+its memory.
 
 [`test/webhooks.sh`](test/webhooks.sh) does it for the [webhooks behind a URL](#webhooks-behind-a-url). The
 cluster starts while no webhook answers. Then the API server calls each one through a proxy outside the

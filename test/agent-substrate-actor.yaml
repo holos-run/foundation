@@ -1,0 +1,38 @@
+# An actor with a web server. It keeps a word in a file, and the number that it drew at its start in
+# the memory of the server. So the number is another one when it starts anew.
+metadata:
+  atespace: test
+  name: word
+workerSelector:
+  matchLabels:
+    example.com/pool: actors
+containers:
+  - name: word
+    image: public.ecr.aws/docker/library/busybox:1.37@sha256:5b0da975d434fb4475a57a353c505122dffbe8b066b7414a3a4391e20bc41028
+    command:
+      - /bin/sh
+      - -euc
+      - |
+        mkdir -p /www/cgi-bin
+        cat >/www/cgi-bin/word <<'END'
+        #!/bin/sh
+        printf 'Content-Type: text/plain\r\n\r\n'
+        [ "$REQUEST_METHOD" != POST ] || head -c "$CONTENT_LENGTH" >/data/word
+        echo "$(cat /data/word) $START"
+        END
+        chmod +x /www/cgi-bin/word
+        echo ready >/www/index.html
+        START=$(cat /proc/sys/kernel/random/uuid) exec httpd -f -p 80 -h /www
+    wakeupProbe:
+      httpGet: {path: /, port: 80}
+    volumeMounts:
+      - {name: data, mountPath: /data}
+resources:
+  limits:
+    cpuMillicores: 500
+    memoryBytes: 134217728
+snapshotConfig:
+  preferredFidelity: SNAPSHOT_FIDELITY_MEMORY
+volumes:
+  - name: data
+    durableDir: {}
