@@ -18,6 +18,10 @@ export CUE_REGISTRY=${CUE_REGISTRY:-packages.holos.run=quay.io/holos-run}
 cluster=foundation-webhooks
 proxy=$cluster-proxy
 haproxy=docker.io/library/haproxy:3.2-alpine@sha256:8599e41b8a250dbec0e12c70f3a824cd3e447354aacc0083c27cfbec8cd0bcf5
+# The controller's image, by the package's own digest, from our copy, since public.ecr.aws often
+# answers GitHub's runners with 429 Too Many Requests. README.md says how to refresh the copy.
+upstream=public.ecr.aws/eks/aws-load-balancer-controller
+mirror=quay.io/holos-run/mirror/aws-load-balancer-controller
 # The API server looks these names up in Docker's DNS, which has them while the proxy runs.
 domain=webhooks.example.com
 vpc=vpc-00000000000000000
@@ -72,7 +76,7 @@ webhooks() {
 			vpcId:       \"$vpc\"
 			roleARN:     \"arn:aws:iam::111122223333:role/example\"
 		}
-	}" >"$tmp/$p.json" &
+	}" | sed "s|\"$upstream:|\"$mirror:|" >"$tmp/$p.json" &
 	wait
 	apply cert-manager external-secrets trust-manager istio-base istiod aws-load-balancer-controller
 }
