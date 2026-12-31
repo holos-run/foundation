@@ -64,6 +64,11 @@ func (s Spec) variants() ([]*variant, error) {
 			if lookup(option.Values, path) == nil {
 				return nil, fmt.Errorf("option %s: parameter %s: it is required, so give an example in the values", name, path)
 			}
+			for other, o := range s.Helm.Options {
+				if other != name && lookup(o.Values, path) != nil {
+					return nil, fmt.Errorf("option %s: it sets the parameter %s of the option %s", other, path, name)
+				}
+			}
 		}
 		for _, v := range vs {
 			h := *v.helm

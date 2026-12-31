@@ -375,7 +375,8 @@ one.
 - **The size is the length of a prefix,** so a larger number is a smaller range. It has to be larger
   than the one of the range for all pods, and at most 29. The package doesn't check that.
 - **To get more addresses, add a range** behind the first, with a space between them. Never change a
-  range or the size that a cluster has.
+  range or the size that a cluster has. The operator reads the ranges when it starts, so restart it:
+  `kubectl --namespace kube-system rollout restart deployment/cilium-operator`.
 - **The mode can't change on a running cluster** without making all its pods again, and Cilium
   advises against it. Choose it before the first node, and make a new cluster to change it.
 

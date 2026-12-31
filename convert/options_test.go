@@ -95,6 +95,14 @@ func TestOptions(t *testing.T) {
 }
 
 func TestRefusesOptions(t *testing.T) {
+	name := map[string]any{"certificate": map[string]any{"commonName": "example.com"}}
+	dir := withOptions(t, demo(t, nil), map[string]Option{
+		"a": {Description: "It does.", Values: name, Parameters: map[string]Parameter{"certificate.commonName": {}}},
+		"b": {Description: "It does too.", Values: name},
+	})
+	_, err := Run(context.Background(), Options{ResolveImage: testDigest, Dir: dir})
+	wantError(t, err, "option b: it sets the parameter certificate.commonName of the option a")
+
 	for _, name := range []string{"a.b", "_a", "#a"} {
 		dir := withOptions(t, demo(t, nil), map[string]Option{name: {Description: "It does.", Values: map[string]any{"feature": false}}})
 		_, err := Run(context.Background(), Options{ResolveImage: testDigest, Dir: dir})
