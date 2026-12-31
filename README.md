@@ -1300,6 +1300,16 @@ control plane gives no Node a range. Two pods on two nodes ask each other.
 cluster starts while no webhook answers. Then the API server calls each one through a proxy outside the
 cluster, and refuses a server whose certificate lacks the name.
 
+That test takes the image of the AWS Load Balancer Controller from a copy on Quay.io, since AWS's public
+registry often refuses GitHub's runners. The package still names the image of AWS. The copy has the same
+digest, so the test can't pass with another image. Before you raise the chart, copy the new one, which needs
+a login to Quay.io that can write there:
+
+```shell
+crane copy public.ecr.aws/eks/aws-load-balancer-controller:<version> \
+  quay.io/holos-run/mirror/aws-load-balancer-controller:<version>
+```
+
 [`test/gateway-webhooks.sh`](test/gateway-webhooks.sh) does it for the setting `webhooks` of
 `ingress-gateway`. The API server calls each webhook through the gateway, and a site answers at the other
 load balancer. Then the gateway and istiod start again while the way is broken.
