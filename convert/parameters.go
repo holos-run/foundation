@@ -16,10 +16,11 @@ import (
 // parameter is a chart value that a site can set, while the converter looks
 // for the places where it lands.
 type parameter struct {
-	path  string // in the chart's values, such as service.clusterIP
-	def   any    // the value of the package, or else of the chart
-	probe any
-	ref   string // CUE expression for the value in the package
+	path   string // in the chart's values, such as service.clusterIP
+	option string // that the parameter belongs to, or empty
+	def    any    // the value of the package, or else of the chart
+	probe  any
+	ref    string // CUE expression for the value in the package
 	// required means that the package has no default. def is then an example.
 	required bool
 	pattern  string // that a string has to match, or empty
@@ -36,16 +37,31 @@ func newParameters(h *Helm, defaults map[string]any) ([]*parameter, error) {
 		return nil, nil
 	}
 	var params []*parameter
-	for i, path := range slices.Sorted(maps.Keys(h.Parameters)) {
+	for _, path := range slices.Sorted(maps.Keys(h.Parameters)) {
 		def := lookup(h.Values, path)
 		if def == nil {
 			def = lookup(defaults, path)
 		}
-		p := &parameter{path: path, def: def, probe: h.Parameters[path].Probe, ref: "_values" + selector(path),
-			required: h.Parameters[path].Required, pattern: h.Parameters[path].Pattern}
-		if p.required && lookup(h.Values, path) == nil {
+		p := h.Parameters[path]
+		if p.Required && lookup(h.Values, path) == nil {
 			return nil, fmt.Errorf("parameter %s: it is required, so give an example in the values", path)
 		}
+		params = append(params, &parameter{path: path, def: def, probe: p.Probe, ref: "_values" + selector(path),
+			required: p.Required, pattern: p.Pattern})
+	}
+	for _, name := range slices.Sorted(maps.Keys(h.Options)) {
+		o := h.Options[name]
+		values, err := normalize(o.Values)
+		if err != nil {
+			return nil, err
+		}
+		for _, path := range slices.Sorted(maps.Keys(o.Parameters)) {
+			params = append(params, &parameter{path: path, option: name, def: lookup(values, path), probe: o.Parameters[path].Probe,
+				ref: "_config.options" + selector(name) + selector(path), required: true, pattern: o.Parameters[path].Pattern})
+		}
+	}
+	for i, p := range params {
+		path, def := p.path, p.def
 		switch def.(type) {
 		case string:
 			// The capital shows a template that changes the case.
@@ -75,7 +91,6 @@ func newParameters(h *Helm, defaults map[string]any) ([]*parameter, error) {
 		if _, ok := def.(string); p.pattern != "" && !ok {
 			return nil, fmt.Errorf("parameter %s: it has a pattern, and it is not a string", path)
 		}
-		params = append(params, p)
 	}
 	return params, nil
 }

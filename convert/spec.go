@@ -117,6 +117,19 @@ type Helm struct {
 	Options map[string]Option `json:"options"`
 }
 
+// hasParameters reports whether a site can set a chart value, with an option or without.
+func (h *Helm) hasParameters() bool {
+	if h == nil {
+		return false
+	}
+	for _, o := range h.Options {
+		if len(o.Parameters) > 0 {
+			return true
+		}
+	}
+	return len(h.Parameters) > 0
+}
+
 // Parameter is a chart value that a site can set. The package puts it where the
 // chart puts it, and nothing more. So a value that a template compares with
 // something, such as a Service type, cannot be a parameter: the converter sees

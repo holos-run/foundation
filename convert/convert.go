@@ -240,8 +240,8 @@ func convert(ctx context.Context, s Spec, registry modconfig.Registry, digestsOf
 	}
 
 	var params []*parameter
-	probes := map[string]any{} // the values of the parameters that are the probes
-	if s.Helm != nil && len(s.Helm.Parameters) > 0 {
+	probes := map[string]any{} // the config with the probes in the parameters of the package
+	if s.Helm.hasParameters() {
 		chart, err := loader.LoadArchive(bytes.NewReader(upstream))
 		if err != nil {
 			return r, nil, err
@@ -254,17 +254,22 @@ func convert(ctx context.Context, s Spec, registry modconfig.Registry, digestsOf
 			return r, nil, err
 		}
 		for _, p := range params {
+			if p.option != "" {
+				r.Parameters = append(r.Parameters, p.path+" with the option "+p.option)
+				continue
+			}
 			r.Parameters = append(r.Parameters, p.path)
 			if p.required {
 				r.Required = append(r.Required, p.path)
 			}
-			set(probes, p.path, p.probe)
+			set(probes, "values."+p.path, p.probe)
 		}
 		for _, v := range vs {
 			values, err := normalize(v.helm.Values)
 			if err != nil {
 				return r, nil, err
 			}
+			params := v.parameters(params)
 			for _, p := range params {
 				set(values, p.path, p.probe)
 			}
@@ -312,11 +317,11 @@ func convert(ctx context.Context, s Spec, registry modconfig.Registry, digestsOf
 		return r, nil, err
 	}
 	for _, v := range vs {
-		if err := compare(dir, registry, v.config(s.examples()), v.want, nil); err != nil {
+		if err := compare(dir, registry, v.config(s.examples(), params, func(p *parameter) any { return p.def }), v.want, nil); err != nil {
 			return r, nil, v.error(err)
 		}
 		if v.probes != nil {
-			if err := compare(dir, registry, v.config(map[string]any{"values": probes}), v.probes, v.checksums); err != nil {
+			if err := compare(dir, registry, v.config(probes, params, func(p *parameter) any { return p.probe }), v.probes, v.checksums); err != nil {
 				return r, nil, v.error(fmt.Errorf("with the probes: %w", err))
 			}
 		}

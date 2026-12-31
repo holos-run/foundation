@@ -323,13 +323,14 @@ image, name the whole of it in the annotation `sidecar.istio.io/proxyImage`.
 
 ### Options
 
-Some packages have options, which a site turns on with a bool. An option sets several
-chart values that belong together, and it can change what no parameter can, such as the
-containers of a pod. All are off by default. Cilium has two, and `istio-cni` and `cert-manager` have one:
+Some packages have options, which a site turns on with a bool, or with the values that only the
+site knows. An option sets several chart values that belong together, and it can change what no
+parameter can, such as the containers of a pod. All are off by default. Cilium has three, and `istio-cni` and `cert-manager` have one:
 
 | Package | Option | What it is for |
 | --- | --- | --- |
 | `cilium` | `talos` | Talos Linux, which mounts the cgroups itself and refuses the kernel capability `SYS_MODULE`, which Cilium asks for |
+| `cilium` | `clusterPool` | a control plane that gives a Node no range of pod addresses: [Cilium does it](#addresses-for-pods) |
 | `cilium` | `l2Announcements` | a network that takes no routes from the cluster: Cilium answers ARP for the addresses of `LoadBalancer` Services |
 | `cert-manager` | `publicNameservers` | a cluster whose DNS answers names of a public zone itself, and issues certificates for them with a DNS challenge |
 | `istio-cni` | `gke` | Google Kubernetes Engine, which keeps CNI plugins in another directory, and needs a `ResourceQuota` in the namespace of `istio-cni` and `ztunnel` |
@@ -346,6 +347,37 @@ components: "cilium": cilium.#Component & {
 	}
 }
 ```
+
+### Addresses for pods
+
+Each node has a range of pod addresses. By default, the control plane writes it to the Node, and
+Cilium reads it there: its mode is `kubernetes`. The controller manager needs `--allocate-node-cidrs`
+for that, and Amazon EKS has no setting for it. While `spec.podCIDR` of a Node is empty, Cilium waits,
+and no pod there gets an address. For such a control plane, the option `clusterPool` lets Cilium's
+operator give the ranges, in the mode `cluster-pool`:
+
+```cue
+components: "cilium": cilium.#Component & {
+	config: options: clusterPool: ipam: operator: {
+		clusterPoolIPv4PodCIDRList: "10.244.0.0/16"
+		clusterPoolIPv4MaskSize:    24
+	}
+}
+```
+
+Only the site knows both values, so the render stops without one of them. These allow 256 nodes with
+254 addresses each. `kubectl get ciliumnodes` shows the range of each node, and the Node stays without
+one.
+
+- **The range must not overlap another network.** That is the network of the nodes, such as the VPC,
+  the range of Services, and the networks of your other clusters. The package can't check it, and
+  nodes can lose their connection to each other when it does.
+- **The size is the length of a prefix,** so a larger number is a smaller range. It has to be larger
+  than the one of the range for all pods, and at most 29. The package doesn't check that.
+- **To get more addresses, add a range** behind the first, with a space between them. Never change a
+  range or the size that a cluster has.
+- **The mode can't change on a running cluster** without making all its pods again, and Cilium
+  advises against it. Choose it before the first node, and make a new cluster to change it.
 
 ### Volumes from Ceph
 
@@ -848,6 +880,11 @@ For such a value, `package.yaml` can have an [option](#options), with a `descrip
 options, and it writes the package only when the package gives the same objects as upstream
 in each of them. An option can't set a parameter, and one that changes nothing is refused.
 
+An option can also have `parameters` of its own, for values that only a site knows. Its `values` have
+an example of each. A site turns such an option on with a struct of them in place of the bool, and the
+package does not render without each one. [`packages/cilium/package.yaml`](packages/cilium/package.yaml)
+has one.
+
 Neither can remove a container that the chart always has. For that, `patches` in
 `package.yaml` takes a list of `{name: <name>, $patch: delete}`, as
 [`packages/ceph-csi-rbd/package.yaml`](packages/ceph-csi-rbd/package.yaml) does. These `patches` take
@@ -916,6 +953,9 @@ header, in about three minutes.
 
 [`test/keycloak.sh`](test/keycloak.sh) does it for `keycloak-operator` and `keycloak`, with a database of
 `cloudnative-pg`. It signs a person in, loses a server, and changes the list of people.
+
+[`test/cilium.sh`](test/cilium.sh) does it for the option `clusterPool` of `cilium`, on a cluster whose
+control plane gives no Node a range. Two pods on two nodes ask each other.
 
 ### On GitHub
 

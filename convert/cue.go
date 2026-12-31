@@ -282,6 +282,7 @@ func componentFiles(files map[string][]byte, s Spec, dir string, vs []*variant, 
 	config := map[string]any{"name": optional{"string", name}}
 	values := map[string]any{}
 	configValues := map[string]any{}
+	optionConfig := map[string]map[string]any{} // the parameters of each option that has some
 	for _, p := range params {
 		typ := "string"
 		if _, ok := p.def.(string); !ok {
@@ -294,6 +295,13 @@ func componentFiles(files map[string][]byte, s Spec, dir string, vs []*variant, 
 		if p.pattern != "" {
 			typ += " & =~" + quote(p.pattern)
 		}
+		if p.option != "" {
+			if optionConfig[p.option] == nil {
+				optionConfig[p.option] = map[string]any{}
+			}
+			set(optionConfig[p.option], p.path, mandatory{typ})
+			continue
+		}
 		ref := "_config.values" + selector(p.path)
 		if p.required {
 			set(configValues, p.path, mandatory{typ})
@@ -303,7 +311,7 @@ func componentFiles(files map[string][]byte, s Spec, dir string, vs []*variant, 
 		set(configValues, p.path, optional{typ, p.def})
 		set(values, p.path, withDefault(ref, p.def))
 	}
-	if len(params) > 0 {
+	if len(configValues) > 0 {
 		config["values"] = configValues
 	}
 	if len(workloadConfig) > 0 {
@@ -315,6 +323,10 @@ func componentFiles(files map[string][]byte, s Spec, dir string, vs []*variant, 
 		for _, o := range options {
 			on[o] = withDefault("_config.options"+selector(o), false)
 			about[o] = described{"bool", s.Helm.Options[o].Description}
+			if optionConfig[o] != nil {
+				on[o] = expr("[if _config.options" + selector(o) + " != _|_ {true}, false][0]")
+				about[o] = described{source(optionConfig[o]), s.Helm.Options[o].Description}
+			}
 		}
 		config["options"] = about
 		optionValues = "\t_options: " + source(on) + "\n"

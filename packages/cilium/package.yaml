@@ -57,6 +57,28 @@ helm:
     k8sServicePort: {}
     tunnelPort: {}
   options:
+    clusterPool:
+      description: |
+        The control plane gives a Node no range of pod addresses, so the operator of Cilium
+        does it: the mode is cluster-pool in place of kubernetes. The mode can't change on a
+        running cluster without making all pods again.
+        clusterPoolIPv4PodCIDRList is the range for all pods, such as 10.244.0.0/16. It must
+        not overlap the network of the nodes, the range of Services or the network of
+        another cluster. clusterPoolIPv4MaskSize is the length of the prefix that each node
+        gets of it, such as 24.
+      # https://docs.cilium.io/en/v1.20/network/concepts/ipam/cluster-pool/
+      values:
+        ipam:
+          mode: cluster-pool
+          operator:
+            clusterPoolIPv4PodCIDRList: 10.244.0.0/16
+            clusterPoolIPv4MaskSize: 24
+      parameters:
+        ipam.operator.clusterPoolIPv4PodCIDRList:
+          probe: 198.51.100.0/24
+          # One or more ranges, with a space between them, as the chart writes a list.
+          pattern: ^([0-9]{1,3}\.){3}[0-9]{1,3}/[0-9]{1,2}( ([0-9]{1,3}\.){3}[0-9]{1,3}/[0-9]{1,2})*$
+        ipam.operator.clusterPoolIPv4MaskSize: {}
     talos:
       description: |
         The cluster runs Talos Linux, which mounts cgroup2 itself and refuses the
