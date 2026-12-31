@@ -1,0 +1,29 @@
+apiVersion: kro.run/v1alpha1
+kind: ResourceGraphDefinition
+metadata:
+  name: greeting
+spec:
+  schema:
+    apiVersion: v1alpha1
+    group: test.example.com
+    kind: Greeting
+    spec:
+      text: string | required=true
+  resources:
+    - id: text
+      template:
+        apiVersion: v1
+        kind: ConfigMap
+        metadata:
+          name: ${schema.metadata.name}
+        data:
+          text: ${schema.spec.text}
+    - id: quota
+      template:
+        apiVersion: v1
+        kind: ResourceQuota
+        metadata:
+          name: ${schema.metadata.name}
+        spec:
+          hard:
+            pods: "3"

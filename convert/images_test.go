@@ -3,8 +3,10 @@ package convert
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -147,6 +149,54 @@ func TestIndexDigest(t *testing.T) {
 			wantError(t, err, want)
 		} else if err != nil || got != string(desc.Digest) {
 			t.Errorf("%s has %s and the error %v, want %s", image, got, err, desc.Digest)
+		}
+	}
+}
+
+func TestChartArchive(t *testing.T) {
+	ctx := context.Background()
+	registry := ocimem.New()
+	push := func(tag string, layers ...string) {
+		t.Helper()
+		var descs []ociregistry.Descriptor
+		for i, l := range append([]string{"{}"}, layers...) {
+			desc := blob(l)
+			if i == 2 {
+				desc.MediaType = "application/vnd.cncf.helm.chart.content.v1.tar+gzip"
+			}
+			if _, err := registry.PushBlob(ctx, "charts/a", desc, strings.NewReader(l)); err != nil {
+				t.Fatal(err)
+			}
+			descs = append(descs, desc)
+		}
+		b, err := json.Marshal(map[string]any{
+			"schemaVersion": 2, "mediaType": "application/vnd.oci.image.manifest.v1+json", "config": descs[0], "layers": descs[1:],
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := registry.PushManifest(ctx, "charts/a", tag, b, "application/vnd.oci.image.manifest.v1+json"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	push("1", "the signature", "the chart")
+	push("2", "an image")
+	for tag, want := range map[string]string{"1": "", "2": "oci://example.com/charts/a:2 is no Helm chart", "3": "get oci://example.com/charts/a:3"} {
+		url := "oci://example.com/charts/a:" + tag
+		ref, err := parseImage(strings.TrimPrefix(url, "oci://"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		r, err := chartArchive(ctx, registry, url, ref)
+		if want != "" {
+			wantError(t, err, want)
+			continue
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if b, err := io.ReadAll(r); err != nil || string(b) != "the chart" {
+			t.Errorf("the chart is %q with the error %v", b, err)
 		}
 	}
 }
