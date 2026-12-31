@@ -200,8 +200,12 @@ step "made the key pools"
 kubectl rollout status deployment --namespace rustfs --timeout=2m || fail "RustFS does not start"
 kubectl port-forward --namespace rustfs service/rustfs-svc 29000:9000 >"$tmp/rustfs.log" 2>&1 &
 forwards+=($!)
-retry 30 curl --silent --fail --max-time 10 --request PUT --aws-sigv4 aws:amz:us-east-1:s3 --config <(echo "user = \"$key:$secret\"") \
-	http://127.0.0.1:29000/substrate || fail "RustFS makes no bucket"
+# The keys stay out of the arguments.
+bucket() {
+	curl --silent --show-error --fail --max-time 10 --request PUT --aws-sigv4 aws:amz:us-east-1:s3 --config - \
+		http://127.0.0.1:29000/substrate <<<"user = \"$key:$secret\""
+}
+retry 30 bucket || fail "RustFS makes no bucket"
 kubectl rollout status daemonset/atelet --namespace ate-system --timeout=3m || fail "atelet does not start"
 kubectl wait --for=condition=Available deployment --all --namespace ate-system --timeout=3m || fail "Substrate does not start"
 retry 90 kubectl wait --for=jsonpath='{.status.readyReplicas}'=2 workerpool/actors --namespace ate-workers --timeout=5s || fail "the workers do not start"
