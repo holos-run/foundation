@@ -371,9 +371,10 @@ components: "istio-base": istio_base.#Component & {
 
 - **`url` stands for the Service.** Each webhook adds its own path. The package puts the name into the
   certificate of the server, and the authority of that certificate reaches the API server as before.
-- **The site makes the way from the URL to the pods,** such as a load balancer and a gateway. TLS has to
-  pass through to the pod. A gateway can tell the servers apart by the name, so give each package a name
-  of its own. The API server looks the name up in the DNS of the control plane, not in that of the cluster.
+- **The site makes the way from the URL to the pods.** The package `ingress-gateway` has a
+  [setting for it](#the-way-into-a-cluster). In any other way, TLS has to pass through to the pod too. A
+  gateway can tell the servers apart by the name, so give each package a name of its own. The API server
+  looks the name up in the DNS of the control plane, not in that of the cluster.
 - **`istio-base` has a webhook and no server.** Give it the URL of `istiod`.
 - **`optional: true` lets a new cluster start** before that way exists: the failure policy is `Ignore`. An
   object is then written also when the webhook doesn't answer, so nothing checks it. A
@@ -575,6 +576,52 @@ config: restricted: connectors: {
 It needs the address of the client, so the render stops without `proxyProtocol`, unless the `service`
 has the type `LoadBalancer` and `externalTrafficPolicy: "Local"`. With that policy the network has to
 send connections only to nodes that have a pod.
+
+**`webhooks` is for a control plane that can't reach the pods,** such as the one of Amazon EKS with
+Cilium's overlay. The gateway is then the way to the [webhooks behind a URL](#webhooks-behind-a-url). It
+takes them on port 9443, and people stay on port 443:
+
+```cue
+config: {
+	service: {type: "LoadBalancer", class: "example.com/lb", annotations: "example.com/scheme": "public"}
+	webhooks: {
+		servers: "cert-manager": {
+			hostname:  "cert-manager.webhooks.example.com"
+			namespace: "cert-manager"
+			service:   "cert-manager-webhook"
+		}
+		servers: istiod: {
+			hostname:  "istiod.webhooks.example.com"
+			namespace: "istio-system"
+			service:   "istiod"
+		}
+		service: {class: "example.com/lb", address: "<private address>", annotations: "example.com/scheme": "internal"}
+	}
+}
+```
+
+| Service | Type | Ports | For |
+| --- | --- | --- | --- |
+| `ingress-public` | `LoadBalancer`, and there is none when `service` has another type | 443 | people |
+| `ingress-webhooks` | `LoadBalancer` | 9443 | the control plane |
+| `ingress-istio`, which istiod makes | `ClusterIP` | both | the cluster itself |
+
+- **TLS passes through to the webhook,** which the gateway finds by the name in TLS. Each server gets a
+  `TLSRoute` in its namespace, so that namespace has to exist. The other packages have
+  `external-secrets-webhook` in `external-secrets`, and `trust-manager` in `cert-manager`.
+- **Only the namespaces in `servers` can attach a `TLSRoute`.** The gateway goes by their names and not by
+  a label that someone can set.
+- **Limit who reaches port 9443,** with the firewall of the network. A webhook doesn't ask who calls it.
+  The `NetworkPolicy` that comes with `proxyProtocol` leaves this port open too.
+- **Each load balancer has settings of its own:** `class`, `annotations`, `address`, `nodePort` and
+  `externalTrafficPolicy`. The first `service` also has them without `webhooks`. Some clouds, such as
+  AWS, take a fixed address from an annotation and not from `address`.
+- **The gateway starts without the webhooks.** cert-manager's validation is off in the namespace
+  `istio-ingress`, so its certificates can be changed while the way is broken. cert-manager's other webhook
+  writes who asked into each `CertificateRequest`, so a new certificate still waits for it when it is
+  required. istiod checks the objects of Istio there too.
+- **An existing load balancer gets another address.** It belongs to `ingress-istio`, which becomes a
+  `ClusterIP`, and `ingress-public` asks for a new one.
 
 ### Certificate authorities for every namespace
 
