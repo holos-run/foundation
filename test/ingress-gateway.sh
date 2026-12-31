@@ -129,6 +129,7 @@ install ingress-gateway "{
 	listeners: {
 		https: hostname: \"*.example.com\"
 		sites: hostname: \"*.sites.example.com\"
+		pass: {hostname: \"pass.example.com\", passthrough: true}
 	}
 	proxyProtocol: from: [\"$(address "$balancer")/32\"]
 	restricted: connectors: {
@@ -151,6 +152,7 @@ is() {
 }
 retry 30 is 200 inside 443 api.example.com/ || fail "a pod gets no answer over TLS"
 is 200 inside 443 page.sites.example.com/ || fail "a pod does not reach a name under sites"
+retry 60 is 200 inside 443 pass.example.com/ || fail "the TLS of a listener with passthrough does not reach the Service"
 is 404 inside 443 stranger.example.com/ || fail "a namespace without the label has a route"
 step "a pod reaches the gateway, and trusts it by the Bundle"
 
@@ -168,6 +170,10 @@ got=$(outside 203.0.113.7 'api.example.com/header?key=X-Forwarded-For' --header 
 [[ $got == *203.0.113.7 ]] || fail "the application sees $got and not the address of the client"
 status 200 203.0.113.7 login.example.com/admin
 status 200 203.0.113.7 page.sites.example.com/
+status 200 203.0.113.7 pass.example.com/
+if outside 198.51.100.7 pass.example.com/ >/dev/null 2>&1; then
+	fail "a restricted client reaches a listener with passthrough"
+fi
 status 200 198.51.100.7 api.example.com/mcp
 status 200 198.51.100.7 api.example.com:443/mcp
 status 200 198.51.100.7 login.example.com/upload/a --request POST
