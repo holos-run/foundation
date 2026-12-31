@@ -57,6 +57,22 @@ func fetch(ctx context.Context, url, digest string) ([]byte, error) {
 	return b, nil
 }
 
+// fetch downloads the upstream file, with the other files of a plain manifest behind it.
+func (u Upstream) fetch(ctx context.Context) ([]byte, error) {
+	b, err := fetch(ctx, u.url(), u.SHA256)
+	if err != nil {
+		return nil, err
+	}
+	for _, f := range u.Files {
+		more, err := fetch(ctx, u.expand(f.URL), f.SHA256)
+		if err != nil {
+			return nil, err
+		}
+		b = slices.Concat(b, []byte("\n---\n"), more)
+	}
+	return b, nil
+}
+
 // render returns the objects of the upstream file, and the names of the Helm hooks, which
 // are not among the objects. Each object that Helm would manage says that Holos does.
 func render(ctx context.Context, h *Helm, upstream []byte, values map[string]any) (objects, []string, error) {

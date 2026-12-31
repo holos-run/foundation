@@ -47,7 +47,7 @@ A required parameter has no default, since only the site knows the value. Withou
 it, the render stops and names it. Cilium's `k8sServiceHost` is one.
 
 A package has one component, except `cert-manager`, `trust-manager`, `external-secrets`,
-`argo-cd` and `cloudnative-pg`. Their CRDs are a component of their own, so that a site can deploy them first. All have the same
+`argo-cd`, `cloudnative-pg` and `keycloak-operator`. Their CRDs are a component of their own, so that a site can deploy them first. All have the same
 fields:
 
 ```cue
@@ -561,6 +561,80 @@ spec:
   come back, no replica takes over, and nobody can make or change a `Cluster`. The operator has one
   replica and elects a leader, so a site can set more.
 
+### Sign-in for people
+
+`keycloak` has one [Keycloak](https://www.keycloak.org) server with one realm, in the namespace
+`keycloak`. It needs the package `keycloak-operator`, which makes the namespace, and a PostgreSQL
+database that takes TLS. The database can be outside the cluster, or a `Cluster` of
+[CloudNativePG](#databases) as here:
+
+```cue
+import (
+	keycloak_crds "packages.holos.run/keycloak-operator/crds"
+	"packages.holos.run/keycloak-operator:keycloak_operator"
+	"packages.holos.run/keycloak"
+)
+
+components: "keycloak-operator-crds": keycloak_crds.#Component & {
+	annotations: "argocd.argoproj.io/sync-options": "Prune=false,Delete=false"
+}
+components: "keycloak-operator": keycloak_operator.#Component
+components: "keycloak": keycloak.#Component & {
+	config: {
+		hostname: "login.example.com"
+		gateway: {name: "ingress", namespace: "istio-ingress"}
+		database: {
+			host:   "keycloak-db-rw.keycloak.svc"
+			name:   "app"
+			secret: "keycloak-db-app"
+			ca: {name: "keycloak-db-ca", key: "ca.crt"}
+		}
+		adminSecret: "keycloak-admin"
+		realm: settings: displayName: "Example"
+		people: ada: {
+			email:     "ada@example.com"
+			firstName: "Ada"
+			lastName:  "Lovelace"
+			admin:     true
+		}
+	}
+}
+```
+
+- **The site makes the Secret `keycloak-admin`** before the server first starts, with the keys
+  `client-id` and `client-secret`. The server stores that client in its database, and reads the Secret
+  only once. The client may do everything, so give it a long random secret, and keep that as long as
+  the database.
+- **The realm follows Git.** The `Job` `keycloak-realm` runs at each sync of Argo CD, and brings the
+  settings and the people to what Git has. It leaves alone what Git does not have, such as a client
+  that somebody made by hand, and an account or a setting that Git had before. To take a person away,
+  set `enabled: false`.
+- **Without Argo CD, delete the `Job` before you apply again,** since a `Job` that is done does not run
+  a second time.
+- **The realm opens protected.** It locks an account for a while after ten wrong passwords, and its
+  client `admin-cli` takes no password for a token. A site can change the number in `failureFactor`, and
+  not turn either off. Only an administrator can change a username or an email.
+- **The route has the realm and the admin console,** and leaves out the realm `master`.
+- **One server opens five connections to the database** at most, unless `poolSize` says otherwise.
+- **Set `replicas: 2` to lose a node and go on.** One server is away until it runs again on another
+  node, and the accounts are in the database.
+
+**The first password** comes from an administrator, and is good for one sign-in, at which the person
+sets their own. For the first administrator, this command asks for the password, and shows and stores it
+nowhere:
+
+```shell
+kubectl exec -it -n keycloak keycloak-0 -c keycloak -- bash -c '
+  k="/opt/keycloak/bin/kcadm.sh"; c="--config /tmp/kcadm.config"
+  $k config credentials --server http://localhost:8080 --realm master --client admin $c &&
+  $k set-password -r default --username ada --temporary $c
+  rm -f /tmp/kcadm.config'
+```
+
+It asks first for the secret of the client `admin`, which is `client-id` in `keycloak-admin`. An
+administrator does the same for others at `https://login.example.com/admin/default/console/`, under
+Users, Credentials.
+
 ### Object storage
 
 `rustfs` has [RustFS](https://rustfs.com), which keeps objects in buckets behind the S3 API. It
@@ -749,6 +823,10 @@ don't ship it. [`convert/spec.go`](convert/spec.go) describes every field, and
 go run ./cmd/holospkg convert -package packages/coredns -version 1.48.2 -sha256 7543caa3d30ef91660bf4373384ef657e09fdb42133d4163b0792613c808a464
 ```
 
+A manifest that upstream publishes in several files has the others in `upstream: files`, each with its
+own digest. One for `kubectl apply -n` names no namespace, so `namespace` says where its objects go.
+[`packages/keycloak-operator/package.yaml`](packages/keycloak-operator/package.yaml) has both.
+
 Without a digest for a new version, it refuses and prints the one that it found.
 It writes the package only when the package gives the same objects as upstream, apart
 from the [digests of images](#images). It also refuses:
@@ -835,6 +913,9 @@ a row and an object, replaces both pods, and reads them again.
 [`test/ingress-gateway.sh`](test/ingress-gateway.sh) does it for `ingress-gateway` and `trust-manager`.
 It asks the gateway as a pod, and as a load balancer outside the cluster that sends the PROXY protocol
 header, in about three minutes.
+
+[`test/keycloak.sh`](test/keycloak.sh) does it for `keycloak-operator` and `keycloak`, with a database of
+`cloudnative-pg`. It signs a person in, loses a server, and changes the list of people.
 
 ### On GitHub
 

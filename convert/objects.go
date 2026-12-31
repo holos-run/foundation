@@ -15,6 +15,8 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	utiljson "k8s.io/apimachinery/pkg/util/json"
 	utilyaml "k8s.io/apimachinery/pkg/util/yaml"
+	"sigs.k8s.io/kustomize/kyaml/openapi"
+	kyaml "sigs.k8s.io/kustomize/kyaml/yaml"
 	"sigs.k8s.io/yaml"
 )
 
@@ -148,9 +150,49 @@ func parseObject(doc []byte) (map[string]any, error) {
 	return o, utiljson.Unmarshal(b, &o)
 }
 
-// customize merges the patches of the package into the objects, and adds the
-// extra ones.
+// setNamespace gives the namespace to each object that needs one and has none, and to the
+// service accounts in the subjects of the bindings, as Kustomize does.
+func (objs objects) setNamespace(namespace string) error {
+	for kind, byName := range objs {
+		for _, name := range slices.Collect(maps.Keys(byName)) {
+			o := byName[name]
+			if subjects, ok := o["subjects"].([]any); ok {
+				for _, x := range subjects {
+					if s, _ := x.(map[string]any); s["kind"] == "ServiceAccount" && s["namespace"] == nil {
+						s["namespace"] = namespace
+					}
+				}
+			}
+			meta := o["metadata"].(map[string]any)
+			if meta["namespace"] != nil {
+				continue
+			}
+			i := strings.LastIndex(kind, "/")
+			namespaced, known := openapi.IsNamespaceScoped(kyaml.TypeMeta{APIVersion: kind[:i], Kind: kind[i+1:]})
+			if !known {
+				return fmt.Errorf("namespace: %s %s has none, and only Kubernetes' own kinds get one", kind, name)
+			}
+			if !namespaced {
+				continue
+			}
+			meta["namespace"] = namespace
+			delete(byName, name)
+			if err := objs.add(o); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// customize sets the namespace, merges the patches of the package into the objects, and adds
+// the extra ones.
 func (s Spec) customize(objs objects) error {
+	if s.Namespace != "" {
+		if err := objs.setNamespace(s.Namespace); err != nil {
+			return err
+		}
+	}
 	for kind, byName := range s.Patches {
 		for name, patch := range byName {
 			o := objs[kind][name]

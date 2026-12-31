@@ -70,6 +70,9 @@ func Run(ctx context.Context, o Options) (Result, error) {
 		if s.Upstream.Notice != nil {
 			urls = append(urls, s.Upstream.Notice.URL)
 		}
+		for _, f := range s.Upstream.Files {
+			urls = append(urls, f.URL)
+		}
 		for _, url := range urls {
 			if !strings.Contains(url, "{version}") {
 				return Result{}, fmt.Errorf("the url %s in %s has no {version}, so it always names the same file", url, specFile)
@@ -160,7 +163,7 @@ func Check(ctx context.Context, dir string, registry modconfig.Registry) (Result
 func convert(ctx context.Context, s Spec, registry modconfig.Registry, digestsOf func(images []string) (digests, error)) (Result, map[string][]byte, error) {
 	r := Result{Name: s.Name(), Upstream: s.Upstream}
 	s.expandValues()
-	upstream, err := fetch(ctx, s.Upstream.url(), s.Upstream.SHA256)
+	upstream, err := s.Upstream.fetch(ctx)
 	if err != nil {
 		return r, nil, err
 	}
