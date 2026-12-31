@@ -2,11 +2,23 @@
 
 package trust_manager
 
+import "strings"
+
 // #Config has the parameters of the package. An upstream value that a comment
 // names applies when nothing sets the parameter.
 #Config: {
 	// Upstream: "trust-manager"
 	name?: string
+	webhooks: {
+		// The API server takes an object without an answer of the webhook: the failure policy is
+		// Ignore. It is for a cluster whose webhooks can't be reached yet. By default a webhook
+		// that does not answer stops the request, as upstream has it.
+		optional?: bool
+		// The API server calls this URL in place of the Service, such as
+		// https://webhook.example.com:9443, for one that can't reach the pods. It has no path,
+		// since each webhook adds its own. The certificate of the server gets the name too.
+		url?: string & =~"^https://([a-z0-9]([-a-z0-9]*[a-z0-9])?\\.)+[a-z]([-a-z0-9]*[a-z0-9])?(:[0-9]{1,5})?$"
+	}
 	workloads: "apps/v1/Deployment": "cert-manager/trust-manager": {
 		containers: {
 			"cert-manager-package-debian": {
@@ -31,9 +43,11 @@ package trust_manager
 }
 
 #Component: {
-	_name:   [if _config.name != _|_ {_config.name}, "trust-manager"][0]
-	_config: _
-	_values: {}
+	_name:             [if _config.name != _|_ {_config.name}, "trust-manager"][0]
+	_config:           _
+	_values:           {}
+	_webhooksOptional: [if _config.webhooks.optional != _|_ {_config.webhooks.optional}, false][0]
+	_webhookHost:      [if _config.webhooks.url != _|_ {strings.Split(strings.TrimPrefix(_config.webhooks.url, "https://"), ":")[0]}, ""][0]
 	_resources: {
 		"admissionregistration.k8s.io/v1/ValidatingWebhookConfiguration": "trust-manager": {
 			apiVersion: "admissionregistration.k8s.io/v1"
@@ -52,12 +66,19 @@ package trust_manager
 			}
 			webhooks: [{
 				admissionReviewVersions: ["v1"]
-				clientConfig: service: {
-					name:      "trust-manager"
-					namespace: "cert-manager"
-					path:      "/validate-trust-cert-manager-io-v1alpha1-bundle"
+				clientConfig: {
+					if _config.webhooks.url == _|_ {
+						service: {
+							name:      "trust-manager"
+							namespace: "cert-manager"
+							path:      "/validate-trust-cert-manager-io-v1alpha1-bundle"
+						}
+					}
+					if _config.webhooks.url != _|_ {
+						url: "\(_config.webhooks.url)/validate-trust-cert-manager-io-v1alpha1-bundle"
+					}
 				}
-				failurePolicy: "Fail"
+				failurePolicy: [if _webhooksOptional {"Ignore"}, "Fail"][0]
 				name:          "trust.cert-manager.io"
 				rules: [{
 					apiGroups:   ["trust.cert-manager.io"]
@@ -194,7 +215,7 @@ package trust_manager
 			}
 			spec: {
 				commonName: "trust-manager.cert-manager.svc"
-				dnsNames:   ["trust-manager.cert-manager.svc"]
+				dnsNames:   ["trust-manager.cert-manager.svc", if _config.webhooks.url != _|_ {_webhookHost}]
 				issuerRef: {
 					group: "cert-manager.io"
 					kind:  "Issuer"

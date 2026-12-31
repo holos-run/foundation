@@ -26,3 +26,6 @@ extra:
       labels:
         # istio-cni and ztunnel run privileged pods on each node.
         pod-security.kubernetes.io/enforce: privileged
+webhooks:
+  # The server is istiod, which changes this configuration too.
+  setsFail: admissionregistration.k8s.io/v1/ValidatingWebhookConfiguration

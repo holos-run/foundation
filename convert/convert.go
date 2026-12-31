@@ -291,6 +291,14 @@ func convert(ctx context.Context, s Spec, registry modconfig.Registry, digestsOf
 		}
 	}
 
+	if s.Webhooks != nil {
+		for _, v := range vs {
+			if err := s.Webhooks.apply(v.objs); err != nil {
+				return r, nil, v.error(err)
+			}
+		}
+	}
+
 	files, err := packageFiles(s, vs, params)
 	if err != nil {
 		return r, nil, err

@@ -9,12 +9,23 @@ package istio_base
 #Config: {
 	// Upstream: "istio-base"
 	name?: string
+	webhooks: {
+		// The API server takes an object without an answer of the webhook: the failure policy is
+		// Ignore. It is for a cluster whose webhooks can't be reached yet. By default a webhook
+		// that does not answer stops the request, as upstream has it.
+		optional?: bool
+		// The API server calls this URL in place of the Service, such as
+		// https://webhook.example.com:9443, for one that can't reach the pods. It has no path,
+		// since each webhook adds its own. The server is in another package, which needs the same URL.
+		url?: string & =~"^https://([a-z0-9]([-a-z0-9]*[a-z0-9])?\\.)+[a-z]([-a-z0-9]*[a-z0-9])?(:[0-9]{1,5})?$"
+	}
 }
 
 #Component: {
-	_name:   [if _config.name != _|_ {_config.name}, "istio-base"][0]
-	_config: _
-	_values: {}
+	_name:             [if _config.name != _|_ {_config.name}, "istio-base"][0]
+	_config:           _
+	_values:           {}
+	_webhooksOptional: [if _config.webhooks.optional != _|_ {_config.webhooks.optional}, false][0]
 	_resources: {
 		"admissionregistration.k8s.io/v1/ValidatingWebhookConfiguration": "istiod-default-validator": {
 			apiVersion: "admissionregistration.k8s.io/v1"
@@ -36,12 +47,19 @@ package istio_base
 			}
 			webhooks: [{
 				admissionReviewVersions: ["v1"]
-				clientConfig: service: {
-					name:      "istiod"
-					namespace: "istio-system"
-					path:      "/validate"
+				clientConfig: {
+					if _config.webhooks.url == _|_ {
+						service: {
+							name:      "istiod"
+							namespace: "istio-system"
+							path:      "/validate"
+						}
+					}
+					if _config.webhooks.url != _|_ {
+						url: "\(_config.webhooks.url)/validate"
+					}
 				}
-				failurePolicy: "Fail"
+				failurePolicy: [if _webhooksOptional {"Ignore"}, "Fail"][0]
 				name:          "validation.istio.io"
 				rules: [{
 					apiGroups:   ["security.istio.io", "networking.istio.io", "telemetry.istio.io", "extensions.istio.io"]

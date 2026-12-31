@@ -39,3 +39,9 @@ extra:
     kind: Namespace
     metadata:
       name: external-secrets
+webhooks:
+  certificate:
+    kind: cert-manager.io/v1/Certificate
+    name: external-secrets/external-secrets-webhook
+    list: spec.dnsNames
+    item: "{host}"

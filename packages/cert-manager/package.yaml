@@ -33,3 +33,10 @@ extra:
     kind: Namespace
     metadata:
       name: cert-manager
+webhooks:
+  # The webhook makes its own certificate, with a name for each of these flags.
+  certificate:
+    kind: apps/v1/Deployment
+    name: cert-manager/cert-manager-webhook
+    list: spec.template.spec.containers.cert-manager-webhook.args
+    item: --dynamic-serving-dns-names={host}

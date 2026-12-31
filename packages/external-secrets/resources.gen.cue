@@ -2,11 +2,23 @@
 
 package external_secrets
 
+import "strings"
+
 // #Config has the parameters of the package. An upstream value that a comment
 // names applies when nothing sets the parameter.
 #Config: {
 	// Upstream: "external-secrets"
 	name?: string
+	webhooks: {
+		// The API server takes an object without an answer of the webhook: the failure policy is
+		// Ignore. It is for a cluster whose webhooks can't be reached yet. By default a webhook
+		// that does not answer stops the request, as upstream has it.
+		optional?: bool
+		// The API server calls this URL in place of the Service, such as
+		// https://webhook.example.com:9443, for one that can't reach the pods. It has no path,
+		// since each webhook adds its own. The certificate of the server gets the name too.
+		url?: string & =~"^https://([a-z0-9]([-a-z0-9]*[a-z0-9])?\\.)+[a-z]([-a-z0-9]*[a-z0-9])?(:[0-9]{1,5})?$"
+	}
 	workloads: "apps/v1/Deployment": {
 		"external-secrets/external-secrets": {
 			containers: "external-secrets": {
@@ -36,9 +48,11 @@ package external_secrets
 }
 
 #Component: {
-	_name:   [if _config.name != _|_ {_config.name}, "external-secrets"][0]
-	_config: _
-	_values: {}
+	_name:             [if _config.name != _|_ {_config.name}, "external-secrets"][0]
+	_config:           _
+	_values:           {}
+	_webhooksOptional: [if _config.webhooks.optional != _|_ {_config.webhooks.optional}, false][0]
+	_webhookHost:      [if _config.webhooks.url != _|_ {strings.Split(strings.TrimPrefix(_config.webhooks.url, "https://"), ":")[0]}, ""][0]
 	_resources: {
 		"admissionregistration.k8s.io/v1/ValidatingWebhookConfiguration": {
 			"externalsecret-validate": {
@@ -58,12 +72,19 @@ package external_secrets
 				}
 				webhooks: [{
 					admissionReviewVersions: ["v1", "v1beta1"]
-					clientConfig: service: {
-						name:      "external-secrets-webhook"
-						namespace: "external-secrets"
-						path:      "/validate-external-secrets-io-v1-externalsecret"
+					clientConfig: {
+						if _config.webhooks.url == _|_ {
+							service: {
+								name:      "external-secrets-webhook"
+								namespace: "external-secrets"
+								path:      "/validate-external-secrets-io-v1-externalsecret"
+							}
+						}
+						if _config.webhooks.url != _|_ {
+							url: "\(_config.webhooks.url)/validate-external-secrets-io-v1-externalsecret"
+						}
 					}
-					failurePolicy: "Fail"
+					failurePolicy: [if _webhooksOptional {"Ignore"}, "Fail"][0]
 					name:          "validate.externalsecret.external-secrets.io"
 					rules: [{
 						apiGroups:   ["external-secrets.io"]
@@ -93,12 +114,19 @@ package external_secrets
 				}
 				webhooks: [{
 					admissionReviewVersions: ["v1", "v1beta1"]
-					clientConfig: service: {
-						name:      "external-secrets-webhook"
-						namespace: "external-secrets"
-						path:      "/validate-external-secrets-io-v1-secretstore"
+					clientConfig: {
+						if _config.webhooks.url == _|_ {
+							service: {
+								name:      "external-secrets-webhook"
+								namespace: "external-secrets"
+								path:      "/validate-external-secrets-io-v1-secretstore"
+							}
+						}
+						if _config.webhooks.url != _|_ {
+							url: "\(_config.webhooks.url)/validate-external-secrets-io-v1-secretstore"
+						}
 					}
-					failurePolicy: "Fail"
+					failurePolicy: [if _webhooksOptional {"Ignore"}, "Fail"][0]
 					name:          "validate.secretstore.external-secrets.io"
 					rules: [{
 						apiGroups:   ["external-secrets.io"]
@@ -111,12 +139,19 @@ package external_secrets
 					timeoutSeconds: 5
 				}, {
 					admissionReviewVersions: ["v1", "v1beta1"]
-					clientConfig: service: {
-						name:      "external-secrets-webhook"
-						namespace: "external-secrets"
-						path:      "/validate-external-secrets-io-v1-clustersecretstore"
+					clientConfig: {
+						if _config.webhooks.url == _|_ {
+							service: {
+								name:      "external-secrets-webhook"
+								namespace: "external-secrets"
+								path:      "/validate-external-secrets-io-v1-clustersecretstore"
+							}
+						}
+						if _config.webhooks.url != _|_ {
+							url: "\(_config.webhooks.url)/validate-external-secrets-io-v1-clustersecretstore"
+						}
 					}
-					failurePolicy: "Fail"
+					failurePolicy: [if _webhooksOptional {"Ignore"}, "Fail"][0]
 					name:          "validate.clustersecretstore.external-secrets.io"
 					rules: [{
 						apiGroups:   ["external-secrets.io"]
@@ -310,7 +345,7 @@ package external_secrets
 			}
 			spec: {
 				commonName: "external-secrets-webhook"
-				dnsNames:   ["external-secrets-webhook", "external-secrets-webhook.external-secrets", "external-secrets-webhook.external-secrets.svc"]
+				dnsNames:   ["external-secrets-webhook", "external-secrets-webhook.external-secrets", "external-secrets-webhook.external-secrets.svc", if _config.webhooks.url != _|_ {_webhookHost}]
 				duration:   "8760h0m0s"
 				issuerRef: {
 					group: "cert-manager.io"
