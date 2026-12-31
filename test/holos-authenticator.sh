@@ -177,7 +177,7 @@ in_group() {
 # joins <username> <groups> does so until they are the same. retry runs in a shell of its own, so the
 # token is not here before the person signs in once more.
 joins() {
-	joins "$@" && in_group "$@"
+	retry 60 in_group "$@" && in_group "$@"
 }
 
 if grep -qx "$cluster" <<<"$(kind get clusters 2>&1)"; then
