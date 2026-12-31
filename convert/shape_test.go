@@ -848,8 +848,10 @@ func TestShapeMetaPackage(t *testing.T) {
 // TestRenderShape checks the shared module itself, which has no objects. No other module
 // may go without them.
 func TestRenderShape(t *testing.T) {
-	if err := Render(shapeDir, nil); err != nil {
-		t.Error(err)
+	for _, dir := range []string{shapeDir, nextShapeDir} {
+		if err := Render(dir, nil); err != nil {
+			t.Error(err)
+		}
 	}
 
 	dir := t.TempDir()

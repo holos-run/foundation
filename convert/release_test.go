@@ -32,6 +32,10 @@ import (
 	"sigs.k8s.io/yaml"
 )
 
+// nextShapeDir has the shared module under its new name. It has no release yet, so for its first
+// one the tests compare it with the newest release of shapeModule, whose place it takes.
+const nextShapeDir = "../packages/shape"
+
 // The tests TestRelease... compare the shared module of the working tree with its newest
 // release. "What may change in v0" in README.md has the rule. The jobs test and release
 // run them.
@@ -43,8 +47,8 @@ var update = flag.Bool("update", false, "write the file that records how the out
 // refused.
 func TestReleaseInterface(t *testing.T) {
 	version, released := newestRelease(t)
-	t.Logf("compare with %s %s", shapeModule, version)
-	changes, err := interfaceChanges(released, shapeDir)
+	t.Logf("compare %s with %s %s", nextShapeModule, shapeModule, version)
+	changes, err := interfaceChanges(released, nextShapeDir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -78,12 +82,12 @@ func TestReleaseOutput(t *testing.T) {
 	}
 	var names []string
 	for _, dir := range packages {
-		if name := filepath.Base(dir); name != filepath.Base(shapeDir) {
+		if name := filepath.Base(dir); name != filepath.Base(shapeDir) && name != filepath.Base(nextShapeDir) {
 			names = append(names, name)
 		}
 	}
-	t.Logf("compare with %s %s", shapeModule, version)
-	changes := outputChanges(outputs(t, released, names, true), outputs(t, shapeDir, names, false))
+	t.Logf("compare %s with %s %s", nextShapeModule, shapeModule, version)
+	changes := outputChanges(outputs(t, released, names, true), outputs(t, nextShapeDir, names, false))
 	record := outputRecord("testdata", version)
 	if *update {
 		if err := writeRecord(record, changes); err != nil {

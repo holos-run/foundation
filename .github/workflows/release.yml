@@ -31,7 +31,7 @@ jobs:
           cache: false
       # Again, since the check of a pull request can be older than the newest release.
       - name: The shared module works as its newest release does
-        if: startsWith(github.ref_name, 'package/')
+        if: startsWith(github.ref_name, 'shape/')
         run: go test -v -count=1 -run '^TestRelease' ./convert
         env:
           CUE_REGISTRY: packages.holos.run=quay.io/holos-run
