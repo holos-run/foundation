@@ -67,7 +67,7 @@ namespace: demo
 separateCRDs: true
 patches:
   v1/ServiceAccount:
-    demo/demo: {automountServiceAccountToken: false}
+    demo/demo: {automountServiceAccountToken: false, metadata: {annotations: {version: "v{version}"}}}
 `, minShape, server.URL, digest("demo.yaml"), digest("crd.yaml"), digest("LICENSE")))
 
 	mustRun(t, dir)
@@ -87,6 +87,8 @@ patches:
 	if got := fmt.Sprint(subjects); got != "[map[kind:ServiceAccount name:demo namespace:demo] map[kind:ServiceAccount name:other namespace:elsewhere] map[kind:User name:ada]]" {
 		t.Errorf("the subjects are %s", got)
 	}
+
+	check(t, objs["v1/ServiceAccount"]["demo/demo"], "metadata.annotations.version", "v1.0.0")
 
 	// A new version needs the digest of each file.
 	files["crd.yaml"] += "spec: {}\n"

@@ -39,7 +39,8 @@ type Spec struct {
 	// namespace. A map is merged, and
 	// any other value replaces upstream's. A list of {name: <name>, $patch: delete}
 	// takes those items out of upstream's list, such as a container, and
-	// {name: <name>, $patch: merge, ...} merges fields into one.
+	// {name: <name>, $patch: merge, ...} merges fields into one. A string may hold
+	// {version}, which stands for the upstream version, such as in the name of an image.
 	Patches map[string]map[string]map[string]any `json:"patches"`
 	// Extra has objects that upstream leaves to the user, such as a Namespace.
 	Extra []map[string]any `json:"extra"`
@@ -80,8 +81,13 @@ func (u Upstream) expand(url string) string {
 
 func (u Upstream) url() string { return u.expand(u.URL) }
 
-// expandValues puts the upstream version in the Helm values.
+// expandValues puts the upstream version in the patches and the Helm values.
 func (s Spec) expandValues() {
+	for _, byName := range s.Patches {
+		for _, patch := range byName {
+			s.Upstream.expandIn(patch)
+		}
+	}
 	if s.Helm != nil {
 		s.Upstream.expandIn(s.Helm.Values)
 		for _, o := range s.Helm.Options {
