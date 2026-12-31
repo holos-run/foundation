@@ -163,7 +163,7 @@ _lua: """
 	let BackendHost = {name: string, out: "k8s-\(name).\(NS).svc"}
 
 	// Reserved are the names of the other objects of this package.
-	let Reserved = ["holos-authenticator", Impersonator, "k8s", "k8s-gateway", "kubernetes", "default"]
+	let Reserved = ["holos-authenticator", Impersonator, "https", "k8s", "k8s-gateway", "kubernetes", "default"]
 	let Ports = {for N, B in Backends {"\(B.port)": (N): true}}
 	let IssuerRef = {
 		group: [if Issuer.group != _|_ {Issuer.group}, "cert-manager.io"][0]
