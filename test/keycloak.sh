@@ -136,6 +136,25 @@ finish() {
 trap finish EXIT
 trap 'exit 130' INT
 
+# A field that the package ignored would let a person sign in whom the site means to stop. The config
+# is in a file, as a site has it, since CUE takes any field in an --expression.
+person() (
+	cp -r packages/keycloak "$tmp/person"
+	trap 'rm -r "$tmp/person"' EXIT
+	cd "$tmp/person"
+	echo "package keycloak
+	_site: #Component & {config: #Example & {people: ada: {$1}}}" >site.cue
+	cue export . --out json --expression _site.taskSet.spec.tasks 2>&1
+)
+person "disabled: true" | grep -qF '\"enabled\":false' || fail "a person who is disabled can sign in"
+for field in "enabled: false" 'firstName: "Ada"' 'lastName: "Lovelace"'; do
+	if out=$(person "$field"); then
+		fail "the package takes a person with $field, which it does not know"
+	fi
+	[[ $out == *"people.ada.${field%%:*}: field not allowed"* ]] || fail "not the field stopped the render: $out"
+done
+step "a person has no field that the package does not know"
+
 # Each server has a node of its own. helm.kubeVersion in each package.yaml names the same version.
 kind create cluster --name "$cluster" --wait 2m --config - \
 	--image kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5 <<-END
@@ -159,8 +178,8 @@ kubectl create secret generic keycloak-admin --namespace keycloak --from-literal
 kubectl rollout status deployment --namespace cnpg-system --timeout=3m || fail "the operator of the database does not start"
 retry 60 kubectl apply --filename test/keycloak.yaml || fail "the webhook of the database does not answer"
 
-ada='ada: {email: "ada@example.com", firstName: "Ada", lastName: "Lovelace", admin: true}'
-bob='bob: {email: "bob@example.com", firstName: "Bob"}'
+ada='ada: {email: "ada@example.com", givenName: "Ada", familyName: "Lovelace", admin: true}'
+bob='bob: {email: "bob@example.com", givenName: "Bob"}'
 keycloak "{$ada, $bob}" 6m
 kubectl wait --for=condition=Ready keycloak/keycloak --namespace keycloak --timeout=2m || fail "the servers are not ready"
 [[ $(connections) == t\|* ]] || fail "a server reaches the database without TLS: $(connections)"
@@ -193,7 +212,7 @@ kubectl wait --for=condition=Ready pod/keycloak-0 --namespace keycloak --timeout
 step "the account stays when a server is lost"
 
 # The realm runs already, so this is the way of every later change.
-keycloak "{${ada/admin: true/enabled: false}, $bob}" 2m
+keycloak "{${ada/admin: true/disabled: true}, $bob}" 2m
 answers "Account disabled" test ada "$password" || fail "Ada still signs in"
 answers "not fully set up" test bob "$password" || fail "the change took the password of Bob"
 login

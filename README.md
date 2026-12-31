@@ -592,10 +592,10 @@ components: "keycloak": keycloak.#Component & {
 		adminSecret: "keycloak-admin"
 		realm: settings: displayName: "Example"
 		people: ada: {
-			email:     "ada@example.com"
-			firstName: "Ada"
-			lastName:  "Lovelace"
-			admin:     true
+			email:      "ada@example.com"
+			givenName:  "Ada"
+			familyName: "Lovelace"
+			admin:      true
 		}
 	}
 }
@@ -608,7 +608,7 @@ components: "keycloak": keycloak.#Component & {
 - **The realm follows Git.** The `Job` `keycloak-realm` runs at each sync of Argo CD, and brings the
   settings and the people to what Git has. It leaves alone what Git does not have, such as a client
   that somebody made by hand, and an account or a setting that Git had before. To take a person away,
-  set `enabled: false`.
+  set `disabled: true`.
 - **Without Argo CD, delete the `Job` before you apply again,** since a `Job` that is done does not run
   a second time.
 - **The realm opens protected.** It locks an account for a while after ten wrong passwords, and its
