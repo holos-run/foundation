@@ -421,11 +421,14 @@ func Render(dir string, registry modconfig.Registry) error {
 // shapeModule is the module that has the shape of every package.
 const shapeModule = "packages.holos.run/package"
 
-// isShape reports whether the CUE package is the root of shapeModule. It goes by the
-// exact path, so that no other package gets around the checks.
+// nextShapeModule is the new name of shapeModule. The packages move to it after its first release.
+const nextShapeModule = "packages.holos.run/shape"
+
+// isShape reports whether the CUE package is the root of shapeModule or nextShapeModule. It goes
+// by the exact path, so that no other package gets around the checks.
 func isShape(pkg cue.Value) bool {
 	path, _, _ := strings.Cut(pkg.BuildInstance().Module, "@")
-	return path == shapeModule
+	return path == shapeModule || path == nextShapeModule
 }
 
 // renderMetaPackage renders the TaskSet of each component of a meta-package. The
