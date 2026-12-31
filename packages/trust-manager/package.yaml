@@ -1,6 +1,6 @@
 # trust-manager, which copies the certificate authorities of a Bundle into the namespaces.
 module: packages.holos.run/trust-manager@v0
-shape: v0.3.0
+shape: v0.5.0
 upstream:
   url: https://charts.jetstack.io/charts/trust-manager-v{version}.tgz
   version: 0.26.0

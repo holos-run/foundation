@@ -23,7 +23,7 @@ import (
 	"cuelang.org/go/mod/modzip"
 )
 
-const shapeDir = "../packages/package"
+const shapeDir = "../packages/shape"
 
 // serveShape puts the shared module of the working tree in a registry of its own, and
 // makes CUE use it. The module comes from a registry, as in a site, since CUE hides
@@ -717,7 +717,7 @@ func TestKubectlSlice(t *testing.T) {
 	dir := shaped(t, "coredns")
 	writeFile(t, dir, "caller.cue", `package coredns
 
-import "packages.holos.run/package:shape"
+import "packages.holos.run/shape"
 
 caller: (shape.#KubectlSlice & {input: "all.yaml", output: "files", buildContext: tempDir: "/build"}).task
 defaultOutput: (shape.#KubectlSlice & {input: "all.yaml", buildContext: tempDir: "/build"}).task.output
@@ -759,12 +759,12 @@ func TestShapeConcrete(t *testing.T) {
 // TestShapeVersion has the field shape of package.yaml, which every package needs.
 func TestShapeVersion(t *testing.T) {
 	for _, test := range []struct{ shape, want string }{
-		{"", "shape: it needs the version of packages.holos.run/package"},
-		{"shape: 0.2.0\n", "shape: "},
+		{"", "shape: it needs the version of packages.holos.run/shape"},
+		{"shape: 0.5.0\n", "shape: "},
 		{"shape: v0\n", "shape: "},
 		{"shape: latest\n", "shape: "},
-		{"shape: v0.1.0\n", "shape: v0.1.0 is too old: the converter needs v0.2.0 or later"},
-		{"shape: v0.2.99\n", "packages.holos.run/package@v0.2.99"}, // no such release
+		{"shape: v0.4.0\n", "shape: v0.4.0 is too old: the converter needs v0.5.0 or later"},
+		{"shape: v0.5.99\n", "packages.holos.run/shape@v0.5.99"}, // no such release
 	} {
 		dir := demo(t, nil)
 		edit(t, dir, "shape: "+minShape+"\n", test.shape)
@@ -848,17 +848,15 @@ func TestShapeMetaPackage(t *testing.T) {
 // TestRenderShape checks the shared module itself, which has no objects. No other module
 // may go without them.
 func TestRenderShape(t *testing.T) {
-	for _, dir := range []string{shapeDir, nextShapeDir} {
-		if err := Render(dir, nil); err != nil {
-			t.Error(err)
-		}
+	if err := Render(shapeDir, nil); err != nil {
+		t.Error(err)
 	}
 
 	dir := t.TempDir()
 	if err := os.CopyFS(dir, os.DirFS(shapeDir)); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"packages.holos.run/package-two", "packages.holos.run/other/package", "example.com/package"} {
+	for _, name := range []string{"packages.holos.run/shape-two", "packages.holos.run/other/shape", "example.com/shape"} {
 		writeFile(t, dir, "cue.mod/module.cue", "module: \""+name+"@v0\"\nlanguage: version: \"v0.17.1\"\n")
 		if err := Render(dir, nil); err == nil {
 			t.Errorf("%s passes without an object", name)

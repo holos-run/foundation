@@ -139,8 +139,8 @@ func TestRun(t *testing.T) {
 
 // TestRunShape publishes the shared module, which renders nothing by itself.
 func TestRunShape(t *testing.T) {
-	dir := filepath.Join(t.TempDir(), "package")
-	if err := os.CopyFS(dir, os.DirFS("../packages/package")); err != nil {
+	dir := filepath.Join(t.TempDir(), "shape")
+	if err := os.CopyFS(dir, os.DirFS("../packages/shape")); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := Run(t.Context(), Options{Dir: dir, Version: "v0.1.0", Registry: registry(t, 0)}); err != nil {

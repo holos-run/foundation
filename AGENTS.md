@@ -14,7 +14,7 @@ package is and how a release is signed.
 - `publish/`: checks a package and puts it in a registry, as functions too.
 - `release/`: the script that signs and verifies with cosign. It is not Go, since
   nothing but cosign may run beside the key.
-- `packages/package/`: the shared module with the shape of a package, which a person
+- `packages/shape/`: the shared module with the shape of a package, which a person
   wrote. A release in `v0` may break a site: see the rule below.
 - `packages/cluster-ca/`, `packages/argo-cd-apps/`, `packages/ingress-gateway/`, `packages/keycloak/`: packages that a person wrote. Each imports
   the shared module in its `component.cue`.

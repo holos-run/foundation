@@ -2,7 +2,7 @@
 
 package aws_load_balancer_controller
 
-import "packages.holos.run/package:shape"
+import "packages.holos.run/shape"
 
 #Component: {
 	shape.#Component

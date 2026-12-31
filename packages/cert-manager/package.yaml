@@ -1,6 +1,6 @@
 # cert-manager, which issues the certificates that other packages ask for.
 module: packages.holos.run/cert-manager@v0
-shape: v0.2.0
+shape: v0.5.0
 upstream:
   url: https://charts.jetstack.io/charts/cert-manager-v{version}.tgz
   version: 1.20.5

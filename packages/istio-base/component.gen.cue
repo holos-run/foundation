@@ -2,7 +2,7 @@
 
 package istio_base
 
-import "packages.holos.run/package:shape"
+import "packages.holos.run/shape"
 
 #Component: {
 	shape.#Component

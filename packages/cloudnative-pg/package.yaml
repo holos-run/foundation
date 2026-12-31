@@ -1,6 +1,6 @@
 # CloudNativePG, the operator that runs PostgreSQL clusters. It runs no database itself.
 module: packages.holos.run/cloudnative-pg@v0
-shape: v0.2.0
+shape: v0.5.0
 upstream:
   url: https://github.com/cloudnative-pg/charts/releases/download/cloudnative-pg-v{version}/cloudnative-pg-{version}.tgz
   version: 0.30.0

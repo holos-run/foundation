@@ -24,8 +24,8 @@ type Spec struct {
 	// Module is the CUE module path of the package, with its major version,
 	// such as packages.holos.run/coredns@v0.
 	Module string `json:"module"`
-	// Shape is the version of the shared module packages.holos.run/package that the
-	// package imports, such as v0.2.0.
+	// Shape is the version of the shared module packages.holos.run/shape that the
+	// package imports, such as v0.5.0.
 	Shape    string   `json:"shape"`
 	Upstream Upstream `json:"upstream"`
 	// Helm says how to render the upstream file. Without it, the upstream file
@@ -158,9 +158,8 @@ func (s Spec) Name() string {
 	return path.Base(p)
 }
 
-// minShape is the first version of the shared module that names a file by the full keys of
-// its object, and that takes the objects of a package by these keys.
-const minShape = "v0.2.0"
+// minShape is the first version of the shared module. The older ones have another module path.
+const minShape = "v0.5.0"
 
 // shape returns the version of the shared module that the package imports.
 func (s Spec) shape() (module.Version, error) {
