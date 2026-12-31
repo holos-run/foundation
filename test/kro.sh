@@ -159,7 +159,7 @@ step "the policies refuse what is not KRO's"
 kubectl delete greeting hello --namespace test --timeout=60s || fail "KRO does not let go of an instance"
 retry 60 refused NotFound kubectl get configmap hello --namespace test || fail "KRO leaves the objects of an instance behind"
 kubectl get configmap mine --namespace test
-kubectl delete resourcegraphdefinition greeting --as "$argo" --cascade foreground --timeout=60s || fail "a definition does not go away"
+kubectl delete resourcegraphdefinition greeting --as "$argo" --cascade=foreground --timeout=60s || fail "a definition does not go away"
 kubectl get customresourcedefinition greetings.test.example.com || fail "the kind went away with its definition"
 step "KRO removes the objects with their instance, and keeps the kind"
 
