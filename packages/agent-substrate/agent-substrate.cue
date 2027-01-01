@@ -2,7 +2,7 @@
 
 // Package agent_substrate is Agent Substrate, which runs containers as actors: each in a sandbox of
 // gVisor, asleep in a bucket while nobody uses it, and awake again on any node within seconds. The
-// bucket is one of Cloud Storage or of a store with the S3 API, such as the package rustfs. The
+// bucket is one of Cloud Storage, of Amazon S3, or of a store with the S3 API, such as the package rustfs. The
 // database is outside of the package, such as one of CloudNativePG or one that does not run in the
 // cluster.
 //
@@ -37,7 +37,7 @@ import (
 		private?: bool
 	}
 
-	// storage is the bucket that keeps the actors that sleep. Set gcs or s3.
+	// storage is the bucket that keeps the actors that sleep. Set gcs, aws or s3.
 	storage!: struct.MinFields(1) & struct.MaxFields(1)
 	storage!: {
 		// gcs is a bucket of Cloud Storage. There is no key: the ServiceAccount
@@ -48,6 +48,16 @@ import (
 			// serviceAccount is the email of a Google service account that may read and write the bucket.
 			// ate-system/ate-api-server needs the role Service Account Token Creator on it.
 			serviceAccount!: =~"^[^@\\s]+@[^@\\s]+$"
+		}
+		// aws is a bucket of Amazon S3. There is no key: the ServiceAccounts ate-system/ate-api-server and
+		// ate-system/atelet act as the role by a token for the audience sts.amazonaws.com. So every node can
+		// read and write the files of every actor.
+		aws?: {
+			bucket!: _#Bucket
+			// region is where the bucket is, such as "us-east-2".
+			region!: =~"^[a-z]{2,}(-[a-z]+)+-[0-9]+$"
+			// role is the ARN of an IAM role that may read and write the bucket, and trusts the two ServiceAccounts.
+			role!: =~"^arn:aws[-a-z]*:iam::[0-9]{12}:role/.+$"
 		}
 		// s3 is a bucket of another store with the S3 API, such as the package rustfs.
 		s3?: {
@@ -116,8 +126,10 @@ import (
 
 	// imageCredentials is the credential provider of the kubelet, with which the nodes also pull the
 	// images of the actors. It opens the registry of the cloud, as the ServiceAccount ate-system/atelet
-	// and not as the node. Both are paths on the node. On GKE, config is
-	// "/etc/srv/kubernetes/cri_auth_config.yaml" and binaries is "/home/kubernetes/bin".
+	// and not as the node. Both are paths on the node:
+	//   GKE: "/etc/srv/kubernetes/cri_auth_config.yaml" and "/home/kubernetes/bin"
+	//   EKS with Amazon Linux 2023: "/etc/eks/image-credential-provider/config.json" and
+	//   "/etc/eks/image-credential-provider". Nobody has tried a private image there yet.
 	// Default: none, for images that everybody can pull
 	imageCredentials?: {config!: =~"^/", binaries!: =~"^/"}
 
@@ -178,10 +190,32 @@ _workersNamespace: "ate-workers"
 		location:       string
 		serviceAccount: string
 		env: [...]
+		// What the container that reads and writes the bucket needs on top of upstream.
+		mounts: [...] | *[]
+		volumes: [...] | *[]
 		if _config.storage.gcs != _|_ {
 			location:       "gs://\(_config.storage.gcs.bucket)/"
 			serviceAccount: _config.storage.gcs.serviceAccount
 			env: [{name: "ATE_STORAGE_BACKEND", value: "gcs"}]
+		}
+		if _config.storage.aws != _|_ {
+			let AWS = _config.storage.aws
+			let Token = {name: "aws-token", mountPath: "/var/run/secrets/sts.amazonaws.com/serviceaccount", readOnly: true}
+			location:       "s3://\(AWS.bucket)/"
+			serviceAccount: ""
+			env: [
+				{name: "ATE_STORAGE_BACKEND", value: "s3"},
+				{name: "AWS_REGION", value: AWS.region},
+				{name: "AWS_ROLE_ARN", value: AWS.role},
+				{name: "AWS_WEB_IDENTITY_TOKEN_FILE", value: "\(Token.mountPath)/token"},
+				// Without this, a fault of the token could end in the role of the node.
+				{name: "AWS_EC2_METADATA_DISABLED", value: "true"},
+			]
+			mounts: [Token]
+			volumes: [{
+				name: Token.name
+				projected: sources: [{serviceAccountToken: {audience: "sts.amazonaws.com", expirationSeconds: 3600, path: "token"}}]
+			}]
 		}
 		if _config.storage.s3 != _|_ {
 			let S3 = _config.storage.s3
@@ -234,7 +268,8 @@ _workersNamespace: "ate-workers"
 					{name: "ATE_API_POSTGRES_OWNER_ROLE", User},
 				]
 			}
-			containers: "objectstore-plugin": env: Bucket.env
+			containers: "objectstore-plugin": {env: Bucket.env, addMounts: Bucket.mounts}
+			addVolumes: Bucket.volumes
 			volumes: "postgres-server-ca": secret: {
 				secretName: DB.ca.name
 				items: [{key: DB.ca.key, path: "server-ca.pem"}]
@@ -251,7 +286,8 @@ _workersNamespace: "ate-workers"
 				dropMounts: [for _, V in ImageCredentials {V}]
 			}
 		}
-		containers: "objectstore-plugin": env: Bucket.env
+		containers: "objectstore-plugin": {env: Bucket.env, addMounts: Bucket.mounts}
+		addVolumes: Bucket.volumes
 		if _config.imageCredentials == _|_ {dropVolumes: [for _, V in ImageCredentials {V}]}
 		if _config.imageCredentials != _|_ {
 			volumes: (ImageCredentials.config): hostPath: {path: _config.imageCredentials.config, type: "File"}
@@ -380,10 +416,12 @@ _#Change: {
 		// Upstream's arguments that match go away.
 		dropArgs: string | *"^$"
 		dropMounts: [...string]
+		addMounts: [...{name: string, mountPath: string, ...}]
 	}
 	// A volume keeps its name, and nothing else.
 	volumes: [string]: {...}
 	dropVolumes: [...string]
+	addVolumes: [...{name: string, ...}]
 }
 
 // _#Pods is a workload of upstream with the settings of a site and the changes of the package.
@@ -406,7 +444,7 @@ _#Pods: {
 			image: [if Set.image != _|_ {Set.image}, _placeholders[C.image]][0]
 			if C.args != _|_ {args: list.Concat([[for A in C.args if A !~ New.dropArgs {A}], New.args])}
 			if C.env != _|_ {env: list.Concat([[for E in C.env if Env[E.name] == _|_ {E}], New.env])}
-			if C.volumeMounts != _|_ {volumeMounts: [for M in C.volumeMounts if !list.Contains(New.dropMounts, M.name) {M}]}
+			if C.volumeMounts != _|_ {volumeMounts: list.Concat([[for M in C.volumeMounts if !list.Contains(New.dropMounts, M.name) {M}], New.addMounts])}
 			let Resources = (shape.#ContainerResources & {config: {requests: Set.requests, limits: Set.limits}, upstream: [if C.resources != _|_ {C.resources}, {}][0]}).out
 			if len(Resources) > 0 {resources: Resources}
 		}]
@@ -434,10 +472,10 @@ _#Pods: {
 					for K, V in Spec if !list.Contains(["containers", "initContainers", "volumes", "nodeSelector", "tolerations"], K) {(K): V}
 					containers: (Containers & {in: Spec.containers}).out
 					if Spec.initContainers != _|_ {initContainers: (Containers & {in: Spec.initContainers}).out}
-					volumes: [for V in Spec.volumes if !list.Contains(change.dropVolumes, V.name) {[
+					volumes: list.Concat([[for V in Spec.volumes if !list.Contains(change.dropVolumes, V.name) {[
 						if change.volumes[V.name] != _|_ {{name: V.name} & change.volumes[V.name]},
 						V,
-					][0]}]
+					][0]}], change.addVolumes])
 					let Selector = {
 						if Spec.nodeSelector != _|_ {Spec.nodeSelector}
 						settings.nodeSelector
