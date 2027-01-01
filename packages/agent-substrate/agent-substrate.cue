@@ -49,15 +49,20 @@ import (
 			// ate-system/ate-api-server needs the role Service Account Token Creator on it.
 			serviceAccount!: =~"^[^@\\s]+@[^@\\s]+$"
 		}
-		// aws is a bucket of Amazon S3. There is no key: the ServiceAccounts ate-system/ate-api-server and
-		// ate-system/atelet act as the role by a token for the audience sts.amazonaws.com. So every node can
-		// read and write the files of every actor.
+		// aws is a bucket of Amazon S3, for a cluster of EKS. There is no key: each of the two ServiceAccounts
+		// acts as a role of its own, which EKS gives to its pods by the annotation eks.amazonaws.com/role-arn.
+		// Every node can read and write the files of every actor.
 		aws?: {
 			bucket!: _#Bucket
 			// region is where the bucket is, such as "us-east-2".
 			region!: =~"^[a-z]{2,}(-[a-z]+)+-[0-9]+$"
-			// role is the ARN of an IAM role that may read and write the bucket, and trusts the two ServiceAccounts.
-			role!: =~"^arn:aws[-a-z]*:iam::[0-9]{12}:role/.+$"
+			// roles has the ARN of an IAM role for each ServiceAccount of ate-system that uses the bucket.
+			// ate-api-server lists, copies and deletes files. atelet, on each node, reads and writes them.
+			// README.md has the rights of each.
+			roles!: {
+				"ate-api-server"!: _#Role
+				atelet!:           _#Role
+			}
 		}
 		// s3 is a bucket of another store with the S3 API, such as the package rustfs.
 		s3?: {
@@ -158,6 +163,8 @@ import (
 
 _#Owner: =~"^(system:serviceaccount:[-a-z0-9]+:[-a-z0-9.]+|spiffe://cluster\\.local/ns/[-a-z0-9]+/sa/[-a-z0-9.]+)$"
 
+_#Role: =~"^arn:aws[-a-z]*:iam::[0-9]{12}:role/[^\\s]+$"
+
 _#Bucket: =~"^[a-z0-9][-a-z0-9._]*[a-z0-9]$"
 
 _#Workload: {
@@ -190,9 +197,8 @@ _workersNamespace: "ate-workers"
 		location:       string
 		serviceAccount: string
 		env: [...]
-		// What the container that reads and writes the bucket needs on top of upstream.
-		mounts: [...] | *[]
-		volumes: [...] | *[]
+		// The annotations of the ServiceAccounts that use the bucket, by name.
+		annotations: [string]: [string]: string
 		if _config.storage.gcs != _|_ {
 			location:       "gs://\(_config.storage.gcs.bucket)/"
 			serviceAccount: _config.storage.gcs.serviceAccount
@@ -200,22 +206,19 @@ _workersNamespace: "ate-workers"
 		}
 		if _config.storage.aws != _|_ {
 			let AWS = _config.storage.aws
-			let Token = {name: "aws-token", mountPath: "/var/run/secrets/sts.amazonaws.com/serviceaccount", readOnly: true}
 			location:       "s3://\(AWS.bucket)/"
 			serviceAccount: ""
 			env: [
 				{name: "ATE_STORAGE_BACKEND", value: "s3"},
 				{name: "AWS_REGION", value: AWS.region},
-				{name: "AWS_ROLE_ARN", value: AWS.role},
-				{name: "AWS_WEB_IDENTITY_TOKEN_FILE", value: "\(Token.mountPath)/token"},
-				// Without this, a fault of the token could end in the role of the node.
+				// Without this, a pod that started without its role could take the role of the node.
 				{name: "AWS_EC2_METADATA_DISABLED", value: "true"},
 			]
-			mounts: [Token]
-			volumes: [{
-				name: Token.name
-				projected: sources: [{serviceAccountToken: {audience: "sts.amazonaws.com", expirationSeconds: 3600, path: "token"}}]
-			}]
+			for Name, ARN in AWS.roles {annotations: (Name): {
+				"eks.amazonaws.com/role-arn": ARN
+				// Otherwise a token is good for a day.
+				"eks.amazonaws.com/token-expiration": "3600"
+			}}
 		}
 		if _config.storage.s3 != _|_ {
 			let S3 = _config.storage.s3
@@ -257,6 +260,8 @@ _workersNamespace: "ate-workers"
 	_changes: [string]: [string]: _#Change
 	_changes: "apps/v1/Deployment": {
 		"ate-system/ate-api-server": {
+			// Only objectstore-plugin uses the bucket, so EKS gives no other container the token of the role.
+			if _config.storage.aws != _|_ {podAnnotations: "eks.amazonaws.com/skip-containers": "ate-api-server"}
 			containers: "ate-api-server": {
 				args: ["--authz-bootstrap-owners=" + strings.Join(Owners, ",")]
 				env: [
@@ -268,8 +273,7 @@ _workersNamespace: "ate-workers"
 					{name: "ATE_API_POSTGRES_OWNER_ROLE", User},
 				]
 			}
-			containers: "objectstore-plugin": {env: Bucket.env, addMounts: Bucket.mounts}
-			addVolumes: Bucket.volumes
+			containers: "objectstore-plugin": env: Bucket.env
 			volumes: "postgres-server-ca": secret: {
 				secretName: DB.ca.name
 				items: [{key: DB.ca.key, path: "server-ca.pem"}]
@@ -279,6 +283,8 @@ _workersNamespace: "ate-workers"
 		"ate-system/atenet-router": containers: "atenet-router": args: ["--ingress-allowed-spiffe-ids=" + strings.Join(Callers, ",")]
 	}
 	_changes: "apps/v1/DaemonSet": "ate-system/atelet": {
+		// The credential provider of the node signs in to ECR with the role, and atelet runs it.
+		if _config.storage.aws != _|_ if _config.imageCredentials == _|_ {podAnnotations: "eks.amazonaws.com/skip-containers": "atelet"}
 		containers: atelet: {
 			if _config.uploadDelay != _|_ {args: ["--snapshot-upload-delay=" + _config.uploadDelay]}
 			if _config.imageCredentials == _|_ {
@@ -286,8 +292,7 @@ _workersNamespace: "ate-workers"
 				dropMounts: [for _, V in ImageCredentials {V}]
 			}
 		}
-		containers: "objectstore-plugin": {env: Bucket.env, addMounts: Bucket.mounts}
-		addVolumes: Bucket.volumes
+		containers: "objectstore-plugin": env: Bucket.env
 		if _config.imageCredentials == _|_ {dropVolumes: [for _, V in ImageCredentials {V}]}
 		if _config.imageCredentials != _|_ {
 			volumes: (ImageCredentials.config): hostPath: {path: _config.imageCredentials.config, type: "File"}
@@ -344,6 +349,9 @@ _workersNamespace: "ate-workers"
 						change: _#Change & [if _changes[Kind][Namespaced] != _|_ {_changes[Kind][Namespaced]}, {}][0]
 						data: _data
 					}).out
+				},
+				if O.kind == "ServiceAccount" if Bucket.annotations[O.metadata.name] != _|_ {
+					O & {metadata: annotations: Bucket.annotations[O.metadata.name]}
 				},
 				if O.kind == "Namespace" {
 					O & {metadata: annotations: _keep}
@@ -416,12 +424,11 @@ _#Change: {
 		// Upstream's arguments that match go away.
 		dropArgs: string | *"^$"
 		dropMounts: [...string]
-		addMounts: [...{name: string, mountPath: string, ...}]
 	}
 	// A volume keeps its name, and nothing else.
 	volumes: [string]: {...}
 	dropVolumes: [...string]
-	addVolumes: [...{name: string, ...}]
+	podAnnotations: [string]: string
 }
 
 // _#Pods is a workload of upstream with the settings of a site and the changes of the package.
@@ -444,7 +451,7 @@ _#Pods: {
 			image: [if Set.image != _|_ {Set.image}, _placeholders[C.image]][0]
 			if C.args != _|_ {args: list.Concat([[for A in C.args if A !~ New.dropArgs {A}], New.args])}
 			if C.env != _|_ {env: list.Concat([[for E in C.env if Env[E.name] == _|_ {E}], New.env])}
-			if C.volumeMounts != _|_ {volumeMounts: list.Concat([[for M in C.volumeMounts if !list.Contains(New.dropMounts, M.name) {M}], New.addMounts])}
+			if C.volumeMounts != _|_ {volumeMounts: [for M in C.volumeMounts if !list.Contains(New.dropMounts, M.name) {M}]}
 			let Resources = (shape.#ContainerResources & {config: {requests: Set.requests, limits: Set.limits}, upstream: [if C.resources != _|_ {C.resources}, {}][0]}).out
 			if len(Resources) > 0 {resources: Resources}
 		}]
@@ -466,16 +473,17 @@ _#Pods: {
 			template: {
 				metadata: {
 					object.spec.template.metadata
+					if len(change.podAnnotations) > 0 {annotations: change.podAnnotations}
 					if len(Settings) > 0 {annotations: "holos.run/config-hash": strings.SliceRunes(hex.Encode(sha256.Sum256(json.Marshal(Settings))), 0, 16)}
 				}
 				spec: {
 					for K, V in Spec if !list.Contains(["containers", "initContainers", "volumes", "nodeSelector", "tolerations"], K) {(K): V}
 					containers: (Containers & {in: Spec.containers}).out
 					if Spec.initContainers != _|_ {initContainers: (Containers & {in: Spec.initContainers}).out}
-					volumes: list.Concat([[for V in Spec.volumes if !list.Contains(change.dropVolumes, V.name) {[
+					volumes: [for V in Spec.volumes if !list.Contains(change.dropVolumes, V.name) {[
 						if change.volumes[V.name] != _|_ {{name: V.name} & change.volumes[V.name]},
 						V,
-					][0]}], change.addVolumes])
+					][0]}]
 					let Selector = {
 						if Spec.nodeSelector != _|_ {Spec.nodeSelector}
 						settings.nodeSelector

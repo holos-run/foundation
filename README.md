@@ -1155,14 +1155,36 @@ components: "agent-substrate": agent_substrate.#Component & {
 - **With `imageCredentials`, the nodes pull the images of the actors as `ate-system/atelet`,** and not with
   the rights of the node. On Google Cloud, give that ServiceAccount the role Artifact Registry Reader on each
   repository with such images. Nobody needs it for an image that is public.
-- **With `aws`, the bucket is on Amazon S3, and there is no key either:** `storage: aws: {bucket:
-  "example-snapshots", region: "us-east-2", role: "arn:aws:iam::123456789012:role/substrate-snapshots"}`. The role
-  trusts the OIDC provider of the cluster for the audience `sts.amazonaws.com` and the subjects
-  `system:serviceaccount:ate-system:ate-api-server` and `system:serviceaccount:ate-system:atelet`. It needs
-  `s3:ListBucket` on the bucket, and `s3:GetObject`, `s3:PutObject`, `s3:DeleteObject`, `s3:AbortMultipartUpload` and
-  `s3:ListMultipartUploadParts` on what is in it. **Each node has this role for the files of every actor,** and not for one
-  actor at a time as with `gcs`. On EKS, set `http_put_response_hop_limit` of the nodes to 1, so that no pod gets the role
-  of its node.
+- **With `aws`, the bucket is on Amazon S3, and there is no key either.** As in the
+  [chart of upstream](https://github.com/agent-substrate/substrate/blob/e25999d9378a3ea22b66ef61b6bc9bb90c92c818/charts/substrate/values-example.yaml#L85-L94),
+  each of the two ServiceAccounts that use the bucket has an IAM role of its own, by the annotation
+  `eks.amazonaws.com/role-arn`:
+
+  ```cue
+  storage: aws: {
+  	bucket: "example-snapshots"
+  	region: "us-east-2"
+  	roles: {
+  		"ate-api-server": "arn:aws:iam::123456789012:role/substrate-api"
+  		atelet:           "arn:aws:iam::123456789012:role/substrate-atelet"
+  	}
+  }
+  ```
+
+  Each role trusts the OIDC provider of the cluster for the audience `sts.amazonaws.com` and one subject,
+  `system:serviceaccount:ate-system:ate-api-server` or `system:serviceaccount:ate-system:atelet`. Upstream has no
+  policy for them. These are the actions that its code calls:
+
+  | Role of | On the bucket | On what is in it |
+  | --- | --- | --- |
+  | `ate-api-server` | `s3:ListBucket` | `s3:GetObject`, `s3:PutObject`, `s3:DeleteObject`, `s3:AbortMultipartUpload` |
+  | `atelet` | | `s3:GetObject`, `s3:PutObject`, `s3:AbortMultipartUpload` |
+
+  **Each node can read and write the files of every actor,** and not of one actor at a time as with `gcs`. EKS gives
+  a token for the role to the container `objectstore-plugin` of each pod alone, for an hour at a time. With `imageCredentials`,
+  `atelet` gets it too, since the credential provider of EKS signs in to ECR with it. EKS does so when the pod starts, so
+  restart `ate-api-server` and `atelet` after a change of `roles`. Set
+  `http_put_response_hop_limit` of the nodes to 1, so that no pod gets the role of its node.
 - **With `s3`, the bucket is in a store such as `rustfs`:** `storage: s3: {bucket: "substrate", endpoint:
   "http://rustfs-svc.rustfs.svc:9000", secret: "rustfs-substrate"}`. Every node has the keys of the
   Secret, so make a user that can open this bucket alone. The site makes the bucket too.
