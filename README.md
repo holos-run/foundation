@@ -2,7 +2,23 @@
 
 The open source foundation of [Holos](https://holos.run), as signed CUE module
 packages, and the converter that makes a package from an upstream Helm chart or
-manifest.
+manifest. It replaces [holos-run/distro](https://github.com/holos-run/distro), which is from
+before the packages were signed. The distro stays until this repository has each component
+that is still needed.
+
+## What is open source, and what needs a subscription
+
+- **The foundation is open source**, under the Apache License 2.0. It has one release
+  channel, the regular one. Security fixes come in the latest version of a package, which is
+  the only one supported.
+- **Static sites is free** with an account in the [Holos](https://holos.run) console, so that
+  you can see what a capability is.
+- **A subscription** to Holos Distributes, Inc. adds the other capabilities, the Capability
+  Studio, and a stable release channel with security fixes for older versions.
+
+The Capability Studio is how a platform team designs, signs and delivers capabilities of its
+own, and decides which publishers its clusters trust. We are building it now. No capability is
+in this repository.
 
 ## Packages
 
