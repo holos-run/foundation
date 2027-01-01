@@ -217,7 +217,7 @@ out=$(try cert-manager) || fail "a webhook answers without a way to it: $out"
 step "the gateway runs, and has one Service"
 
 # 2. The same gateway takes webhooks. istiod gives the node port back, and ingress-public takes it.
-gateway "webhooks: {
+settings="webhooks: {
 	servers: {
 		\"cert-manager\": {hostname: \"cert-manager.$domain\", namespace: \"cert-manager\", service: \"cert-manager-webhook\"}
 		\"external-secrets\": {hostname: \"external-secrets.$domain\", namespace: \"external-secrets\", service: \"external-secrets-webhook\"}
@@ -226,6 +226,7 @@ gateway "webhooks: {
 	}
 	service: {class: \"example.com/internal\", nodePort: 30943, annotations: \"example.com/scheme\": \"internal\"}
 }"
+gateway "$settings"
 is "LoadBalancer example.com/public public 443:30443 " ports ingress-public || fail "the public Service is wrong"
 is "LoadBalancer example.com/internal internal 9443:30943 " ports ingress-webhooks || fail "the internal Service is wrong"
 retry 30 is "ClusterIP   15021: 443: 9443: " ports ingress-istio || fail "istiod's Service is wrong"
@@ -274,6 +275,14 @@ closed "$internal:443" || fail "the port of the site is open at the internal add
 # *.example.com is for this name too. The gateway ends TLS with its own certificate, and has no route.
 is 404 ask "$public:443" "cert-manager.$domain" --insecure || fail "the public address knows the name of a webhook"
 step "port 443 is open at the public address alone, and port 9443 at the internal one"
+
+# allowed closes port 443 to everybody here, and leaves the webhooks open.
+gateway "$settings, allowed: [\"203.0.113.0/24\"]"
+retry 30 is 403 ask "$public:443" api.example.com || fail "a client that is not in allowed reaches the site"
+all_refused || fail "allowed closes the way to the webhooks"
+gateway "$settings"
+retry 30 is 200 ask "$public:443" api.example.com || fail "the site does not come back"
+step "allowed leaves the webhooks open"
 
 # 4. A namespace without a webhook gets no route. The label of the other listeners does not help.
 kubectl label namespace default holos.run/ingress=platform >/dev/null
