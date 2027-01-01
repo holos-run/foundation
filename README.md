@@ -17,8 +17,8 @@ that is still needed.
   Studio, and a stable release channel with security fixes for older versions.
 
 The Capability Studio is how a platform team designs, signs and delivers capabilities of its
-own, and decides which publishers its clusters trust. We are building it now. No capability is
-in this repository.
+own, and decides which publishers its clusters trust. The Studio and the stable channel are
+planned, and not available yet. No capability is in this repository.
 
 ## Packages
 
