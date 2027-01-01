@@ -580,6 +580,37 @@ It needs the address of the client, so the render stops without `proxyProtocol`,
 has the type `LoadBalancer` and `externalTrafficPolicy: "Local"`. With that policy the network has to
 send connections only to nodes that have a pod.
 
+**`allowed` closes the gateway to everybody else,** while its port can be open to the internet. With
+`traceRefusals`, a refused client gets an ID to send you, and the log of the gateway has the address for it:
+
+```cue
+config: {
+	// People, and the pods of the cluster.
+	allowed: ["203.0.113.0/24", "10.244.0.0/16"]
+	traceRefusals: true
+}
+```
+
+```console
+$ curl https://api.example.com/
+RBAC: access denied
+Request ID: 2df1744b-2fad-47e4-ab4b-52f84875a866
+$ kubectl logs --namespace istio-ingress deployment/ingress-istio | grep 2df1744b-2fad-47e4-ab4b-52f84875a866
+{"client_address":"198.51.100.7","host":"api.example.com","method":"GET","path":"/","request_id":"2df1744b-2fad-47e4-ab4b-52f84875a866",...}
+```
+
+- **Name the pods in `allowed`** when they use the names of the gateway. `allowed` needs the address of the
+  client, as `restricted` does.
+- **A client in `restricted` reaches its own paths,** in `allowed` or not.
+- **The port of `webhooks` stays open to all addresses.** A webhook that the control plane can't reach
+  stops changes in the whole cluster. So keep that port inside, as before.
+- **A listener with `passthrough` closes the connection.** The client gets no ID, but the log has its address
+  and the name that it asked for.
+- **A name that no listener has** also closes the connection, and leaves no line.
+- The log has refusals alone, and the path without its query. Every other answer also has the header
+  `x-request-id`. The ID of a client on the internet is replaced, and one with a private address can
+  choose its own.
+
 **`passthrough` leaves the TLS to a Service behind the gateway,** which then has the certificate. A
 `TLSRoute` names that Service:
 
@@ -587,7 +618,8 @@ send connections only to nodes that have a pod.
 config: listeners: k8s: {hostname: "k8s.example.com", passthrough: true}
 ```
 
-The gateway sees nothing of such a request, so `restricted` closes the listener to its `addresses`.
+The gateway sees nothing of such a request, so `restricted` closes the listener to its `addresses`,
+and `allowed` to everybody else.
 
 **`webhooks` is for a control plane that can't reach the pods,** such as the one of Amazon EKS with
 Cilium's overlay. The gateway is then the way to the [webhooks behind a URL](#webhooks-behind-a-url). It

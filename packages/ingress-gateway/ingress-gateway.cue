@@ -83,8 +83,19 @@ import (
 		port?: int & >0 & <65536 & !=443 & !=15020 & !=15021
 	}
 
+	// allowed has the address ranges of the clients that reach the gateway. Everybody else gets 403, or
+	// a closed connection from a listener with passthrough. Name the pods too, when they use its
+	// names. The port of webhooks stays open to all. Default: everybody
+	allowed?: [_#CIDR, ..._#CIDR]
+
+	// traceRefusals gives each request that the gateway refuses an ID, in the header x-request-id and
+	// in the text of the 403. The gateway logs the ID with the address of the client. It logs a refused
+	// connection to a listener with passthrough too, which has no ID. Default: false
+	traceRefusals?: bool
+
 	// restricted has the clients that reach only some paths, by a name for them, such as a
-	// service whose customers share its addresses. Everybody else reaches every path.
+	// service whose customers share its addresses. They don't need to be in allowed, and a range
+	// that is in both stays restricted. Everybody else reaches every path, or those in allowed.
 	restricted: [string]: {
 		addresses!: [_#CIDR, ..._#CIDR]
 		// hosts has what they reach. Everything else gives them 403.
@@ -135,6 +146,41 @@ _#LoadBalancer: {
 	externalTrafficPolicy?: "Cluster" | "Local"
 }
 
+// _#Refused is a filter of Envoy for what an AuthorizationPolicy refused.
+_#Refused: {
+	attribute!: string
+	filter: extension_filter: {
+		name: "envoy.access_loggers.extension_filters.cel"
+		typed_config: {
+			"@type":    "type.googleapis.com/envoy.extensions.access_loggers.filters.cel.v3.ExpressionFilter"
+			expression: "\(attribute).startsWith(\"rbac_access_denied\")"
+		}
+	}
+}
+
+// _#RefusalLog writes one line of JSON for each refusal, in which a client can't forge another line.
+_#RefusalLog: {
+	attribute!: string
+	fields!: {[string]: string}
+	log: {
+		name: "envoy.access_loggers.file"
+		filter: (_#Refused & {"attribute": attribute}).filter
+		typed_config: {
+			"@type": "type.googleapis.com/envoy.extensions.access_loggers.file.v3.FileAccessLog"
+			path:    "/dev/stdout"
+			log_format: json_format: {
+				fields
+				time:    "%START_TIME%"
+				message: "refused by an AuthorizationPolicy"
+				// As remoteIpBlocks sees it: the client that the PROXY protocol header names, and never
+				// the one that the client puts in X-Forwarded-For.
+				client_address: "%DOWNSTREAM_REMOTE_ADDRESS_WITHOUT_PORT%"
+				server_name:    "%REQUESTED_SERVER_NAME%"
+			}
+		}
+	}
+}
+
 _#CIDR: net.IPCIDR & string
 _#Path: =~"^/[^*]*\\*?$" | =~"^\\*[^*]+$"
 
@@ -175,6 +221,9 @@ _#Path: =~"^/[^*]*\\*?$" | =~"^\\*[^*]+$"
 		if Service.class != _|_ {spec: loadBalancerClass: Service.class}
 		if Service.externalTrafficPolicy != _|_ {spec: externalTrafficPolicy: Service.externalTrafficPolicy}
 		if Service.nodePort != _|_ {spec: ports: [{port: 443, nodePort: Service.nodePort}]}
+	}
+	let Unrestricted = {
+		if len(_config.restricted) > 0 {notRemoteIpBlocks: [for R in _config.restricted for A in R.addresses {A}]}
 	}
 	let Pods = {"gateway.networking.k8s.io/gateway-name": "ingress"}
 
@@ -345,7 +394,7 @@ _#Path: =~"^/[^*]*\\*?$" | =~"^\\*[^*]+$"
 			}
 		}
 
-		if len(_config.restricted) > 0 {
+		if len(_config.restricted) > 0 || _config.allowed != _|_ {
 			// It allows, so what no rule names is refused.
 			"security.istio.io/v1/AuthorizationPolicy": "istio-ingress/ingress-restricted": {
 				apiVersion: "security.istio.io/v1"
@@ -360,9 +409,16 @@ _#Path: =~"^/[^*]*\\*?$" | =~"^\\*[^*]+$"
 					rules: [
 						// Without the address of the client, everybody would be somebody else.
 						if Proxy == _|_ && (ServiceType == "ClusterIP" || (*Service.externalTrafficPolicy | "Cluster") != "Local") {
-							error("config: restricted needs the address of the client: set proxyProtocol, or service: {type: \"LoadBalancer\", externalTrafficPolicy: \"Local\"}")
+							error("config: restricted and allowed need the address of the client: set proxyProtocol, or service: {type: \"LoadBalancer\", externalTrafficPolicy: \"Local\"}")
 						},
-						{from: [{source: notRemoteIpBlocks: [for R in _config.restricted for A in R.addresses {A}]}]},
+						{from: [{source: {
+							if _config.allowed != _|_ {remoteIpBlocks: _config.allowed}
+							Unrestricted
+						}}]},
+						// A control plane calls the webhooks from addresses that nobody knows.
+						if _config.allowed != _|_ if Webhooks != _|_ {
+							to: [{operation: ports: ["9443"]}]
+						},
 						for R in _config.restricted {
 							from: [{source: remoteIpBlocks: R.addresses}]
 							to: [for Host, H in R.hosts {
@@ -373,6 +429,71 @@ _#Path: =~"^/[^*]*\\*?$" | =~"^\\*[^*]+$"
 									if H.methods != _|_ {methods: H.methods}
 								}
 							}]
+						},
+					]
+				}
+			}
+		}
+
+		// Istio has no setting of its own for these.
+		if _config.traceRefusals != _|_ if _config.traceRefusals {
+			"networking.istio.io/v1alpha3/EnvoyFilter": "istio-ingress/ingress-refusals": {
+				apiVersion: "networking.istio.io/v1alpha3"
+				kind:       "EnvoyFilter"
+				metadata: {
+					name:      "ingress-refusals"
+					namespace: "istio-ingress"
+				}
+				spec: {
+					targetRefs: [Target]
+					configPatches: [
+						for F in [{
+							name: "envoy.filters.network.http_connection_manager"
+							type: "http_connection_manager.v3.HttpConnectionManager"
+							config: {
+								always_set_request_id_in_response: true
+								// Only the gateway's own 403, and not that of an application.
+								local_reply_config: mappers: [{
+									filter: (_#Refused & {attribute: "response.code_details"}).filter
+									body_format_override: text_format_source: inline_string: "%LOCAL_REPLY_BODY%\nRequest ID: %REQ(X-REQUEST-ID)%\n"
+								}]
+								access_log: [(_#RefusalLog & {
+									attribute: "response.code_details"
+									fields: {
+										request_id: "%REQ(X-REQUEST-ID)%"
+										host:       "%REQ(:AUTHORITY)%"
+										method:     "%REQ(:METHOD)%"
+										// Without the query, which can have a token.
+										path:       "%PATH(NQ)%"
+										user_agent: "%REQ(USER-AGENT)%"
+										reason:     "%RESPONSE_CODE_DETAILS%"
+									}
+								}).log]
+							}
+						}, {
+							// A listener with passthrough
+							name: "envoy.filters.network.tcp_proxy"
+							type: "tcp_proxy.v3.TcpProxy"
+							config: access_log: [(_#RefusalLog & {
+								attribute: "connection.termination_details"
+								fields: reason: "%CONNECTION_TERMINATION_DETAILS%"
+							}).log]
+						}] {
+							applyTo: "NETWORK_FILTER"
+							match: {
+								context: "GATEWAY"
+								listener: filterChain: filter: name: F.name
+							}
+							patch: {
+								operation: "MERGE"
+								value: {
+									name: F.name
+									typed_config: {
+										"@type": "type.googleapis.com/envoy.extensions.filters.network.\(F.type)"
+										F.config
+									}
+								}
+							}
 						},
 					]
 				}

@@ -123,21 +123,26 @@ install trust-manager
 install gateway-api
 install istio-base
 install istiod
+# gateway [<settings>] installs the gateway.
+gateway() {
+	install ingress-gateway "{
+		issuerRef: {kind: \"ClusterIssuer\", name: \"cluster-ca\"}
+		listeners: {
+			https: hostname: \"*.example.com\"
+			sites: hostname: \"*.sites.example.com\"
+			pass: {hostname: \"pass.example.com\", passthrough: true}
+		}
+		proxyProtocol: from: [\"$(address "$balancer")/32\"]
+		restricted: connectors: {
+			addresses: [\"198.51.100.0/24\"]
+			hosts: \"api.example.com\": paths: [\"/mcp\"]
+			hosts: \"login.example.com\": {paths: [\"/upload/*\"], methods: [\"POST\"]}
+		}
+		${1:-}
+	}"
+}
 # 203.0.113.0/24 has everybody else, and 198.51.100.0/24 the clients that reach some paths alone.
-install ingress-gateway "{
-	issuerRef: {kind: \"ClusterIssuer\", name: \"cluster-ca\"}
-	listeners: {
-		https: hostname: \"*.example.com\"
-		sites: hostname: \"*.sites.example.com\"
-		pass: {hostname: \"pass.example.com\", passthrough: true}
-	}
-	proxyProtocol: from: [\"$(address "$balancer")/32\"]
-	restricted: connectors: {
-		addresses: [\"198.51.100.0/24\"]
-		hosts: \"api.example.com\": paths: [\"/mcp\"]
-		hosts: \"login.example.com\": {paths: [\"/upload/*\"], methods: [\"POST\"]}
-	}
-}"
+gateway
 retry 60 kubectl apply --filename test/ingress-gateway.yaml || fail "the webhook of trust-manager does not answer"
 kubectl wait --for=condition=Programmed gateway/ingress --namespace istio-ingress --timeout=2m || fail "there is no gateway"
 kubectl rollout status deployment/ingress-istio --namespace istio-ingress --timeout=2m || fail "the gateway does not start"
@@ -188,5 +193,40 @@ status 403 198.51.100.7 page.sites.example.com/
 status 403 198.51.100.7 login.example.com/admin --header 'X-Forwarded-For: 203.0.113.7'
 status 403 198.51.100.7 api.example.com/mcp --header 'Host: login.example.com'
 step "a restricted client reaches its paths alone"
+
+# Now everybody else is refused. 192.0.2.0/24 has the strangers.
+gateway "allowed: [\"203.0.113.0/24\", \"$(kubectl get nodes --output jsonpath='{.items[0].spec.podCIDR}')\"], traceRefusals: true"
+refused() {
+	outside 192.0.2.7 api.example.com/ | grep -q '^Request ID: '
+}
+retry 30 refused || fail "a stranger gets no 403 with an ID"
+# The stranger claims another address and an ID by itself.
+outside 192.0.2.7 'api.example.com/a?token=secret' --include \
+	--header 'X-Forwarded-For: 203.0.113.7' --header 'X-Request-Id: forged' | tr -d '\r' >"$tmp/refusal"
+id=$(sed -n 's/^x-request-id: //p' "$tmp/refusal")
+[[ $(head -n 1 "$tmp/refusal") == *403* && $id == *-*-*-*-* ]] || fail "no 403 with an ID: $(<"$tmp/refusal")"
+grep -qx "Request ID: $id" "$tmp/refusal" || fail "the text has another ID than the header: $(<"$tmp/refusal")"
+if outside 192.0.2.8 pass.example.com/ >/dev/null 2>&1; then
+	fail "a stranger reaches a listener with passthrough"
+fi
+status 200 203.0.113.7 api.example.com/allowed
+status 200 203.0.113.7 pass.example.com/
+status 200 198.51.100.7 api.example.com/mcp
+status 403 198.51.100.7 api.example.com/
+is 200 inside 443 api.example.com/ || fail "a pod is refused"
+
+# logged <jq filter> succeeds when a line of the log has it.
+logged() {
+	kubectl logs --namespace istio-ingress deployment/ingress-istio | grep '^{' >"$tmp/log"
+	jq --exit-status --slurp "any($1)" "$tmp/log"
+}
+retry 30 logged ".[]; .request_id == \"$id\" and .client_address == \"192.0.2.7\" and .host == \"api.example.com\" and .path == \"/a\"" ||
+	fail "the log does not have the address for the ID $id: $(<"$tmp/log")"
+retry 30 logged '.[]; .client_address == "192.0.2.8" and .server_name == "pass.example.com"' ||
+	fail "the log does not have the refused connection: $(<"$tmp/log")"
+if grep -e secret -e forged -e 203.0.113 "$tmp/log"; then
+	fail "the log has a token, a forged ID or a client that was not refused"
+fi
+step "a stranger gets an ID, and the log has its address"
 
 step "PASS"
