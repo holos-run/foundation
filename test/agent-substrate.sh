@@ -187,13 +187,18 @@ done
 if render agent-substrate "$(config "{$s3, s3: regoin: \"eu\"}")" >/dev/null 2>&1; then
 	fail "the package renders with a storage option that does not exist"
 fi
-# With a role of AWS, the two containers that read and write the bucket get its token. No other one does, and no
-# pod names a key.
-aws='aws: {bucket: "test", region: "us-east-2", role: "arn:aws:iam::123456789012:role/test"}'
+# With AWS, each of the two ServiceAccounts that use the bucket gets a role of its own. No other one does, and
+# no pod names a key.
+aws='aws: {bucket: "test", region: "us-east-2", roles: {"ate-api-server": "arn:aws:iam::123456789012:role/api", atelet: "arn:aws:iam::123456789012:role/atelet"}}'
 render agent-substrate "$(config "{$aws}")" >"$tmp/aws.json" || fail "the package does not render with the storage aws"
-with_token=$(jq --raw-output '[.items[] | select(.spec.template.spec.containers) | .metadata.name as $pod | .spec.template.spec |
-	(.containers + (.initContainers // []))[] | select(any(.volumeMounts[]?; .name == "aws-token")) | "\($pod)/\(.name)"] | sort | join(" ")' "$tmp/aws.json")
-[[ $with_token == "ate-api-server/objectstore-plugin atelet/objectstore-plugin" ]] || fail "these have the token for AWS: $with_token"
+roles=$(jq --raw-output '[.items[] | select(.metadata.annotations["eks.amazonaws.com/role-arn"]) |
+	"\(.kind)/\(.metadata.name)=\(.metadata.annotations["eks.amazonaws.com/role-arn"] | sub(".*/"; ""))"] | sort | join(" ")' "$tmp/aws.json")
+[[ $roles == "ServiceAccount/ate-api-server=api ServiceAccount/atelet=atelet" ]] || fail "these have a role of AWS: $roles"
+# EKS gives the token to each container that the pod does not name. Only the one that uses the bucket may have it.
+with_token=$(jq --raw-output '[.items[] | select(.spec.template.spec.serviceAccountName | IN("ate-api-server", "atelet")) |
+	.metadata.name as $pod | .spec.template | (.metadata.annotations["eks.amazonaws.com/skip-containers"] // "" | split(",")) as $skip |
+	(.spec.containers + (.spec.initContainers // []))[].name | select(IN($skip[]) | not) | "\($pod)/\(.)"] | sort | join(" ")' "$tmp/aws.json")
+[[ $with_token == "ate-api-server/objectstore-plugin atelet/objectstore-plugin" ]] || fail "these get the token for AWS: $with_token"
 ! grep -q AWS_SECRET_ACCESS_KEY "$tmp/aws.json" || fail "a pod gets a key with the storage aws"
 render agent-substrate/crds | apply agent-substrate/crds
 render agent-substrate "$(config "{$s3}")" | apply agent-substrate
